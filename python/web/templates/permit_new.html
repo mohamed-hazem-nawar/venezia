@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr {{ hdr_class }}">
+  <h1>{{ heading }}</h1>
+  <p>{{ subtitle }}</p>
+</div>
+
+{% if error %}<div class="card" style="background:#FEE2E2;border-color:#FCA5A5;color:#991B1B;padding:10px 14px">⚠ {{ error }}</div>{% endif %}
+
+<form method="post" id="permitForm">
+<input type="hidden" name="permit_id" value="{{ permit_id or '' }}">
+<div class="card">
+  <div class="toolbar">
+    <label class="muted">التاريخ:</label><input type="date" name="date" value="{{ form.date or today }}" required>
+    <label class="muted">العميل:</label>
+    <input list="custlist" name="customer" placeholder="اكتب اسم أو كود العميل" required style="min-width:280px" value="{{ form.customer or '' }}">
+    <datalist id="custlist">
+      {% for c in customers %}<option value="{{ c.id }} — {{ c.name }}">{% endfor %}
+    </datalist>
+    <a class="btn" href="{{ url_for('customer_quick', list_key=list_key) }}" style="background:#0E7490;color:#fff">+ {{ 'وكيل' if channel=='export' else 'عميل' }} جديد</a>
+    <label class="muted">السداد:</label>
+    <select name="payment"><option {% if form.payment=='آجل' %}selected{% endif %}>آجل</option><option {% if form.payment=='نقدي' %}selected{% endif %}>نقدي</option></select>
+    <label class="muted">نوع البيع:</label>
+    <select name="sale_type"><option>بيع عادي</option><option>دعاية وإعلان</option></select>
+  </div>
+  <div class="toolbar">
+    <label class="muted">ملاحظات:</label><input type="text" name="notes" placeholder="اختياري" style="min-width:420px" value="{{ form.notes or '' }}">
+    {% if channel=='export' %}<span class="pill warn">تصدير — فرز أول وثاني فقط · معفى من ض.ق.م</span>{% if export_rate %}<span class="pill" style="background:#ECFEFF;color:#0E7490">سعر الصرف: {{ export_rate }} ج/$</span>{% endif %}{% endif %}
+  </div>
+  <datalist id="itemlist">
+    {% for it in items_list %}<option value="{{ it.code }}">{{ it.name }} — {{ it.size }} ({{ it.sorting }}){% if it.price %} · {{ '%.2f'|format(it.price) }}{{ '$' if channel=='export' else 'ج' }}{% endif %}</option>{% endfor %}
+  </datalist>
+  {% if cf_fields %}
+  <div class="toolbar" style="border-top:1px dashed #cbd5e1;padding-top:8px;margin-top:4px">
+    {% for fld in cf_fields %}<label class="muted">{{ fld.label }}:</label><input type="text" name="{{ fld.name }}" style="min-width:{{ fld.w }}px">{% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>أصناف التصريح</h2>
+  <table id="lines">
+    <thead><tr>
+      <th style="width:40px">#</th><th>كود الصنف</th><th style="width:110px">الكراتين</th>
+      <th style="width:130px">سعر الوحدة<br><span class="muted" style="font-weight:400">(فاضي = سعر الصنف)</span></th>
+      <th style="width:90px">خصم %</th><th style="width:60px"></th>
+    </tr></thead>
+    <tbody id="linesBody"></tbody>
+  </table>
+  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+    <button type="button" class="btn" onclick="addRow()">➕ سطر فاضي</button>
+    <button type="button" class="btn teal" onclick="openPicker(false)">🔍 بحث عن صنف (F2)</button>
+    {% if channel=='export' %}<button type="button" class="btn" style="background:#2563eb;color:#fff" onclick="openPicker(true)">📦 أصناف التصدير (F2)</button>{% endif %}
+  </div>
+</div>
+
+<!-- نافذة اختيار الأصناف (اختيار متعدد) -->
+<div id="pickerOv" class="picker-ov">
+  <div class="picker-box">
+    <div class="picker-hd"><b id="pickerTitle">اختار صنف (تقدر تعلّم كذا صنف)</b><button type="button" class="btn" onclick="closePicker()">✕</button></div>
+    <input id="pickerSearch" placeholder="اكتب جزء من الكود أو الاسم أو اللون أو المقاس…" oninput="renderPicker()" style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px">
+    <label id="pickerShowAll" style="display:none"><input type="checkbox" id="showAllChk" onchange="renderPicker()"> إظهار الفرز التجاري والرابع</label>
+    <div class="picker-tbl-wrap">
+      <table class="picker-tbl"><thead><tr><th style="width:34px"></th><th>الكود</th><th>الاسم</th><th>المقاس</th><th>الفرز</th><th>اللون</th><th>السعر</th></tr></thead>
+      <tbody id="pickerBody"></tbody></table>
+    </div>
+    <div class="picker-ft"><span class="muted" id="pickerCount">0 محدّد</span><button type="button" class="btn green" onclick="addPicked()">✓ إضافة المحدّدة (Enter)</button><button type="button" class="btn" onclick="closePicker()">إلغاء</button></div>
+  </div>
+</div>
+<style>
+.picker-ov{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9000;display:none;align-items:center;justify-content:center;padding:20px}
+.picker-ov.on{display:flex}
+.picker-box{background:#fff;border-radius:14px;width:min(980px,96vw);max-height:88vh;display:flex;flex-direction:column;padding:16px;gap:10px}
+.picker-hd{display:flex;justify-content:space-between;align-items:center}
+.picker-tbl-wrap{overflow:auto;flex:1;border:1px solid #e5e7eb;border-radius:8px;min-height:240px}
+.picker-tbl{width:100%;border-collapse:collapse;font-size:13px}
+.picker-tbl th{position:sticky;top:0;background:#0e4a5a;color:#fff;padding:8px;text-align:right}
+.picker-tbl td{padding:7px 8px;border-bottom:1px solid #f1f5f9;text-align:right}
+.picker-tbl tbody tr:hover{background:#f0fdfa;cursor:pointer}
+.picker-ft{display:flex;gap:10px;align-items:center;justify-content:flex-end}
+</style>
+
+<div class="card" style="display:flex;gap:14px;align-items:center;justify-content:flex-end">
+  <a class="btn" href="{{ url_for('page', key=list_key) }}">إلغاء</a>
+  {% if channel in ['cash','export'] %}
+    <button type="submit" name="do" value="submit" class="btn green" style="font-size:16px;padding:10px 26px">✅ حفظ واعتماد {{ 'تصريح التصدير' if channel=='export' else 'التصريح النقدي' }}</button>
+  {% else %}
+    <button type="submit" name="do" value="draft" class="btn" style="font-size:15px;padding:10px 22px">💾 حفظ كمسودة</button>
+    <button type="submit" name="do" value="submit" class="btn green" style="font-size:16px;padding:10px 26px">📤 حفظ وإرسال للاعتماد</button>
+  {% endif %}
+</div>
+</form>
+
+<script>
+const ITEMS = {{ items_list|tojson }};
+const IS_EXPORT = {{ 'true' if channel=='export' else 'false' }};
+let PICKER_EXPORT = false;
+function openPicker(exportMode){
+  PICKER_EXPORT = exportMode || IS_EXPORT;
+  document.getElementById('pickerTitle').textContent = exportMode ? '📦 أصناف التصدير (أول/ثاني بالدولار)' : 'اختار صنف (تقدر تعلّم كذا صنف)';
+  document.getElementById('pickerShowAll').style.display = (PICKER_EXPORT ? 'inline-block' : 'none');
+  document.getElementById('showAllChk').checked = !PICKER_EXPORT;
+  document.getElementById('pickerSearch').value = '';
+  document.getElementById('pickerOv').classList.add('on');
+  renderPicker(); setTimeout(function(){document.getElementById('pickerSearch').focus();}, 50);
+}
+function closePicker(){ document.getElementById('pickerOv').classList.remove('on'); }
+function renderPicker(){
+  const q = (document.getElementById('pickerSearch').value || '').trim().toLowerCase();
+  const showAll = PICKER_EXPORT ? document.getElementById('showAllChk').checked : true;
+  const rows = ITEMS.filter(function(it){
+    if (PICKER_EXPORT && !showAll && !it.exp) return false;
+    if (q){ const hay = (it.code+' '+it.name+' '+it.color+' '+it.size).toLowerCase(); if (hay.indexOf(q) < 0) return false; }
+    return true;
+  });
+  const cur = IS_EXPORT ? '$' : 'ج';
+  const html = rows.slice(0, 600).map(function(it){
+    const pr = it.price ? (it.price.toFixed(2)+' '+cur) : '—';
+    return '<tr onclick="rowToggle(event,this)"><td><input type="checkbox" data-code="'+encodeURIComponent(it.code)+'" onclick="event.stopPropagation();updateCount()"></td><td>'+it.code+'</td><td>'+it.name+'</td><td>'+it.size+'</td><td>'+it.sorting+'</td><td>'+it.color+'</td><td>'+pr+'</td></tr>';
+  }).join('');
+  document.getElementById('pickerBody').innerHTML = html || '<tr><td colspan="7" class="muted" style="text-align:center;padding:24px">مفيش أصناف مطابقة</td></tr>';
+  updateCount();
+}
+function rowToggle(e, tr){ const c = tr.querySelector('input[type=checkbox]'); c.checked = !c.checked; updateCount(); }
+function updateCount(){ const n = document.querySelectorAll('#pickerBody input:checked').length; document.getElementById('pickerCount').textContent = n + ' محدّد'; }
+function addPicked(){
+  const checked = [].slice.call(document.querySelectorAll('#pickerBody input:checked'));
+  checked.forEach(function(c){
+    const code = decodeURIComponent(c.getAttribute('data-code'));
+    let target = null;
+    document.querySelectorAll('#linesBody tr').forEach(function(tr){
+      const inp = tr.querySelector('input[name=code]');
+      if (!target && inp && !inp.value.trim()) target = inp;
+    });
+    if (target) target.value = code; else addRow(code);
+  });
+  closePicker();
+}
+document.addEventListener('keydown', function(e){
+  if (e.key === 'F2'){ e.preventDefault(); openPicker(IS_EXPORT); }
+  else if (e.key === 'Enter' && document.getElementById('pickerOv').classList.contains('on')){ e.preventDefault(); addPicked(); }
+  else if (e.key === 'Escape' && document.getElementById('pickerOv').classList.contains('on')){ closePicker(); }
+});
+let n = 0;
+function addRow(code='', boxes='', price='', disc=''){
+  n++;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="rownum">${document.querySelectorAll('#linesBody tr').length+1}</td>
+    <td><input name="code" value="${code}" list="itemlist" placeholder="اكتب الكود أو الاسم للبحث…" style="width:95%"></td>
+    <td><input name="boxes" type="number" step="any" value="${boxes}" style="width:90%"></td>
+    <td><input name="unit_price" type="number" step="any" value="${price}" style="width:90%"></td>
+    <td><input name="discount_pct" type="number" step="any" value="${disc}" style="width:85%"></td>
+    <td><button type="button" class="btn" style="background:#FEE2E2;color:#991B1B" onclick="this.closest('tr').remove();renum()">✕</button></td>`;
+  document.getElementById('linesBody').appendChild(tr);
+}
+function renum(){document.querySelectorAll('#linesBody tr').forEach((tr,i)=>tr.querySelector('.rownum').textContent=i+1);}
+// تعديل: نحمّل بنود التصريح؛ وإلا نبدأ بثلاثة صفوف فاضية
+var EDIT_LINES = {{ edit_lines|tojson if edit_lines else '[]' }};
+if (EDIT_LINES && EDIT_LINES.length){
+  EDIT_LINES.forEach(function(l){ addRow(l.code, l.boxes, l.price, l.disc); });
+} else { addRow();addRow();addRow(); }
+</script>
+{% endblock %}

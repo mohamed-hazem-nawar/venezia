@@ -1,0 +1,96 @@
+    private void ShowScreen(string screen)
+    {
+        _activeScreen = screen;
+        foreach (var child in this.FindControl<WrapPanel>("TabBar")!.Children)
+            if (child is Button b) { b.Classes.Remove("on"); if ((string)b.Content! == screen) b.Classes.Add("on"); }
+
+        var def = _cycles[_activeCycle].FirstOrDefault(d => d.Name == screen) ?? _cycles[_activeCycle][0];
+        BuildHeader(def.Columns);
+        var rows = def.Data?.Invoke() ?? new List<string[]>();
+        BuildRows(def.Columns, rows, statusCol: Array.FindIndex(def.Columns, c => c.Title == "الحالة"));
+    }
+
+    private static ColumnDefinitions ColDefs(Col[] cols)
+    {
+        var cd = new ColumnDefinitions();
+        foreach (var c in cols)
+            cd.Add(new ColumnDefinition(c.Width == "*" ? new GridLength(1, GridUnitType.Star) : new GridLength(double.Parse(c.Width))));
+        return cd;
+    }
+
+    private void BuildHeader(Col[] cols)
+    {
+        var g = this.FindControl<Grid>("HeaderGrid")!;
+        g.Children.Clear();
+        g.ColumnDefinitions = ColDefs(cols);
+        for (int i = 0; i < cols.Length; i++)
+        {
+            var tb = new TextBlock
+            {
+                Text = cols[i].Title, FontSize = 12, FontWeight = FontWeight.Bold,
+                Foreground = new SolidColorBrush(Color.Parse("#8A94A6")),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(tb, i);
+            g.Children.Add(tb);
+        }
+    }
+
+    private void BuildRows(Col[] cols, List<string[]> rows, int statusCol)
+    {
+        var list = this.FindControl<ItemsControl>("RowsList")!;
+        list.Items.Clear();
+        if (rows.Count == 0)
+        {
+            list.Items.Add(new Border
+            {
+                Padding = new Avalonia.Thickness(16, 30),
+                Child = new TextBlock
+                {
+                    Text = "لا توجد بيانات — تُدخل أو تُستورد (البرنامج يبدأ فاضي زي الأصل)",
+                    Foreground = new SolidColorBrush(Color.Parse("#8A94A6")), FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                }
+            });
+            return;
+        }
+        foreach (var r in rows)
+        {
+            var g = new Grid { ColumnDefinitions = ColDefs(cols), Margin = new Avalonia.Thickness(16, 13) };
+            for (int i = 0; i < cols.Length && i < r.Length; i++)
+            {
+                Control cell;
+                if (i == statusCol)
+                {
+                    bool final = r[i] == "نهائية" || r[i] == "معتمد";
+                    cell = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse(final ? "#E6F7EC" : "#FFF4E6")),
+                        CornerRadius = new Avalonia.CornerRadius(12),
+                        Padding = new Avalonia.Thickness(11, 3), HorizontalAlignment = HorizontalAlignment.Right,
+                        Child = new TextBlock
+                        {
+                            Text = r[i], FontSize = 11.5, FontWeight = FontWeight.Bold,
+                            Foreground = new SolidColorBrush(Color.Parse(final ? "#1A9B4B" : "#D97706"))
+                        }
+                    };
+                }
+                else
+                {
+                    cell = new TextBlock
+                    {
+                        Text = r[i], FontSize = 13.5, Foreground = new SolidColorBrush(Color.Parse("#1C2635")),
+                        FontWeight = i == 1 ? FontWeight.SemiBold : FontWeight.Normal,
+                        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+                    };
+                }
+                Grid.SetColumn(cell, i);
+                g.Children.Add(cell);
+            }
+            list.Items.Add(new Border
+            {
+                BorderBrush = new SolidColorBrush(Color.Parse("#F4F6F9")),
+                BorderThickness = new Avalonia.Thickness(0, 0, 0, 1), Child = g
+            });
+        }
+    }

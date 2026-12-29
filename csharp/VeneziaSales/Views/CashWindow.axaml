@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VeneziaSales.ViewModels"
+        x:Class="VeneziaSales.Views.CashWindow"
+        x:DataType="vm:CashViewModel"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource FontBody}"
+        Background="{StaticResource Bg}"
+        Title="حركة خزينة"
+        Width="540" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel Margin="24" Spacing="16">
+        <StackPanel Spacing="2">
+            <TextBlock Text="{Binding Title}" FontFamily="{StaticResource FontHead}" FontWeight="Bold" FontSize="18" Foreground="{StaticResource Ink}"/>
+            <TextBlock FontSize="12.5" Foreground="{StaticResource Muted}">
+                <Run Text="التاريخ:"/><Run Text="{Binding Date}"/>
+            </TextBlock>
+        </StackPanel>
+
+        <ToggleSwitch IsChecked="{Binding IsIn}" IsEnabled="{Binding !KindLocked}"
+                      OnContent="وارد (قبض)" OffContent="صادر (صرف)"
+                      FontSize="13.5" Foreground="{StaticResource Ink}"/>
+
+        <StackPanel Spacing="5">
+            <TextBlock Text="الجهة (عميل / مورد / بيان)" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+            <TextBox Text="{Binding Party}" Height="42" CornerRadius="10" FontSize="13"/>
+        </StackPanel>
+
+        <StackPanel Spacing="5">
+            <TextBlock Text="البيان / السبب" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+            <TextBox Text="{Binding Note}" Watermark="مثال: تحصيل دفعة / سداد مورد / نثرية" Height="42" CornerRadius="10" FontSize="13"/>
+        </StackPanel>
+
+        <StackPanel Spacing="5">
+            <TextBlock Text="المبلغ (ج.م)" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+            <NumericUpDown Value="{Binding Amount}" Minimum="0" Increment="500" Height="42" CornerRadius="10"/>
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4,0,0">
+            <TextBlock Grid.Column="0" Text="{Binding Error}" Foreground="{StaticResource Coral}" FontSize="12.5" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Classes="back" Content="إلغاء" Margin="0,0,10,0" Click="Cancel_Click"/>
+            <Button Grid.Column="2" Classes="primary" Content="💾 حفظ" Click="Save_Click"/>
+        </Grid>
+    </StackPanel>
+</Window>

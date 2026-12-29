@@ -1,0 +1,137 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="vendor/cairo/cairo.css">
+<link rel="stylesheet" href="vendor/tabler/css/tabler.rtl.min.css">
+<link rel="stylesheet" href="vendor/tabler/icons/tabler-icons.min.css">
+<style>:root{ --tblr-font-sans-serif:'Cairo',sans-serif; 
+   --sb:linear-gradient(185deg,#0f3d2e,#0a2a20); --logo:linear-gradient(135deg,#16c088,#0e8c63);
+   --sb-active:linear-gradient(90deg,#10a56a,#0c7d50); --sb-active-sh:rgba(16,165,106,.4); --sb-link:#b9d9cc; --sb-muted:#8db8a5; --sb-sec:#6f9c89;
+   --accent:#0e9f68; --banner:linear-gradient(100deg,#124b38,#0a2a20); --thead:linear-gradient(180deg,#14543f,#0d3327); --banner-bc:#9fd1bd;
+  }
+
+body{font-family:'Cairo',sans-serif;background:var(--bg,#eef1f6);font-size:14px}
+*{font-family:inherit}
+.navbar-vertical.navbar.sb{background:var(--sb)!important;border:none;box-shadow:2px 0 14px rgba(10,16,34,.18)}
+.navbar-vertical .navbar-brand{padding:16px 16px 12px;border-bottom:1px solid var(--sb-line,rgba(255,255,255,.08));margin-bottom:6px}
+.brand-row{display:flex;align-items:center;gap:11px;color:var(--sb-text,#fff)}
+.brand-row .logo{width:42px;height:42px;border-radius:12px;background:var(--logo);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.brand-row b{font-size:15px;display:block;line-height:1.25;color:var(--sb-text,#fff)}
+.brand-row span{font-size:10.5px;color:var(--sb-muted,#93a4cc)}
+.navbar-vertical .nav-link{color:var(--sb-link,#c3cde6)!important;border-radius:10px;margin:1px 8px;padding:9px 12px;font-size:13.5px;font-weight:600}
+.navbar-vertical .nav-link:hover{background:var(--sb-hover,rgba(255,255,255,.07));color:var(--sb-text,#fff)!important}
+.navbar-vertical .nav-link.active{background:var(--sb-active);color:#fff!important;box-shadow:0 4px 12px var(--sb-active-sh,rgba(43,99,224,.4))}
+.navbar-vertical .nav-link .nav-link-icon{margin-inline-end:9px}
+.nav-section{color:var(--sb-sec,#6f80a8);font-size:10.5px;font-weight:700;letter-spacing:.4px;padding:12px 18px 4px}
+.sb-user{margin-top:auto;padding:12px 14px;border-top:1px solid var(--sb-line,rgba(255,255,255,.08));display:flex;align-items:center;gap:10px}
+.sb-user .av{width:36px;height:36px;border-radius:50%;background:var(--logo);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;color:#fff}
+.sb-user b{font-size:13px;display:block;color:var(--sb-text,#fff)}.sb-user span{font-size:10.5px;color:var(--sb-muted,#93a4cc)}
+.page-banner{background:var(--banner);border-radius:16px;padding:16px 20px;color:#fff;margin-bottom:18px;box-shadow:0 10px 26px rgba(20,29,54,.22);position:relative;overflow:hidden}
+.page-banner .bc{font-size:11.5px;color:var(--banner-bc,#9db0da);margin-bottom:5px}
+.page-banner h1{margin:0;font-size:20px;font-weight:800}
+.page-banner .acts{position:absolute;inset-inline-end:18px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
+.act-ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:9px;font-weight:700;font-size:12.5px}
+.act-main{background:var(--accent);color:#fff;border:none;border-radius:9px;font-weight:700;font-size:12.5px}
+.stat{background:#fff;border:1px solid #e6eaf2;border-radius:15px;padding:15px 16px;display:flex;align-items:center;gap:14px;box-shadow:0 2px 6px rgba(20,29,54,.05)}
+.stat .ic{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:25px;color:#fff;flex-shrink:0}
+.stat.t-teal .ic{background:linear-gradient(135deg,#17b5a6,#0e8c86)}
+.stat.t-green .ic{background:linear-gradient(135deg,#2bb763,#17934b)}
+.stat.t-amber .ic{background:linear-gradient(135deg,#f0ad2e,#d4860f)}
+.stat.t-blue .ic{background:linear-gradient(135deg,#3b74ff,#2546b8)}
+.stat .v{font-size:23px;font-weight:800;color:#141d36;line-height:1.1}
+.stat .l{font-size:12.5px;color:#7a88a8;margin-top:2px}
+.card{border:1px solid #e6eaf2;border-radius:15px;box-shadow:0 2px 6px rgba(20,29,54,.05);background:#fff}
+.card-header{border-bottom:1px solid #eef1f6;padding:13px 18px}
+.card-title{font-weight:800;font-size:15px;color:#141d36}.card-title i{color:var(--accent)}
+.hl{color:#9a6a06}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl thead th{background:var(--thead);color:#fff;text-align:center;padding:11px 10px;font-weight:700;font-size:12.5px;white-space:nowrap;border-inline-start:1px solid rgba(255,255,255,.08)}
+.tbl thead th:first-child{border-inline-start:none}
+.tbl td{padding:9px 10px;text-align:center;border-bottom:1px solid #eef1f6;border-inline-start:1px solid #f3f5f9;color:#2a3450}
+.tbl td:first-child{border-inline-start:none;font-weight:800;color:var(--accent)}
+.tbl tbody tr:nth-child(even) td{background:#f8fafd}
+.money{font-weight:700;color:#17934b}
+.pill{display:inline-block;padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:700}
+.pill.amber{background:#fdf0d5;color:#9a6a06;border:1px solid #f3d793}
+.pill.green{background:#d9f5e3;color:#148047;border:1px solid #92e0b2}
+.pill.blue{background:#dde9ff;color:#2149b0;border:1px solid #a9c4ff}
+.bt{display:inline-flex;align-items:center;gap:5px;border:none;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:700;color:#fff;cursor:pointer}
+.bt.blue{background:var(--accent)}.bt.green{background:#1f9e55}
+/* light sidebar variant */
+body.light-side .navbar-vertical.navbar.sb{background:#ffffff!important;box-shadow:2px 0 14px rgba(20,29,54,.07)}
+body.light-side{--sb-line:#eef1f6;--sb-text:#17203a;--sb-muted:#8b97b2;--sb-link:#55617d;--sb-hover:#f2f5fb;--sb-sec:#9aa6c0}
+/* gradient tiles variant */
+body.grad-tiles .stat{border:none;color:#fff}
+body.grad-tiles .stat .v{color:#fff}body.grad-tiles .stat .l{color:rgba(255,255,255,.85)}
+body.grad-tiles .stat .ic{background:rgba(255,255,255,.2)!important}
+body.grad-tiles .stat.t-blue{background:linear-gradient(135deg,#3b74ff,#2546b8)}
+body.grad-tiles .stat.t-teal{background:linear-gradient(135deg,#17b5a6,#0e8c86)}
+body.grad-tiles .stat.t-amber{background:linear-gradient(135deg,#f0ad2e,#d4860f)}
+body.grad-tiles .stat.t-green{background:linear-gradient(135deg,#2bb763,#17934b)}
+</style></head><body class="">
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg sb" data-bs-theme="dark">
+    <div class="container-fluid flex-column align-items-stretch p-0" style="min-height:100vh">
+      <div class="navbar-brand">
+        <div class="brand-row">
+          <div class="logo">V</div>
+          <div><b>سيراميكا فينيسيا</b><span>نظام إدارة الموارد — ERP</span></div>
+        </div>
+      </div>
+      <div class="nav-section">القائمة الرئيسية</div>
+      <ul class="navbar-nav">
+        <li class="nav-item"><a class="nav-link active" href="#"><span class="nav-link-icon"><i class="ti ti-home"></i></span> الرئيسية</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-receipt"></i></span> المبيعات المحلية</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-building-warehouse"></i></span> المخازن</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-shopping-cart"></i></span> المشتريات</a></li>
+      </ul>
+      <div class="nav-section">الشؤون الإدارية</div>
+      <ul class="navbar-nav">
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-users"></i></span> الموظفين</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-cash"></i></span> المرتب الشهري</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-alert-triangle"></i></span> الجزاءات والتلفيات</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-award"></i></span> التميز الشهري</a></li>
+      </ul>
+      <div class="sb-user">
+        <div class="av">م</div>
+        <div style="flex:1"><b>محمد حازم نوار</b><span>مدير النظام</span></div>
+      </div>
+    </div>
+  </aside>
+  <div class="page-wrapper">
+    <div class="page-body" style="padding:20px 24px">
+      <div class="page-banner">
+        <div class="bc">الرئيسية / لوحة المعلومات</div>
+        <h1>أهلاً محمد 👋 — لوحة معلومات المصنع</h1>
+        <div class="acts">
+          <button class="btn btn-sm act-ghost"><i class="ti ti-arrows-maximize"></i> توسيع</button>
+          <button class="btn btn-sm act-main"><i class="ti ti-refresh"></i> تحديث</button>
+        </div>
+      </div>
+      <div class="row g-3 mb-3">
+        <div class="col-sm-6 col-lg-3"><div class="stat t-blue"><div class="ic"><i class="ti ti-users"></i></div><div><div class="v">128</div><div class="l">إجمالي الموظفين</div></div></div></div>
+        <div class="col-sm-6 col-lg-3"><div class="stat t-teal"><div class="ic"><i class="ti ti-cash"></i></div><div><div class="v">1,842,500</div><div class="l">صافي مرتب الشهر</div></div></div></div>
+        <div class="col-sm-6 col-lg-3"><div class="stat t-amber"><div class="ic"><i class="ti ti-file-invoice"></i></div><div><div class="v">72</div><div class="l">إذون تسليم اليوم</div></div></div></div>
+        <div class="col-sm-6 col-lg-3"><div class="stat t-green"><div class="ic"><i class="ti ti-receipt-2"></i></div><div><div class="v">2,797</div><div class="l">فواتير الشهر</div></div></div></div>
+      </div>
+      <div class="card">
+        <div class="card-header d-flex align-items-center justify-content-between">
+          <div class="card-title"><i class="ti ti-clipboard-check"></i> أحدث إذون تسليم المبيعات</div>
+          <span style="color:#7a88a8;font-size:12.5px">بانتظار المراجعة: <b class="hl">72</b> إذن</span>
+        </div>
+        <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr>
+            <th>رقم الإذن</th><th>إذن المخزن</th><th>اسم العميل</th><th>الكراتين</th><th>المتر (م²)</th><th>الإجمالي (ج.م)</th><th>الحالة</th><th>الإجراءات</th>
+          </tr></thead>
+          <tbody>
+            <tr><td>De-2999</td><td>CP-3025</td><td>احمد عبد العزيز عبد الوهاب</td><td>253</td><td>379.50</td><td class="money">66,297.06</td><td><span class="pill amber">⏳ انتظار</span></td><td><button class="bt blue"><i class="ti ti-search"></i> فحص</button> <button class="bt green"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+            <tr><td>De-3000</td><td>CP-3026</td><td>سيراميك ستورز للاستيراد والتصدير</td><td>132</td><td>196.56</td><td class="money">21,229.18</td><td><span class="pill green">✓ معتمد</span></td><td><button class="bt blue"><i class="ti ti-search"></i> فحص</button> <button class="bt green"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+            <tr><td>De-3001</td><td>CP-3027</td><td>سيراميك ستورز للاستيراد والتصدير</td><td>98</td><td>152.16</td><td class="money">15,876.36</td><td><span class="pill blue">🔍 فحص</span></td><td><button class="bt blue"><i class="ti ti-search"></i> فحص</button> <button class="bt green"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

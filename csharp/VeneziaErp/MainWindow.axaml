@@ -1,0 +1,102 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VeneziaErp.MainWindow"
+        Title="سيراميكا فينيسيا — نظام الإدارة المتكامل"
+        Width="1360" Height="840"
+        FlowDirection="RightToLeft"
+        Background="{StaticResource BgBrush}"
+        FontFamily="Cairo, Tahoma, Segoe UI">
+
+  <Window.Styles>
+    <!-- زر الدورة داخل الشريط العائم -->
+    <Style Selector="Button.cyc">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#4A5568"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="16,9"/>
+      <Setter Property="CornerRadius" Value="40"/>
+      <Setter Property="FontSize" Value="13.5"/>
+    </Style>
+    <Style Selector="Button.cyc:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#EEF2FB"/>
+      <Setter Property="CornerRadius" Value="40"/>
+    </Style>
+    <Style Selector="Button.cyc.on">
+      <Setter Property="Background" Value="{StaticResource BlueBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <!-- زر الشاشة (sub tab) -->
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="#4A5568"/>
+      <Setter Property="BorderBrush" Value="#E3E8EF"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="13,7"/>
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="FontSize" Value="12.5"/>
+    </Style>
+    <Style Selector="Button.tab.on">
+      <Setter Property="Background" Value="#EAF1FF"/>
+      <Setter Property="Foreground" Value="{StaticResource BlueBrush}"/>
+      <Setter Property="BorderBrush" Value="#CFE0FF"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{StaticResource BlueBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="15,9"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+  </Window.Styles>
+
+  <DockPanel LastChildFill="True" Margin="0">
+    <!-- اللوجو (سداسية بلاط + V) + العنوان، في النص -->
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Center"
+                Margin="0,16,0,2" Spacing="12">
+      <Viewbox Width="42" Height="42" VerticalAlignment="Center">
+        <Canvas Width="120" Height="120">
+          <Polygon Points="60,10 104,35 104,85 60,110 16,85 16,35"
+                   Stroke="{StaticResource BlueBrush}" StrokeThickness="8" StrokeJoin="Round"/>
+          <Path Stroke="{StaticResource InkBrush}" StrokeThickness="8"
+                StrokeLineCap="Round" StrokeJoin="Round" Data="M42,44 L60,80 L78,44"/>
+        </Canvas>
+      </Viewbox>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="سيراميكا فينيسيا" FontSize="20" FontWeight="Bold"
+                   Foreground="{StaticResource InkBrush}"/>
+        <TextBlock Text="CERAMICA VENEZIA" FontSize="10.5" FontWeight="Bold"
+                   Foreground="{StaticResource BlueBrush}" LetterSpacing="2"/>
+      </StackPanel>
+      <Button x:Name="ConnBtn" Content="⚙ الاتصال" VerticalAlignment="Center"
+              Background="White" BorderBrush="#E3E8EF" BorderThickness="1" Padding="10,5" CornerRadius="8"/>
+    </StackPanel>
+
+    <!-- الشريط العائم للدورات -->
+    <Border DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="0,10,0,0"
+            Background="White" CornerRadius="40" Padding="6"
+            BoxShadow="0 8 24 0 #22182633">
+      <WrapPanel x:Name="CycleBar" Orientation="Horizontal"/>
+    </Border>
+
+    <!-- شاشات الدورة -->
+    <WrapPanel x:Name="TabBar" DockPanel.Dock="Top" Orientation="Horizontal"
+               Margin="26,14,26,0" ItemWidth="NaN"/>
+
+    <!-- شريط الأدوات -->
+    <Grid DockPanel.Dock="Top" Margin="26,14,26,0" ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7">
+        <Button Classes="primary" Content="＋ تصريح جديد" x:Name="NewPermitBtn"/>
+        <Button Content="⤓ تصدير Excel" Background="White" BorderBrush="#E3E8EF" BorderThickness="1"
+                Padding="14,9" CornerRadius="8" Foreground="#334155"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2" x:Name="ActionBar" Orientation="Horizontal" Spacing="7"/>
+    </Grid>
+
+    <!-- الجدول (FilterTable موحّد لكل الشاشات) -->
+    <Panel x:Name="TableHost" Margin="26,16,26,26"/>
+  </DockPanel>
+</Window>

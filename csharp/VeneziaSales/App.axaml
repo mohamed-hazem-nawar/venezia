@@ -1,0 +1,65 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="VeneziaSales.App"
+             xmlns:local="using:VeneziaSales"
+             RequestedThemeVariant="Light">
+
+    <Application.DataTemplates>
+        <local:ViewLocator />
+    </Application.DataTemplates>
+
+    <Application.Resources>
+        <FontFamily x:Key="FontBody">avares://VeneziaSales/Assets/Fonts#Noto Sans Arabic</FontFamily>
+        <FontFamily x:Key="FontHead">avares://VeneziaSales/Assets/Fonts#Noto Kufi Arabic</FontFamily>
+
+        <!-- ===== Brand palette (new identity) ===== -->
+        <Color x:Key="IndigoColor">#221B5E</Color>
+        <Color x:Key="IndigoDarkColor">#17103F</Color>
+        <Color x:Key="VioletColor">#5B4BE0</Color>
+        <Color x:Key="VioletLightColor">#7A6CF0</Color>
+        <Color x:Key="CoralColor">#FF6A5A</Color>
+        <Color x:Key="CoralDarkColor">#EA5345</Color>
+        <Color x:Key="AmberColor">#FFC24B</Color>
+        <Color x:Key="OkColor">#16A34A</Color>
+        <Color x:Key="BgColor">#F3F4FB</Color>
+        <Color x:Key="PaperColor">#FAFAFE</Color>
+        <Color x:Key="SurfaceColor">#FFFFFF</Color>
+        <Color x:Key="InkColor">#1A1733</Color>
+        <Color x:Key="MutedColor">#6E7196</Color>
+        <Color x:Key="LineColor">#E6E7F3</Color>
+
+        <SolidColorBrush x:Key="Indigo" Color="{StaticResource IndigoColor}"/>
+        <SolidColorBrush x:Key="IndigoDark" Color="{StaticResource IndigoDarkColor}"/>
+        <SolidColorBrush x:Key="Violet" Color="{StaticResource VioletColor}"/>
+        <SolidColorBrush x:Key="Coral" Color="{StaticResource CoralColor}"/>
+        <SolidColorBrush x:Key="CoralDark" Color="{StaticResource CoralDarkColor}"/>
+        <SolidColorBrush x:Key="Amber" Color="{StaticResource AmberColor}"/>
+        <SolidColorBrush x:Key="Ok" Color="{StaticResource OkColor}"/>
+        <SolidColorBrush x:Key="Bg" Color="{StaticResource BgColor}"/>
+        <SolidColorBrush x:Key="Paper" Color="{StaticResource PaperColor}"/>
+        <SolidColorBrush x:Key="Surface" Color="{StaticResource SurfaceColor}"/>
+        <SolidColorBrush x:Key="Ink" Color="{StaticResource InkColor}"/>
+        <SolidColorBrush x:Key="Muted" Color="{StaticResource MutedColor}"/>
+        <SolidColorBrush x:Key="Line" Color="{StaticResource LineColor}"/>
+
+        <LinearGradientBrush x:Key="SideGrad" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="{StaticResource IndigoColor}"/>
+            <GradientStop Offset="1" Color="{StaticResource IndigoDarkColor}"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="HeroGrad" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Offset="0" Color="{StaticResource IndigoColor}"/>
+            <GradientStop Offset="0.7" Color="{StaticResource VioletColor}"/>
+            <GradientStop Offset="1" Color="{StaticResource VioletLightColor}"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CoralGrad" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Offset="0" Color="{StaticResource CoralColor}"/>
+            <GradientStop Offset="1" Color="{StaticResource CoralDarkColor}"/>
+        </LinearGradientBrush>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
+        <StyleInclude Source="avares://VeneziaSales/Styles/Theme.axaml"/>
+    </Application.Styles>
+</Application>

@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr {{ hdr_class or '' }}">
+  <h1>{{ heading }}</h1>
+  {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
+</div>
+{% if kpis %}
+<div class="kpis">
+  {% for v, l, c in kpis %}
+  <div class="kpi" style="--c:{{ c }}"><div class="v" style="color:{{ c }}">{{ v }}</div><div class="l">{{ l }}</div></div>
+  {% endfor %}
+</div>
+{% endif %}
+{% if toolbar %}
+<form class="toolbar" method="get">
+  {% for f in toolbar %}
+    {% if f.type=='date' %}<label class="muted">{{ f.label }}:</label><input type="date" name="{{ f.name }}" value="{{ f.value }}">
+    {% elif f.type=='select' %}<label class="muted">{{ f.label }}:</label><select name="{{ f.name }}">
+        {% for o in f.options %}<option value="{{ o }}" {{ 'selected' if o==f.value }}>{{ o }}</option>{% endfor %}</select>
+    {% elif f.type=='text' %}<input type="text" name="{{ f.name }}" value="{{ f.value }}" placeholder="{{ f.label }}">
+    {% endif %}
+  {% endfor %}
+  <button class="btn teal" type="submit">🔎 عرض</button>
+</form>
+{% endif %}
+{% if note %}<div class="card" style="background:#ECFEFF;border-color:#A5F3FC;color:#0E7490;padding:10px 14px">{{ note }}</div>{% endif %}
+{% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
+{% if extra_note %}<div class="card" style="background:#FEF9C3;border-color:#FDE047;padding:10px 14px"><a href="{{ extra_note.url }}" target="_blank" style="color:#854D0E;font-weight:bold;text-decoration:none">{{ extra_note.text }}</a></div>{% endif %}
+{% if new_url or print_url or (headers and active and rows is defined) %}<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap">
+  {% if new_url %}<a class="btn green" href="{{ new_url }}" style="font-size:15px;padding:9px 20px">{{ new_label or '➕ جديد' }}</a>{% endif %}
+  {% if print_url %}<a class="btn" href="{{ print_url }}" style="font-size:15px;padding:9px 20px;background:#7A1026">{{ print_label or '🖨 طباعة' }}</a>{% endif %}
+  {% if headers and rows is defined %}<button type="button" class="btn" onclick="window.print()" style="font-size:15px;padding:9px 20px;background:#7A1026">🖨 طباعة الصفحة</button>{% endif %}
+  {% if headers and active %}<a class="btn" href="{{ url_for('export_page', key=active) }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}" style="font-size:15px;padding:9px 20px;background:#15803d">⬇ تصدير Excel</a>{% endif %}
+  {% if active %}<a class="btn" href="{{ url_for('blank_template', key=active) }}" style="font-size:15px;padding:9px 20px;background:#0E7490">⬇ نموذج فاضي</a>{% endif %}
+  {% if cf_entity_for_key %}<a class="btn" href="{{ url_for('cf_add_form', entity=cf_entity_for_key) }}" style="font-size:15px;padding:9px 20px;background:#7C3AED">➕ عمود</a>{% endif %}
+</div>{% endif %}
+{% if import_cfg %}
+<div class="card">
+  <h2>⬆ {{ import_cfg.title }}</h2>
+  <form method="post" action="{{ import_cfg.action }}" enctype="multipart/form-data" class="toolbar">
+    <input type="file" name="file" accept=".xlsx,.xls,.xlsm,.csv" required>
+    <input type="password" name="user_pw" placeholder="باسورد المستخدم" required style="min-width:150px">
+    <input type="password" name="import_pw" placeholder="باسورد الاستيراد" required style="min-width:150px">
+    <button class="btn" type="submit">🔒 استيراد الملف</button>
+    {% if import_cfg.template %}<a class="btn" href="{{ import_cfg.template }}" style="background:#6b7280">⬇ نموذج Excel فاضي</a>{% endif %}
+  </form>
+  <div class="muted" style="margin-top:6px">الاستيراد محمي بباسورد، وبيتسجّل باسمك ومن جهازك.{% if import_cfg.hint %} {{ import_cfg.hint }}{% endif %}</div>
+</div>
+{% endif %}
+{% for f in [form, form2, form3, form4] if f %}
+<div class="card">
+  <h2>{{ f.title }}</h2>
+  <form method="{{ f.method or 'post' }}" action="{{ f.action }}" class="toolbar">
+    {% for fld in f.fields %}
+      {% if fld.type=='select' %}<label class="muted">{{ fld.label }}:</label><select name="{{ fld.name }}" {{ 'required' if fld.required }}>{% for o in fld.options %}<option value="{{ o }}" {{ 'selected' if o|string==fld.value|string }}>{{ o }}</option>{% endfor %}</select>
+      {% else %}<input type="{{ fld.type or 'text' }}" name="{{ fld.name }}" placeholder="{{ fld.label }}" value="{{ fld.value if fld.value is not none else '' }}" {% if fld.type=='number' %}step="any"{% endif %} {{ 'required' if fld.required }} style="min-width:{{ fld.w or 160 }}px">
+      {% endif %}
+    {% endfor %}
+    {% if f.routing %}
+    <div class="routing-wrap" style="width:100%;margin-top:10px" data-subs='{{ f.subs_map or "{}" }}'>
+      <div class="muted" style="margin-bottom:6px">توجيه متعدد السطور (اختياري) — لو استخدمته، المبلغ هيساوي مجموع الصوافي:</div>
+      <table class="tbl rtg" style="width:100%"><thead><tr>
+        <th>الحساب الرئيسي</th><th>الفرعي / مركز التكلفة</th><th>المبلغ</th><th>خصم</th><th>الصافي</th><th></th>
+      </tr></thead><tbody></tbody>
+      <tfoot><tr><td colspan="4" style="text-align:left;font-weight:bold">الإجمالي</td><td class="rtg-total" style="font-weight:bold">0.00</td><td></td></tr></tfoot>
+      </table>
+      <button type="button" class="btn" style="margin-top:6px" onclick="rtgAddRow(this)">➕ سطر توجيه</button>
+      <input type="hidden" name="routing_json" value="">
+      <datalist id="rtg-mains">{% for a in f.accounts or [] %}<option value="{{ a }}">{% endfor %}</datalist>
+    </div>
+    {% endif %}
+    <button class="btn {{ f.btn or 'green' }}" type="submit">{{ f.submit or 'حفظ' }}</button>
+  </form>
+  {% if f.hint %}<div class="muted" style="margin-top:8px">{{ f.hint }}</div>{% endif %}
+</div>
+{% endfor %}
+<script>
+/* شبكة التوجيه متعددة السطور (رئيسي/فرعي + خصم/صافي) — مطابقة للديسكتوب */
+function rtgRecalc(wrap){
+  var tot=0, tb=wrap.querySelector('tbody'), rows=tb.querySelectorAll('tr');
+  rows.forEach(function(r){
+    var a=parseFloat(r.querySelector('.rtg-amt').value)||0, d=parseFloat(r.querySelector('.rtg-disc').value)||0;
+    var n=Math.max(0,a-d); r.querySelector('.rtg-net').textContent=n.toFixed(2); tot+=n;
+  });
+  wrap.querySelector('.rtg-total').textContent=tot.toFixed(2);
+  var data=[]; rows.forEach(function(r){
+    var m=r.querySelector('.rtg-main').value.trim(), s=r.querySelector('.rtg-sub').value.trim();
+    var a=parseFloat(r.querySelector('.rtg-amt').value)||0, d=parseFloat(r.querySelector('.rtg-disc').value)||0;
+    if(m||s||a) data.push({main:m,sub:s,amount:a,discount:d,net:Math.max(0,a-d)});
+  });
+  wrap.querySelector('input[name=routing_json]').value = data.length?JSON.stringify(data):'';
+  var form=wrap.closest('form'); var amt=form.querySelector('input[name=amount]');
+  if(amt){ if(data.length){ amt.value=tot.toFixed(2); amt.readOnly=true; } else { amt.readOnly=false; } }
+}
+function rtgAddRow(btn){
+  var wrap=btn.closest('.routing-wrap'), tb=wrap.querySelector('tbody');
+  var subs={}; try{subs=JSON.parse(wrap.getAttribute('data-subs')||'{}');}catch(e){}
+  var tr=document.createElement('tr');
+  tr.innerHTML='<td><input class="rtg-main" list="rtg-mains" style="min-width:150px"></td>'+
+    '<td><input class="rtg-sub" style="min-width:150px"></td>'+
+    '<td><input class="rtg-amt" type="number" step="any" style="width:90px"></td>'+
+    '<td><input class="rtg-disc" type="number" step="any" style="width:80px" value="0"></td>'+
+    '<td class="rtg-net">0.00</td>'+
+    '<td><button type="button" class="btn" onclick="this.closest(\'tr\').remove();rtgRecalc(this.closest(\'.routing-wrap\'))">✕</button></td>';
+  tb.appendChild(tr);
+  var main=tr.querySelector('.rtg-main'), sub=tr.querySelector('.rtg-sub');
+  main.addEventListener('input',function(){
+    var list=subs[main.value]||[]; var dl=document.createElement('datalist'); dl.id='rtg-sub-'+Math.random().toString(36).slice(2);
+    list.forEach(function(x){var o=document.createElement('option');o.value=x;dl.appendChild(o);});
+    wrap.appendChild(dl); sub.setAttribute('list',dl.id);
+  });
+  ['input','change'].forEach(function(ev){tr.addEventListener(ev,function(){rtgRecalc(wrap);});});
+  rtgRecalc(wrap);
+}
+</script>
+<div class="card">
+  {% if caption %}<div class="muted" style="margin-bottom:10px">{{ caption }}</div>{% endif %}
+  <div style="overflow-x:auto">
+  <table class="tbl">
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="{{ row.cls or '' }}">
+        {% for cell in row.cells %}
+          <td>{% if cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      {% if not rows %}<tr><td colspan="{{ headers|length }}" class="muted" style="text-align:center;padding:26px">لا توجد بيانات</td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% if rows2 is defined %}
+<div class="card">
+  {% if caption2 %}<div class="muted" style="margin-bottom:10px;font-weight:bold">{{ caption2 }}</div>{% endif %}
+  <div style="overflow-x:auto">
+  <table class="tbl">
+    <thead><tr>{% for h in headers2 %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows2 %}<tr class="{{ row.cls or '' }}">{% for cell in row.cells %}<td>{% if cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+      {% if not rows2 %}<tr><td colspan="{{ headers2|length }}" class="muted" style="text-align:center;padding:26px">لا توجد بيانات</td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+<script>
+/* تحسينات الجداول: تشيك بوكس لاختيار الصفوف + دبل-كليك يفتح التعديل + فلتر أعمدة زي الإكسل */
+(function(){
+  try{
+    var tbl = document.querySelector('table.tbl');
+    if(!tbl || !tbl.tHead || !tbl.tBodies[0]) return;
+    var thead = tbl.tHead, tbody = tbl.tBodies[0], headRow = thead.rows[0];
+    var nCols = headRow.cells.length;
+    var ACTION = ['تعديل','طباعة','طباعه','إجراءات','واتساب','#'];
+    function isData(r){ return !r.querySelector('td[colspan]'); }
+
+    /* 1) عمود تشيك بوكس قبل الكود */
+    var th0 = document.createElement('th'); th0.style.width='34px';
+    var selAll = document.createElement('input'); selAll.type='checkbox'; selAll.title='تحديد الكل';
+    th0.appendChild(selAll); headRow.insertBefore(th0, headRow.firstChild);
+    Array.prototype.forEach.call(tbody.rows, function(r){
+      if(!isData(r)){ var c=r.cells[0]; c.colSpan=(parseInt(c.colSpan)||1)+1; return; }
+      var td=document.createElement('td'); td.style.textAlign='center';
+      var cb=document.createElement('input'); cb.type='checkbox'; cb.className='rowchk';
+      cb.addEventListener('change', function(){ r.style.background = cb.checked ? '#FEF9C3' : ''; });
+      td.appendChild(cb); r.insertBefore(td, r.firstChild);
+      r.addEventListener('dblclick', function(){
+        var a = r.querySelector('a.btn[href*="edit="]'); if(a) window.location = a.href;
+      });
+    });
+    selAll.addEventListener('change', function(){
+      Array.prototype.forEach.call(tbody.querySelectorAll('input.rowchk'), function(cb){ cb.checked=selAll.checked; cb.dispatchEvent(new Event('change')); });
+    });
+
+    /* 2) فلتر على رأس كل عمود (قايمة بالقيم) */
+    var filterRow = document.createElement('tr');
+    filterRow.appendChild(document.createElement('th'));
+    var selects=[];
+    for(var ci=0; ci<nCols; ci++){
+      var th=document.createElement('th'); th.style.padding='2px 4px';
+      var label = headRow.cells[ci+1] ? headRow.cells[ci+1].textContent.trim() : '';
+      if(ACTION.indexOf(label)>=0){ selects.push(null); filterRow.appendChild(th); continue; }
+      var vals={};
+      Array.prototype.forEach.call(tbody.rows, function(r){ if(isData(r)){ var cell=r.cells[ci+1]; if(cell){ var t=cell.textContent.trim(); if(t) vals[t]=1; } } });
+      var uniq=Object.keys(vals).sort();
+      if(uniq.length>1 && uniq.length<=300){
+        var sel=document.createElement('select'); sel.style.cssText='width:100%;min-width:70px;font-size:12px;padding:2px';
+        var o=document.createElement('option'); o.value=''; o.textContent='(الكل)'; sel.appendChild(o);
+        uniq.forEach(function(v){ var op=document.createElement('option'); op.value=v; op.textContent=v.length>22?v.slice(0,22)+'…':v; sel.appendChild(op); });
+        sel.addEventListener('change', applyFilters); th.appendChild(sel); selects.push(sel);
+      } else { selects.push(null); }
+      filterRow.appendChild(th);
+    }
+    thead.appendChild(filterRow);
+    function applyFilters(){
+      Array.prototype.forEach.call(tbody.rows, function(r){
+        if(!isData(r)) return;
+        var show=true;
+        for(var ci=0; ci<nCols; ci++){ var s=selects[ci]; if(s && s.value){ var cell=r.cells[ci+1]; if(!cell || cell.textContent.trim()!==s.value){ show=false; break; } } }
+        r.style.display = show ? '' : 'none';
+      });
+    }
+  }catch(e){}
+})();
+</script>
+{% endblock %}

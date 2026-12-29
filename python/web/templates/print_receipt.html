@@ -1,0 +1,55 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<title>{{ heading or "إيصال" }} {{ number }}</title>
+<style>
+  @page { size: A4 portrait; margin: 14mm; }
+  body { font-family: Tahoma, "Segoe UI", sans-serif; font-size: 11pt; color: #0B1B2B; }
+  h2 { color: #0B1B2B; margin: 0; }
+  h3 { color: #065F46; margin: 4px 0 14px; }
+  table.r { width: 100%; border-collapse: collapse; border: 1px solid #94A3B8; }
+  table.r td { border: 1px solid #94A3B8; padding: 8px; }
+  td.k { background: #F1F5F9; width: 30%; font-weight: bold; }
+  .cancel { color: #B91C1C; font-size: 14pt; font-weight: bold; }
+  .sign { width: 100%; margin-top: 40px; }
+  .sign td { text-align: center; }
+  .bar { margin-bottom: 14px; }
+  .bar button { padding: 8px 18px; font-size: 12pt; cursor: pointer; }
+  @media print { .bar { display: none; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button onclick="window.print()">🖨 طباعة</button>
+    <a href="{{ back }}">رجوع</a>
+  </div>
+  <h2>{{ company }}</h2>
+  <h3>{{ subtitle or "إيصال استلام نقدية / شيك" }}</h3>
+  <table class="r">
+    {% for k, val in rows %}
+    <tr><td class="k">{{ k }}</td><td>{{ val if val is not none else '' }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if lines %}
+  <table class="r" style="margin-top:12px">
+    <tr><td class="k">الحساب الرئيسي</td><td class="k">الفرعي / مركز التكلفة</td><td class="k">المبلغ</td><td class="k">خصم</td><td class="k">الصافي</td></tr>
+    {% for l in lines %}
+    <tr><td>{{ l.main }}</td><td>{{ l.sub }}</td><td>{{ '%.2f'|format(l.amount) }}</td><td>{{ '%.2f'|format(l.discount) }}</td><td>{{ '%.2f'|format(l.net) }}</td></tr>
+    {% endfor %}
+    <tr><td colspan="4" class="k" style="text-align:left">الإجمالي</td><td><b>{{ '%.2f'|format(lines|sum(attribute='net')) }}</b></td></tr>
+  </table>
+  {% endif %}
+  {% if canceled %}<p class="cancel">— إيصال ملغي — {{ cancel }}</p>{% endif %}
+  {% if signers %}
+  <table class="sign">
+    <tr>{% for s in signers %}<td>{{ s }}<br><br>..................</td>{% endfor %}</tr>
+  </table>
+  {% else %}
+  <table class="sign">
+    <tr><td>المستلم: {{ by }}<br><br>..................</td>
+        <td>توقيع العميل<br><br>..................</td></tr>
+  </table>
+  {% endif %}
+</body>
+</html>

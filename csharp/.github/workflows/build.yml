@@ -1,0 +1,52 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore VeneziaErp/VeneziaErp.csproj
+
+      - name: Publish (win-x64, self-contained folder)
+        run: >
+          dotnet publish VeneziaErp/VeneziaErp.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:Version=1.0.${{ github.run_number }}
+          -p:DebugType=None -p:DebugSymbols=false
+          -o publish
+
+      - name: Build installer (Inno Setup → Program Files)
+        shell: pwsh
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=1.0.${{ github.run_number }}" installer\VeneziaErp.iss'
+
+      - name: Write version marker (for local-server auto-update)
+        shell: bash
+        run: printf '1.0.%s' "${{ github.run_number }}" > version_erp.txt
+
+      - name: Package portable zip (fallback)
+        run: Compress-Archive -Path publish/* -DestinationPath "VeneziaErp_portable_win-x64_1.0.${{ github.run_number }}.zip"
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: "سيراميكا فينيسيا .NET 1.0.${{ github.run_number }}"
+          files: |
+            dist/VeneziaErp_Setup.exe
+            version_erp.txt
+            VeneziaErp_portable_win-x64_1.0.${{ github.run_number }}.zip

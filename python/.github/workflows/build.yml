@@ -1,0 +1,121 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          base=$(python -c "import sales; print(sales.APP_VERSION)")
+          full="${base}.${GITHUB_RUN_NUMBER}"
+          echo "v=${full}" >> "$GITHUB_OUTPUT"
+          sed -i "s/^APP_VERSION = \".*\"/APP_VERSION = \"${full}\"/" sales/__init__.py
+          python -c "import sales; print('APP_VERSION baked =', sales.APP_VERSION)"
+
+      - name: Build EXE
+        run: >
+          python -m PyInstaller --noconfirm --clean --onedir --windowed
+          --name VeneziaSales --icon assets\app.ico --version-file installer\version_info.txt --add-data "assets;assets"
+          --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc
+          --hidden-import sqlalchemy.dialects.sqlite.pysqlite
+          --paths eta_legacy --collect-submodules eta --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt --hidden-import msoffcrypto --collect-submodules msoffcrypto --collect-submodules pdfplumber --collect-submodules pdfminer --hidden-import bidi.algorithm
+          --add-data "eta_legacy\certs;certs"
+          main.py
+
+      - name: Build signing helper 64-bit
+        run: >
+          python -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner64
+          --paths eta_legacy --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt eta_legacy\sign_helper.py
+
+      - name: Build Web EXE (نسخة الويب)
+        run: >
+          python -m PyInstaller --noconfirm --clean --onedir --console
+          --name Venezia_Web --icon assets\app.ico
+          --add-data "web\templates;web\templates" --add-data "web\static;web\static" --add-data "assets;assets"
+          --paths web --hidden-import app --hidden-import pages_full
+          --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc --hidden-import sqlalchemy.dialects.sqlite.pysqlite
+          --collect-submodules pdfplumber --collect-submodules pdfminer --hidden-import bidi.algorithm
+          --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt --hidden-import msoffcrypto --collect-submodules msoffcrypto
+          run_web_exe.py
+
+      - name: Zip Web EXE
+        shell: pwsh
+        run: Compress-Archive -Path dist/Venezia_Web/* -DestinationPath dist/Venezia_Web_${{ steps.ver.outputs.v }}.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Venezia_Web_${{ steps.ver.outputs.v }}
+          path: dist/Venezia_Web_*.zip
+
+      - uses: actions/setup-python@v5
+        id: py32
+        with:
+          python-version: "3.12"
+          architecture: x86
+
+      - name: Build signing helper 32-bit (للتوكن اللي ملفه 32-bit)
+        run: |
+          & "${{ steps.py32.outputs.python-path }}" -m pip install --upgrade pip
+          & "${{ steps.py32.outputs.python-path }}" -m pip install PyKCS11 pyinstaller
+          & "${{ steps.py32.outputs.python-path }}" -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner32 --paths eta_legacy --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt eta_legacy\sign_helper.py
+
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.v }}" installer\VeneziaSales.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VeneziaSales_Setup_${{ steps.ver.outputs.v }}
+          path: dist/VeneziaSales_Setup_*.exe
+
+      - name: Prepare auto-update assets (fixed names + version markers)
+        shell: bash
+        run: |
+          # فولدر الشير بتاع البرنامجين المكتبيين: الـSetup + ملف النسخة باسم ثابت
+          cp dist/VeneziaSales_Setup_*.exe dist/VeneziaSales_Setup.exe
+          printf '%s' "${{ steps.ver.outputs.v }}" > dist/version_sales.txt
+          # الويب: زيب باسم ثابت تنزّله وتحطه في فولدر update المحلي على السيرفر (مش الشير)
+          cp dist/Venezia_Web_*.zip dist/Venezia_Web.zip
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: برنامج المبيعات ${{ steps.ver.outputs.v }}
+          body_path: CHANGELOG_latest.md
+          files: |
+            dist/VeneziaSales_Setup_*.exe
+            dist/Venezia_Web_*.zip
+            dist/VeneziaSales_Setup.exe
+            dist/version_sales.txt
+            dist/Venezia_Web.zip

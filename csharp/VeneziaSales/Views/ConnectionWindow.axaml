@@ -1,0 +1,78 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VeneziaSales.ViewModels"
+        x:Class="VeneziaSales.Views.ConnectionWindow"
+        x:DataType="vm:ConnectionViewModel"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource FontBody}"
+        Background="{StaticResource Bg}"
+        Title="الاتصال بقاعدة البيانات"
+        Width="560" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel>
+        <!-- ترويسة -->
+        <Border Background="{StaticResource HeroGrad}" Padding="24,20">
+            <StackPanel Spacing="4">
+                <TextBlock Text="الاتصال بقاعدة البيانات" FontFamily="{StaticResource FontHead}"
+                           FontWeight="Bold" FontSize="19" Foreground="White"/>
+                <TextBlock Text="اختار القاعدة اللي البرنامج هيشتغل عليها — محلي أو السيرفر الرئيسي"
+                           FontSize="12.5" Foreground="#D9D6FF"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Margin="24" Spacing="16">
+
+            <!-- اختيار النوع -->
+            <Border Classes="card" Padding="16">
+                <StackPanel Spacing="10">
+                    <ToggleSwitch IsChecked="{Binding UseMssql}"
+                                  OnContent="SQL Server الرئيسي (مشترك)"
+                                  OffContent="SQLite محلي (على الجهاز)"
+                                  FontSize="13.5" Foreground="{StaticResource Ink}"/>
+                    <TextBlock Text="المحلي للتجربة والشغل الفردي. السيرفر الرئيسي عشان كل الأجهزة تشتغل على نفس البيانات."
+                               FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- حقول SQL Server -->
+            <StackPanel Spacing="12" IsVisible="{Binding ShowSqlFields}">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="السيرفر (Server)" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+                    <TextBox Text="{Binding Server}" Watermark="مثال: 192.168.1.10  أو  SERVER\SQLEXPRESS"
+                             Height="42" CornerRadius="10" FontSize="13"/>
+                </StackPanel>
+
+                <StackPanel Spacing="5">
+                    <TextBlock Text="اسم القاعدة (Database)" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+                    <TextBox Text="{Binding Database}" Height="42" CornerRadius="10" FontSize="13"/>
+                </StackPanel>
+
+                <CheckBox IsChecked="{Binding WindowsAuth}" Content="Windows Authentication (من غير يوزر/باسورد)"
+                          FontSize="12.5" Foreground="{StaticResource Ink}"/>
+
+                <StackPanel Spacing="12" IsVisible="{Binding ShowCredFields}">
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="المستخدم (User)" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+                        <TextBox Text="{Binding User}" Height="42" CornerRadius="10" FontSize="13"/>
+                    </StackPanel>
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="الباسورد (Password)" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+                        <TextBox Text="{Binding Password}" PasswordChar="•" Height="42" CornerRadius="10" FontSize="13"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- رسالة الحالة -->
+            <TextBlock Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+
+            <!-- أزرار -->
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,4,0,0">
+                <Button Grid.Column="0" Classes="back" Content="اختبار الاتصال" Click="Test_Click"/>
+                <Button Grid.Column="2" Classes="primary" Content="💾 حفظ واتصال" Click="Save_Click"/>
+            </Grid>
+        </StackPanel>
+    </StackPanel>
+</Window>

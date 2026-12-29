@@ -1,0 +1,43 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VeneziaSales.Views.InvoiceDetailWindow"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource FontBody}"
+        Background="{StaticResource Bg}"
+        Title="تفاصيل الفاتورة"
+        Width="720" Height="520"
+        WindowStartupLocation="CenterOwner">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="22">
+        <!-- header -->
+        <Border Grid.Row="0" Classes="card" Padding="18" Margin="0,0,0,14">
+            <StackPanel Spacing="8">
+                <TextBlock x:Name="HdrNo" FontFamily="{StaticResource FontHead}" FontWeight="Bold" FontSize="18" Foreground="{StaticResource Ink}"/>
+                <Grid ColumnDefinitions="*,*,*">
+                    <StackPanel Grid.Column="0" Spacing="2"><TextBlock Text="العميل" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock x:Name="HdrCust" FontSize="13.5" Foreground="{StaticResource Ink}"/></StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="التاريخ" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock x:Name="HdrDate" FontSize="13.5" Foreground="{StaticResource Ink}"/></StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="2"><TextBlock Text="الإجمالي" FontSize="11" Foreground="{StaticResource Muted}"/><TextBlock x:Name="HdrTotal" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Violet}"/></StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- lines -->
+        <Border Grid.Row="1" Classes="card" Padding="0" ClipToBounds="True">
+            <DataGrid x:Name="LinesGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                      GridLinesVisibility="Horizontal" HeadersVisibility="Column" RowHeight="40" FontSize="13" Background="Transparent">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="الصنف" Binding="{ReflectionBinding [0]}" Width="*"/>
+                    <DataGridTextColumn Header="الكمية" Binding="{ReflectionBinding [1]}" Width="120"/>
+                    <DataGridTextColumn Header="السعر" Binding="{ReflectionBinding [2]}" Width="120"/>
+                    <DataGridTextColumn Header="الإجمالي" Binding="{ReflectionBinding [3]}" Width="140"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <!-- actions -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Spacing="10" Margin="0,14,0,0">
+            <Button Classes="back" Content="🖨 طباعة"/>
+            <Button Classes="primary" Content="إغلاق" Click="Close_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

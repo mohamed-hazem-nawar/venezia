@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>المبيعات المحلية (آجل) — سيراميكا فينيسيا</title>
+<link rel="stylesheet" href="vendor/cairo/cairo.css">
+<link rel="stylesheet" href="vendor/tabler/css/tabler.rtl.min.css">
+<link rel="stylesheet" href="vendor/tabler/icons/tabler-icons.min.css">
+<style>
+:root{--tblr-font-sans-serif:'Cairo',sans-serif;
+  --blue:#2f6bd8; --blue-d:#2451ad; --green:#2fa457; --amber:#ef9f24; --teal:#139aa6;
+  --navy:#1b2748; --bar:#1e2a46; --ink:#2a3450; --mut:#6b7794;}
+body{font-family:'Cairo',sans-serif;background:#eaeef4;font-size:14px;color:var(--ink)}
+*{font-family:inherit}
+
+/* سايدبار */
+.navbar-vertical.navbar{background:linear-gradient(185deg,#1f2c52,#141f3c)!important;border:none;box-shadow:2px 0 14px rgba(10,16,34,.18)}
+.navbar-vertical .navbar-brand{padding:15px 15px 11px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:4px}
+.brand-row{display:flex;align-items:center;gap:10px;color:#fff}
+.brand-row .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#3b74ff,#2546b8);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff;box-shadow:0 4px 12px rgba(37,70,184,.5)}
+.brand-row b{font-size:14px;display:block;line-height:1.25}.brand-row span{font-size:10px;color:#93a4cc}
+.navbar-vertical .nav-link{color:#c0cae4!important;border-radius:9px;margin:1px 8px;padding:8px 11px;font-size:12.7px;font-weight:600}
+.navbar-vertical .nav-link:hover{background:rgba(255,255,255,.07);color:#fff!important}
+.navbar-vertical .nav-link.active{background:linear-gradient(90deg,#2f6bd8,#2451ad);color:#fff!important;box-shadow:0 4px 12px rgba(47,107,216,.45)}
+.navbar-vertical .nav-link .nav-link-icon{margin-inline-end:8px;opacity:.9}
+.nav-section{color:#6c7ca6;font-size:10px;font-weight:700;letter-spacing:.3px;padding:11px 16px 3px}
+.sb-user{margin-top:auto;padding:11px 13px;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:9px;color:#fff}
+.sb-user .av{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#3b74ff,#2546b8);display:flex;align-items:center;justify-content:center;font-weight:700}
+.sb-user b{font-size:12.5px;display:block}.sb-user span{font-size:10px;color:#93a4cc}
+
+/* breadcrumb + عنوان */
+.bc{font-size:12.5px;color:var(--mut);margin:2px 0 8px}
+.bc a{color:var(--blue);font-weight:600}
+.ptitle{font-size:22px;font-weight:800;color:#172038;margin:0 0 12px}
+
+/* الشريط الغامق (أكشن بار) */
+.actbar{background:linear-gradient(100deg,#243256,#161f38);border-radius:12px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;color:#fff;margin-bottom:14px;box-shadow:0 6px 18px rgba(22,31,56,.2)}
+.actbar .t{font-weight:800;font-size:15px;display:flex;align-items:center;gap:8px}
+.actbar .t i{color:#8fb3f0}
+.actbar .r{display:flex;gap:8px}
+.ab-btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:6px 13px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.ab-btn.light{background:#fff;color:#243256;border-color:#fff}
+
+/* تولبار الفلترة */
+.toolbar{background:#fff;border:1px solid #e4e9f1;border-radius:12px;padding:11px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;box-shadow:0 2px 6px rgba(20,29,54,.04)}
+.toolbar .fld{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut)}
+.toolbar input,.toolbar select{border:1px solid #d9e0ea;border-radius:8px;padding:7px 10px;font-size:12.7px;font-family:inherit;color:var(--ink)}
+.toolbar .grow{flex:1;min-width:200px}
+.b{display:inline-flex;align-items:center;gap:6px;border:none;border-radius:8px;padding:8px 15px;font-size:12.7px;font-weight:700;cursor:pointer}
+.b.blue{background:var(--blue);color:#fff}
+.b.light{background:#fff;color:var(--ink);border:1px solid #d9e0ea}
+.b.gold{background:#efa820;color:#4a2e00}
+.b.ghost{background:#eef2f8;color:#55617d}
+
+/* كروت الإحصائيات (ستايل مراجعة الإذون) */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.st{background:#fff;border:1px solid #e4e9f1;border-radius:12px;padding:13px 15px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 6px rgba(20,29,54,.04)}
+.st.hl{border:1.5px solid #f3cd87;background:#fffdf7}
+.st .ic{width:46px;height:46px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;flex-shrink:0}
+.st .ic.blue{background:linear-gradient(135deg,#3b74ff,#2546b8)}
+.st .ic.amber{background:linear-gradient(135deg,#f3ad2e,#d4860f)}
+.st .ic.green{background:linear-gradient(135deg,#2fb763,#17934b)}
+.st .ic.slate{background:linear-gradient(135deg,#5b6b8c,#3c4866)}
+.st .v{font-size:21px;font-weight:800;color:#172038;line-height:1}
+.st .l{font-size:11.5px;color:var(--mut);margin-top:3px}
+
+.meta{font-size:12.5px;color:var(--mut);margin:4px 2px 8px}
+.meta b{color:var(--blue)}
+
+/* البطاقة والجدول — رأس فاتح زي المرجع */
+.card{background:#fff;border:1px solid #e4e9f1;border-radius:12px;box-shadow:0 2px 6px rgba(20,29,54,.04);overflow:hidden}
+.tbl{width:100%;border-collapse:collapse;font-size:12.8px}
+.tbl thead th{background:#f3f6fb;color:#5e6b86;text-align:center;padding:11px 10px;font-weight:700;font-size:12px;white-space:nowrap;border-bottom:2px solid #e3e8f1;border-inline-start:1px solid #edf1f7}
+.tbl thead th:first-child{border-inline-start:none}
+.tbl td{padding:10px;text-align:center;border-bottom:1px solid #eef1f6;border-inline-start:1px solid #f4f6fa;color:#333e5c;vertical-align:middle}
+.tbl td:first-child{border-inline-start:none}
+.tbl .idc{color:var(--blue);font-weight:800}
+.tbl .sub{font-size:10.5px;color:#9aa6bf}
+.tbl tbody tr:hover td{background:#f7faff}
+.num{color:var(--blue);font-weight:700}
+
+.pill{display:inline-flex;align-items:center;gap:4px;padding:4px 11px;border-radius:7px;font-size:11.5px;font-weight:700}
+.pill.wait{background:#fdf0d6;color:#9a6a06;border:1px solid #f3d793}
+.rowbtn{display:inline-flex;align-items:center;gap:5px;border-radius:7px;padding:5px 11px;font-size:11.8px;font-weight:700;cursor:pointer;border:1px solid transparent}
+.rowbtn.insp{background:#eaf1ff;color:#2451ad;border-color:#c5d7fb}
+.rowbtn.appr{background:#2fa457;color:#fff}
+
+/* بابل الدعم */
+.support{position:fixed;inset-inline-start:20px;bottom:20px;background:linear-gradient(135deg,#2f6bd8,#2451ad);color:#fff;border-radius:999px;padding:10px 17px 10px 13px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;box-shadow:0 10px 26px rgba(47,107,216,.45);z-index:50}
+.support .cnt{background:#ef4b63;border-radius:50%;width:19px;height:19px;display:flex;align-items:center;justify-content:center;font-size:10.5px}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+    <div class="container-fluid flex-column align-items-stretch p-0" style="min-height:100vh">
+      <div class="navbar-brand"><div class="brand-row"><div class="logo">V</div><div><b>سيراميكا فينيسيا</b><span>نظام إدارة الموارد — ERP</span></div></div></div>
+      <div class="nav-section">المبيعات المحلية</div>
+      <ul class="navbar-nav">
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-book-2"></i></span> دليل أصناف المبيعات</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-tag"></i></span> تعديل أسعار الأصناف</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-barcode"></i></span> دليل الأصناف GS1</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-users"></i></span> الوكلاء / العملاء</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-file-text"></i></span> تصاريح مبيعات آجل</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-circle-check"></i></span> اعتماد تصاريح البيع</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-truck-delivery"></i></span> إذون تسليم مبيعات</a></li>
+        <li class="nav-item"><a class="nav-link active" href="#"><span class="nav-link-icon"><i class="ti ti-clipboard-check"></i></span> مراجعة إذون التسليم</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><span class="nav-link-icon"><i class="ti ti-receipt-2"></i></span> فواتير المبيعات</a></li>
+      </ul>
+      <div class="sb-user"><div class="av">م</div><div style="flex:1"><b>محمد حازم نوار</b><span>الإدارة العليا</span></div><i class="ti ti-logout" style="color:#93a4cc"></i></div>
+    </div>
+  </aside>
+
+  <div class="page-wrapper">
+    <div class="page-body" style="padding:18px 22px">
+      <div class="bc"><a href="#">🏠 المبيعات المحلية</a> / مراجعة إذون تسليم المبيعات آجل</div>
+      <h1 class="ptitle">المبيعات المحلية (آجل)</h1>
+
+      <div class="actbar">
+        <div class="t"><i class="ti ti-clipboard-check"></i> مراجعة إذون تسليم المبيعات آجل</div>
+        <div class="r">
+          <button class="ab-btn"><i class="ti ti-arrows-maximize"></i> توسيع الشاشة</button>
+          <button class="ab-btn light"><i class="ti ti-refresh"></i> تحديث</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="grow"><input class="grow" style="width:100%" placeholder="🔍 بحث برقم إذن التسليم، المخزن، التصريح، العميل…"></div>
+        <div class="fld">التاريخ: <input type="text" value="2026/12/19" style="width:120px"></div>
+        <div class="fld"><select><option>تصاعدي (1-50)</option></select></div>
+        <button class="b blue"><i class="ti ti-filter"></i> عرض</button>
+        <button class="b light"><i class="ti ti-calendar"></i> اليوم</button>
+        <button class="b ghost"><i class="ti ti-rotate"></i></button>
+      </div>
+
+      <div class="stats">
+        <div class="st"><div class="ic blue"><i class="ti ti-clipboard-list"></i></div><div><div class="v">72</div><div class="l">إجمالي الإذون</div></div></div>
+        <div class="st hl"><div class="ic amber"><i class="ti ti-hourglass"></i></div><div><div class="v">72</div><div class="l">بانتظار المراجعة</div></div></div>
+        <div class="st"><div class="ic green"><i class="ti ti-checks"></i></div><div><div class="v">0</div><div class="l">معتمد للفوترة</div></div></div>
+        <div class="st"><div class="ic slate"><i class="ti ti-file-dollar"></i></div><div><div class="v">0</div><div class="l">تمت الفوترة</div></div></div>
+      </div>
+
+      <div class="meta">عدد الإذون المعروضة بالصفحة: <b>50</b> (من إجمالي 72 إذن)</div>
+
+      <div class="card">
+        <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr>
+            <th>رقم الإذن</th><th>إذن المخزن (CPS)</th><th>اسم العميل</th><th>الكراتين</th><th>المتر (م²)</th><th>قبل الضريبة (ج.م)</th><th>بعد الضريبة (ج.م)</th><th>الحالة</th><th>الإجراءات</th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span class="idc">De-2999</span><div class="sub">2026-12-19</div></td><td class="num">CP-3025</td><td style="text-align:right">احمد عبد العزيز عبد الوهاب</td><td>253</td><td class="num">379.50</td><td class="num">58,155.32</td><td style="font-weight:700">66,297.06</td><td><span class="pill wait"><i class="ti ti-hourglass"></i> انتظار</span></td><td><button class="rowbtn insp"><i class="ti ti-search"></i> فحص</button> <button class="rowbtn appr"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+            <tr><td><span class="idc">De-3000</span><div class="sub">2026-12-19</div></td><td class="num">CP-3026</td><td style="text-align:right">سيراميك ستورز للاستيراد والتصدير</td><td>132</td><td class="num">196.56</td><td class="num">18,622.09</td><td style="font-weight:700">21,229.18</td><td><span class="pill wait"><i class="ti ti-hourglass"></i> انتظار</span></td><td><button class="rowbtn insp"><i class="ti ti-search"></i> فحص</button> <button class="rowbtn appr"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+            <tr><td><span class="idc">De-3001</span><div class="sub">2026-12-19</div></td><td class="num">CP-3027</td><td style="text-align:right">سيراميك ستورز للاستيراد والتصدير</td><td>98</td><td class="num">152.16</td><td class="num">13,926.63</td><td style="font-weight:700">15,876.36</td><td><span class="pill wait"><i class="ti ti-hourglass"></i> انتظار</span></td><td><button class="rowbtn insp"><i class="ti ti-search"></i> فحص</button> <button class="rowbtn appr"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+            <tr><td><span class="idc">De-3002</span><div class="sub">2026-12-19</div></td><td class="num">CP-3028</td><td style="text-align:right">سيراميك ستورز للاستيراد والتصدير</td><td>266</td><td class="num">405.92</td><td class="num">38,044.48</td><td style="font-weight:700">43,370.71</td><td><span class="pill wait"><i class="ti ti-hourglass"></i> انتظار</span></td><td><button class="rowbtn insp"><i class="ti ti-search"></i> فحص</button> <button class="rowbtn appr"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+            <tr><td><span class="idc">De-3003</span><div class="sub">2026-12-19</div></td><td class="num">CP-3031</td><td style="text-align:right">اسلام السيد حسن / مؤسسة الجبل للتجارة</td><td>1,962</td><td class="num">2,966.08</td><td class="num">260,184.54</td><td style="font-weight:700">296,610.38</td><td><span class="pill wait"><i class="ti ti-hourglass"></i> انتظار</span></td><td><button class="rowbtn insp"><i class="ti ti-search"></i> فحص</button> <button class="rowbtn appr"><i class="ti ti-check"></i> اعتماد</button></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="support"><i class="ti ti-headset"></i> الدعم الفني <span class="cnt">3</span></div>
+</body>
+</html>

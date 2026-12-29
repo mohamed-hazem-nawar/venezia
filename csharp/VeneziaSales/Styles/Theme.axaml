@@ -1,0 +1,93 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Card-like border -->
+    <Style Selector="Border.card">
+        <Setter Property="Background" Value="{StaticResource Surface}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="BoxShadow" Value="0 10 30 0 #14221B5E"/>
+    </Style>
+
+    <!-- Cycle launcher card -->
+    <Style Selector="Button.cycle">
+        <Setter Property="Background" Value="{StaticResource Paper}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="18"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.cycle:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource Surface}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Violet}"/>
+    </Style>
+
+    <!-- Primary coral button -->
+    <Style Selector="Button.primary">
+        <Setter Property="Background" Value="{StaticResource Coral}"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="CornerRadius" Value="11"/>
+        <Setter Property="Padding" Value="18,10"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource CoralDark}"/>
+    </Style>
+
+    <!-- Ghost button -->
+    <Style Selector="Button.ghost">
+        <Setter Property="Background" Value="#22FFFFFF"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="CornerRadius" Value="11"/>
+        <Setter Property="Padding" Value="18,10"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+
+    <!-- Back button (light) -->
+    <Style Selector="Button.back">
+        <Setter Property="Background" Value="{StaticResource Surface}"/>
+        <Setter Property="Foreground" Value="{StaticResource Indigo}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="11"/>
+        <Setter Property="Padding" Value="15,9"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.back:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource Bg}"/>
+    </Style>
+
+    <!-- Screen tab chip -->
+    <Style Selector="Button.tab">
+        <Setter Property="Background" Value="{StaticResource Paper}"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Padding" Value="15,9"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource Indigo}"/>
+        <Setter Property="TextElement.Foreground" Value="White"/>
+    </Style>
+    <!-- active tab -->
+    <Style Selector="Button.tab.on">
+        <Setter Property="Background" Value="{StaticResource Indigo}"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Indigo}"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <Style Selector="Button.tab.on /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource Indigo}"/>
+        <Setter Property="TextElement.Foreground" Value="White"/>
+    </Style>
+
+</Styles>

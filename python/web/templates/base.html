@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or 'سيراميكا فينيسيا' }} — ERP</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">V</div>
+      <div><b>سيراميكا فينيسيا</b><span>نظام إدارة الموارد — ERP</span></div>
+    </div>
+    <nav class="nav">
+      <a class="item {{ 'active' if active=='home' }}" href="{{ url_for('home') }}" style="padding-right:14px">🏠 الرئيسية</a>
+      {% for grp, icon, color, items in nav %}
+      <details class="grp" {{ 'open' if grp==open_group }}>
+        <summary>{{ icon }} {{ grp }}</summary>
+        <div class="items">
+          {% for it in items %}
+            {% if it[0] == '::sub' %}
+            <details class="grp sub" {{ 'open' if active in it[2]|map(attribute=0)|list }}>
+              <summary style="font-size:13px;opacity:.9">{{ it[1] }}</summary>
+              <div class="items" style="padding-inline-start:10px">
+                {% for k, l in it[2] %}
+                <a class="item {{ 'active' if k==active }}" href="{{ url_for('page', key=k) }}">{{ l }}</a>
+                {% endfor %}
+              </div>
+            </details>
+            {% else %}
+            <a class="item {{ 'active' if it[0]==active }}" href="{{ url_for('page', key=it[0]) }}">{{ it[1] }}</a>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+    </nav>
+    <div class="user">
+      <div class="av">{{ (user.full_name or user.username)[0] }}</div>
+      <div style="flex:1"><b>{{ user.full_name or user.username }}</b><br>
+        <span class="muted" style="color:#e9b8c0">{{ 'مدير' if user.is_admin else 'مستخدم' }}</span></div>
+      <a href="{{ url_for('logout') }}">خروج ⏻</a>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <span class="chip">📅 <b>{{ today }}</b></span>
+      <span class="chip">🕐 <b>{{ now_time }}</b></span>
+      <span class="chip">🏢 {{ company }}</span>
+      <span style="margin-inline-start:auto" class="muted">v1.0 — ويب</span>
+    </div>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+    <footer class="site-footer">
+      <span>تطوير وملكية <b>محمد حازم نوار</b></span>
+      <span class="sep">•</span>
+      <span>© 2026 محمد حازم نوار — جميع الحقوق محفوظة</span>
+    </footer>
+  </div>
+</div>
+</body>
+</html>

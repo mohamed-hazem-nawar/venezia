@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AssemblyName>VeneziaErp</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Headless" Version="11.2.3" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="ClosedXML" Version="0.104.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- داتا أول تشغيل: كتالوج الأصناف (12,933 صنف + GS1) والعملاء (116) الحقيقيين من بايثون.
+         بتتنسخ جنب الـexe (للتطوير وملف الـzip) + بتتضمّن جوه الـexe (fallback لو اتنزّل الـexe لوحده). -->
+    <None Include="assets\items_seed.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="assets\customers_seed.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="assets\schema_mssql.sql" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="assets\items_seed.csv" />
+    <EmbeddedResource Include="assets\customers_seed.csv" />
+    <!-- جداول SQL Server — مولّدة من models.py (نفس سكيمة الويب بالظبط) عشان السي شارب يعملها بنفسه -->
+    <EmbeddedResource Include="assets\schema_mssql.sql" />
+  </ItemGroup>
+</Project>

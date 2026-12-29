@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VeneziaSales.ViewModels"
+        x:Class="VeneziaSales.Views.RecordFormWindow"
+        x:DataType="vm:RecordFormViewModel"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource FontBody}"
+        Background="{StaticResource Bg}"
+        Title="إضافة"
+        Width="520" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel Margin="24" Spacing="16">
+        <TextBlock Text="{Binding Title}" FontFamily="{StaticResource FontHead}" FontWeight="Bold" FontSize="18" Foreground="{StaticResource Ink}"/>
+
+        <ItemsControl ItemsSource="{Binding Fields}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="12"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:FieldVM">
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="{Binding Label}" FontSize="12.5" Foreground="{StaticResource Ink}"/>
+                        <TextBox Text="{Binding Value}" Height="42" CornerRadius="10" FontSize="13"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
+            <Button Grid.Column="1" Classes="back" Content="إلغاء" Margin="0,0,10,0" Click="Cancel_Click"/>
+            <Button Grid.Column="2" Classes="primary" Content="💾 حفظ" Click="Save_Click"/>
+        </Grid>
+    </StackPanel>
+</Window>
