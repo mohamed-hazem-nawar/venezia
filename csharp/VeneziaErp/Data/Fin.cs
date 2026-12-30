@@ -214,6 +214,22 @@ public static partial class Fin
         }
         Audit($"{direction} بنكي", num, $"{bank} — {M(amount)}", user); return num;
     }
+    /// <summary>تكلفة وربحية الأصناف (للعرض فقط): لكل صنف نشط التكلفة/السعر/هامش الربح والرصيد وقيمته بالتكلفة والبيع والربح. نقل item_cost_profit من البايثون.</summary>
+    public static List<Row> ItemCostProfit(string q = "")
+    {
+        var w = new W().And("i.active=1"); w.Like(q, "i.code", "i.name");
+        using var s = new Sess();
+        var rows = Rs(s, "code name size sorting cost:n price:n qty:n",
+            "SELECT i.code,i.name,i.size,i.sorting,i.cost,i.price,COALESCE(m.q,0) AS qty FROM items i LEFT JOIN (SELECT item_id,SUM(qty) q FROM stock_moves GROUP BY item_id) m ON m.item_id=i.id" + w.Sql + " ORDER BY i.code", w.Ps);
+        foreach (var r in rows)
+        {
+            double cost = Math.Round(r.D("cost"), 2), price = Math.Round(r.D("price"), 2), qty = Math.Round(r.D("qty"), 2);
+            double profit = Math.Round(price - cost, 2), margin = price != 0 ? Math.Round(profit / price * 100, 2) : 0;
+            r["cost"] = cost; r["price"] = price; r["qty"] = qty; r["profit"] = profit; r["margin"] = margin;
+            r["stock_cost"] = Math.Round(qty * cost, 2); r["stock_sale"] = Math.Round(qty * price, 2); r["stock_profit"] = Math.Round(qty * profit, 2);
+        }
+        return rows;
+    }
     public static List<Row> BankMoves(string q = "")
     {
         var w = new W().Like(q, "bank", "ref", "number"); using var s = new Sess();

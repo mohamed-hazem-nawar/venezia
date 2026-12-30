@@ -31,7 +31,30 @@ public partial class MainWindow
         ("مشتريات المواد الخام", new[] { "reports", "settings" }, () => FinPurchases("خام")), ("مشتريات قطع الغيار", new[] { "reports", "settings" }, () => FinPurchases("قطع غيار")), ("مشتريات الزيوت والمحروقات", new[] { "reports", "settings" }, () => FinPurchases("زيوت")),
         ("مشتريات التعبئة والتغليف", new[] { "reports", "settings" }, () => FinPurchases("تعبئة")), ("مشتريات الصيانة والإصلاح", new[] { "reports", "settings" }, () => FinPurchases("صيانة")), ("مشتريات الكتابة والطباعة", new[] { "reports", "settings" }, () => FinPurchases("كتابة وطباعة")),
         ("اليومية الشهرية للمشتريات", new[] { "reports", "settings" }, FinMonthly), ("إقرار الخصم (نموذج 41)", new[] { "reports", "settings" }, FinForm41),
+        ("تكلفة وربحية الأصناف", new[] { "reports" }, FinCostProfit),
     };
+    // ======================= تكلفة وربحية الأصناف (نقل ItemCostProfitPage من البايثون — للعرض فقط) =======================
+    Control FinCostProfit()
+    {
+        FinPage p = null!;
+        p = new FinPage(this, "تكلفة وربحية الأصناف", "لكل صنف: التكلفة والسعر وهامش الربح، والرصيد الحالي وقيمته بالتكلفة والبيع والربح المتوقع", Purple, "تكلفة وربحية", Ref(() => p)).Search("بحث بالكود / الاسم…").FilterRow().View(p_Print(() => p));
+        p.NoRec = true;
+        var b = p.Table(new[]
+        {
+            FinPage.S("الكود", 115, "code", "b"), FinPage.S("الاسم", 250, "name"), FinPage.S("المقاس", 85, "size"), FinPage.S("الفرز", 70, "sorting"),
+            FinPage.M("التكلفة/م", 95, "cost"), FinPage.M("السعر/م", 95, "price"), FinPage.M("ربح/م", 90, "profit"),
+            FinPage.F("الهامش %", 80, r => $"{r.D("margin"):N1}%", "m"),
+            FinPage.N("الرصيد (م²)", 105, "qty"), FinPage.M("قيمة بالتكلفة", 120, "stock_cost"), FinPage.M("قيمة بالبيع", 120, "stock_sale"), FinPage.M("الربح المتوقع", 120, "stock_profit")
+        });
+        p.Reload = () =>
+        {
+            var r = Fin.ItemCostProfit(p.Query); p.Fill(b, r);
+            double tc = r.Sum(x => x.D("stock_cost")), ts = r.Sum(x => x.D("stock_sale")), tp = r.Sum(x => x.D("stock_profit"));
+            double avg = ts != 0 ? tp / ts * 100 : 0;
+            Ui.Kpis(p.Kpi, ("عدد الأصناف", $"{r.Count:N0}", Purple), ("قيمة المخزون بالتكلفة", Ui.Money(tc) + " ج.م", Red), ("قيمته بالبيع", Ui.Money(ts) + " ج.م", Green), ("الربح المتوقع / الهامش", $"{Ui.Money(tp)} ({avg:N0}%)", Primary));
+        };
+        p.Reload(); return p;
+    }
     static bool IsFin(string cycle) => cycle is FinCycle or AdminCycle or WhCycle or CostCycle or HrCycle or ItCycle or ClinicCycle or GateCycle or TaxCycle || IsSale(cycle);      // الأقسام اللي بتشتغل بدخول وصلاحيات
     public string[] FinNames() => FinScreens().Where(s => Session.CanSee(s.Name, s.Perms)).Select(s => s.Name).ToArray();
     List<(string Name, string[] Perms, Func<Control> Build)> Rich() => SaleScreens().Concat(FinScreens()).Concat(AdminScreens()).Concat(WhScreens()).Concat(CostScreens()).Concat(HrScreens()).Concat(ItScreens()).Concat(ClinicScreens()).Concat(GateScreens()).Concat(TaxScreens()).ToList();
