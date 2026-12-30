@@ -1,19 +1,61 @@
-name: Build Python+Web
+name: بناء كل البرامج (C# + بايثون + ويب)
 
-# يشتغل يدوياً فقط، أو عند دفع تاج يبدأ بـ build- (مش على كل رفع عادي)
+# بيلد واحد موحّد: يبني التلاتة ويطلّعهم في ريليز واحد
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'python/**'
-      - '.github/workflows/build-python.yml'
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  # ---------------- C# ----------------
+  csharp:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: csharp
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore VeneziaErp/VeneziaErp.csproj
+
+      - name: Publish (win-x64, self-contained)
+        run: >
+          dotnet publish VeneziaErp/VeneziaErp.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:Version=1.0.${{ github.run_number }}
+          -p:DebugType=None -p:DebugSymbols=false
+          -o publish
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=1.0.${{ github.run_number }}" installer\VeneziaErp.iss'
+
+      - name: Version marker
+        shell: bash
+        run: printf '1.0.%s' "${{ github.run_number }}" > version_erp.txt
+
+      - name: Portable zip (fallback)
+        run: Compress-Archive -Path publish/* -DestinationPath "VeneziaErp_portable_win-x64_1.0.${{ github.run_number }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csharp-out
+          path: |
+            csharp/dist/VeneziaErp_Setup.exe
+            csharp/version_erp.txt
+            csharp/VeneziaErp_portable_win-x64_*.zip
+
+  # ---------------- بايثون + ويب ----------------
+  python:
     runs-on: windows-latest
     defaults:
       run:
@@ -36,8 +78,7 @@ jobs:
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
-        # نتخطّى اختبار واحد بيحتاج شاشة حقيقية (ظهور الاسكرول الأفقي لما الجدول يضيق):
-        # بيعدّي على ويندوز حقيقي، لكن الشاشة الوهمية (offscreen) في السيرفر مابتفعّلش الاسكرول زيها
+        # نتخطّى اختبار واجهة واحد بيحتاج شاشة حقيقية (الاسكرول الأفقي) — سليم على ويندوز، بس الشاشة الوهمية مابتفعّلوش
         run: python -m pytest -q tests --deselect "tests/test_fit_ui.py::test_columns_fill_and_headers_fit"
 
       - name: Version
@@ -48,7 +89,6 @@ jobs:
           full="${base}.${GITHUB_RUN_NUMBER}"
           echo "v=${full}" >> "$GITHUB_OUTPUT"
           sed -i "s/^APP_VERSION = \".*\"/APP_VERSION = \"${full}\"/" sales/__init__.py
-          python -c "import sales; print('APP_VERSION baked =', sales.APP_VERSION)"
 
       - name: Build EXE
         run: >
@@ -65,7 +105,7 @@ jobs:
           python -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner64
           --paths eta_legacy --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt eta_legacy\sign_helper.py
 
-      - name: Build Web EXE (نسخة الويب)
+      - name: Build Web EXE
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --console
           --name Venezia_Web --icon assets\app.ico
@@ -80,18 +120,13 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path dist/Venezia_Web/* -DestinationPath dist/Venezia_Web_${{ steps.ver.outputs.v }}.zip -Force
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Venezia_Web_${{ steps.ver.outputs.v }}
-          path: python/dist/Venezia_Web_*.zip
-
       - uses: actions/setup-python@v5
         id: py32
         with:
           python-version: "3.12"
           architecture: x86
 
-      - name: Build signing helper 32-bit (للتوكن اللي ملفه 32-bit)
+      - name: Build signing helper 32-bit
         run: |
           & "${{ steps.py32.outputs.python-path }}" -m pip install --upgrade pip
           & "${{ steps.py32.outputs.python-path }}" -m pip install PyKCS11 pyinstaller
@@ -102,27 +137,46 @@ jobs:
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.v }}" installer\VeneziaSales.iss
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: VeneziaSales_Setup_${{ steps.ver.outputs.v }}
-          path: python/dist/VeneziaSales_Setup_*.exe
-
-      - name: Prepare auto-update assets (fixed names + version markers)
+      - name: Prepare fixed-name assets
         shell: bash
         run: |
           cp dist/VeneziaSales_Setup_*.exe dist/VeneziaSales_Setup.exe
           printf '%s' "${{ steps.ver.outputs.v }}" > dist/version_sales.txt
           cp dist/Venezia_Web_*.zip dist/Venezia_Web.zip
 
-      - name: Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: py-v${{ steps.ver.outputs.v }}
-          name: برنامج المبيعات (بايثون + ويب) ${{ steps.ver.outputs.v }}
-          body_path: python/CHANGELOG_latest.md
-          files: |
+          name: python-out
+          path: |
             python/dist/VeneziaSales_Setup_*.exe
-            python/dist/Venezia_Web_*.zip
             python/dist/VeneziaSales_Setup.exe
             python/dist/version_sales.txt
+            python/dist/Venezia_Web_*.zip
             python/dist/Venezia_Web.zip
+
+  # ---------------- ريليز واحد يجمع التلاتة ----------------
+  release:
+    needs: [csharp, python]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: List downloaded files
+        run: find artifacts -type f
+
+      - name: Release (كل البرامج في ريليز واحد)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: سيراميكا فينيسيا — كل البرامج 1.0.${{ github.run_number }}
+          body: |
+            بيلد موحّد: برنامج C# + برنامج البايثون (المبيعات) + الويب.
+            - VeneziaErp_Setup.exe — برنامج C#
+            - VeneziaSales_Setup.exe — برنامج المبيعات (بايثون)
+            - Venezia_Web.zip — الويب
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.zip
+            artifacts/**/*.txt
