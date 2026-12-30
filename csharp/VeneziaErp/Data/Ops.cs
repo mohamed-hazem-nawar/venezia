@@ -71,6 +71,34 @@ public static partial class Fin
             if (item == 0 || wid == 0) throw new FinError("اختار الصنف والمخزن"); if (qty == 0 && boxes == 0) throw new FinError("اكتب الكمية"); using var s = new Sess(true); if (qty == 0 && CountsOnly(s, wid)) qty = boxes;      // مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
             s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", wid), ("qty", qty), ("boxes", boxes), ("kind", kind), ("invoice_id", null), ("notes", notes), ("created_by", user), ("created_at", DateTime.Now), ("supplier", supplier.Trim()), ("ref_no", refNo.Trim()), ("unit_cost", cost)); s.Commit();
         }
+        /// <summary>تحويل رصيد صنف من مخزن لمخزن (حركتين مربوطتين: صادر -qty من المصدر + وارد +qty للهدف) — بيتأكد إن رصيد المصدر يكفي. نقل transfer_stock من البايثون.</summary>
+        public static void Transfer(long item, long fromWid, long toWid, double qty, double boxes, string user, DateOnly date, string notes)
+        {
+            if (item == 0) throw new FinError("اختار الصنف");
+            if (fromWid == 0 || toWid == 0) throw new FinError("اختار المخزن المصدر والهدف");
+            if (fromWid == toWid) throw new FinError("المخزن المصدر والهدف لازم يكونوا مختلفين");
+            if (qty <= 0 && boxes <= 0) throw new FinError("اكتب الكمية");
+            using var s = new Sess(true);
+            double bal = Convert.ToDouble(s.One("SELECT COALESCE(SUM(qty),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", ("i", item), ("w", fromWid)) ?? 0.0);
+            if (qty > bal + 0.0001) throw new FinError($"الرصيد في المخزن المصدر ({bal:N2} م²) أقل من كمية التحويل ({qty:N2} م²)");
+            string nt = string.IsNullOrWhiteSpace(notes) ? "تحويل بين المخازن" : notes.Trim();
+            double fq = qty, tq = qty;                                   // مخازن العدد: الكمية = العدد (زي AddMove)
+            if (fq == 0 && CountsOnly(s, fromWid)) fq = boxes;
+            if (tq == 0 && CountsOnly(s, toWid)) tq = boxes;
+            s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", fromWid), ("qty", -fq), ("boxes", -boxes), ("kind", "تحويل صادر"), ("invoice_id", null), ("notes", nt), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0));
+            s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", toWid), ("qty", tq), ("boxes", boxes), ("kind", "تحويل وارد"), ("invoice_id", null), ("notes", nt), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0));
+            s.Commit();
+        }
+
+        /// <summary>آخر 300 حركة تحويل بين المخازن (للعرض) — صادر/وارد، بالقيم المطلقة.</summary>
+        public static List<Row> Transfers(string q)
+        {
+            var w = new W().And("m.kind IN ('تحويل صادر','تحويل وارد')"); w.Like(q, "i.code", "i.name");
+            using var s = new Sess();
+            return Rs(s, "date:d code name wh kind qty:n boxes:n user",
+                "SELECT m.date,i.code,i.name,wh.name AS wh,m.kind,ABS(m.qty) AS qty,ABS(m.boxes) AS boxes,m.created_by FROM stock_moves m JOIN items i ON i.id=m.item_id LEFT JOIN warehouses wh ON wh.id=m.warehouse_id" + w.Sql + " ORDER BY m.id DESC" + Top(300), w.Ps);
+        }
+
         /// <summary>جرد فعلي لصنف واحد: تسوية بالفرق (post_stocktake). في المخازن غير الإنتاج التام الكمية = العدد.</summary>
         public static string Stocktake(long item, long wid, double actual, bool boxes, string user)
         {
