@@ -45,6 +45,7 @@ from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKi
 from .returns_page import ReturnsPage
 from .wh_pages import (FinishedWarehousePage, SpareWarehousePage, CartonWarehousePage,
                        PackagingWarehousePage, RawWarehousePage, OilsWarehousePage, AllWarehousesPage)
+from .stock_page import WarehouseTransferPage
 from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
@@ -322,7 +323,8 @@ NAV = [
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("دليل أصناف التصدير", "box"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"),
-                 ("المخازن (كل المخازن)", "box")]),
+                 ("المخازن (كل المخازن)", "box"),
+                 ("تحويل بين المخازن", "box")]),
     ("الإدارة المالية والحسابات", [("شجرة التوجيه الحسابي", "report"), ("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("توجيهات صادر الصندوق", "report"), ("الموافقة على تصاريح الصرف", "approve"), ("الرقابة والتدقيق", "report"), ("الأستاذ العام", "report"), ("ميزان المراجعة", "report"), ("قائمة الدخل", "report"), ("المركز المالي", "report"), ("الأصول الثابتة والإهلاك", "box"), ("قيود اليومية", "report"), ("يومية حركة الخزينة", "wallet"),
                                    ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("الإيداعات البنكية (خزنة ← بنك)", "cash"), ("حسابات العملاء وكشف الحركات", "users2"), ("كشف حساب العملاء", "report"), ("كشف حساب الموردين", "report"), ("حساب المبيعات", "report"),
                                    ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
@@ -452,7 +454,7 @@ class MainWindow(QMainWindow):
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
                    "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"), "دليل أصناف التصدير": c("export_sales", "items"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
-                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "المخازن (كل المخازن)": True,
+                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "المخازن (كل المخازن)": True, "تحويل بين المخازن": c("warehouse_issue"),
                    "اعتماد خروج الشحنات": c("security_gate"), "بيان دخول الموظفين (حضور)": c("security_gate", "hr", "reports", "settings"), "ضبط ماكينة الحضور والانصراف": c("security_gate", "settings"), "بيان منصرف مكتب أمن البوابة": c("security_gate", "reports", "settings"), "سيارات التصدير بالدول (خروج)": c("security_gate", "reports", "settings"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"), "لوحة التنبيهات": c("hr", "reports", "settings"),
@@ -471,7 +473,7 @@ class MainWindow(QMainWindow):
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الحقول الإضافية": sv.can(user, "settings"), "المحذوفات": c("trash_view", "trash_restore"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
-                   "اعتماد تصاريح البيع المحلي": ApprovalPage, "توجيه إذن الصرف للمخزن": SalesDirectPage, "توجيه إذن الصرف للمخزن (نقدي)": CashSalesDirectPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
+                   "اعتماد تصاريح البيع المحلي": ApprovalPage, "توجيه إذن الصرف للمخزن": SalesDirectPage, "توجيه إذن الصرف للمخزن (نقدي)": CashSalesDirectPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage, "تحويل بين المخازن": WarehouseTransferPage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "بيان المبيعات": SalesStatementPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CashInVoucherPage, "صادر الصندوق": CashOutVoucherPage, "توجيهات صادر الصندوق": RoutingReviewPage, "الموافقة على تصاريح الصرف": ExpenseApprovalPage, "الرقابة والتدقيق": FinAuditPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
                    "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "الإيداعات البنكية (خزنة ← بنك)": BankDepositsPage, "حسابات العملاء وكشف الحركات": CustomerBalancesPage, "كشف حساب العملاء": CustomerStatementPage, "كشف حساب الموردين": SupplierStatementPage, "حساب المبيعات": SalesAccountPage, "الأستاذ العام": GeneralLedgerPage, "ميزان المراجعة": TrialBalancePage, "قائمة الدخل": IncomeStatementPage, "المركز المالي": BalanceSheetPage, "الأصول الثابتة والإهلاك": FixedAssetsPage, "قيود اليومية": JournalEntryPage,
