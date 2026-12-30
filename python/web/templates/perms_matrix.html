@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr"><h1 style="margin:0;font-size:18px">🛡 صلاحيات المستخدم: {{ uname }}</h1></div>
+{% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
+{% if note %}<div class="card" style="background:#FEF9C3;border-color:#FDE047;padding:10px 14px">{{ note }}</div>{% endif %}
+
+{% if is_admin %}
+<div class="card" style="background:#EFF6FF;border-color:#BFDBFE;color:#1E3A8A">هذا المستخدم <b>مدير</b> — له كل الصلاحيات على كل الشاشات تلقائيًا. لتحديد صلاحيات تفصيلية حوّله لمستخدم عادي أولًا.</div>
+{% else %}
+<form method="post" action="{{ action }}">
+<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap">
+  <button type="submit" class="btn green"><i class="ti ti-device-floppy"></i> 💾 حفظ الصلاحيات</button>
+  <a class="btn" href="{{ back }}" style="background:#64748B">رجوع</a>
+  <button type="button" class="btn teal" onclick="allCol('view')">تعليم كل العرض</button>
+  <button type="button" class="btn" style="background:#64748B" onclick="clearAll()">مسح الكل</button>
+</div>
+{% for cyc, screens in groups %}
+<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
+  <div style="background:{{ cyc_color.get(cyc,'#13293d') }};color:#fff;padding:9px 14px;font-weight:bold">{{ cyc }}</div>
+  <table class="pmx" style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr>
+      {% for op, lbl in ops %}<th style="padding:8px;text-align:center;width:72px">{{ lbl }}</th>{% endfor %}
+      <th style="padding:8px 14px;text-align:right">الشاشة</th>
+    </tr></thead>
+    <tbody>
+      {% for sc in screens %}
+      <tr style="border-top:0.5px solid #E6EBF0">
+        {% for op, lbl in ops %}
+        <td style="padding:6px;text-align:center">
+          <input type="checkbox" class="pmx-cb op-{{ op }}" name="p" value="{{ sc }}§{{ op }}"
+                 {{ 'checked' if op in current.get(sc, allops) and sc in visible }}
+                 aria-label="{{ lbl }} — {{ sc }}">
+        </td>
+        {% endfor %}
+        <td style="padding:6px 14px;text-align:right;font-weight:bold;color:#13293d">{{ sc }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+<div style="margin:8px 0 24px"><button type="submit" class="btn green"><i class="ti ti-device-floppy"></i> 💾 حفظ الصلاحيات</button></div>
+</form>
+{% endif %}
+
+<style>
+.pmx-cb{width:20px;height:20px;cursor:pointer;accent-color:#15803d}
+.pmx-cb.op-delete{accent-color:#B91C1C}
+.pmx-cb.op-print{accent-color:#B45309}
+.pmx-cb.op-edit{accent-color:#B45309}
+.pmx tbody tr:nth-child(even){background:#F7F9FB}
+.pmx tbody tr:hover{background:#F0F7FA}
+</style>
+<script>
+function allCol(op){document.querySelectorAll('.op-'+op).forEach(c=>c.checked=true);}
+function clearAll(){document.querySelectorAll('.pmx-cb').forEach(c=>c.checked=false);}
+</script>
+{% endblock %}

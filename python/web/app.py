@@ -1322,7 +1322,8 @@ def p_admin_users(args):
         us = s.scalars(select(User)).all()
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
                       {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]
-                     + ([_edit_cell("admin_users", u.id)] if can_ed else []), rid=u.id) for n, u in enumerate(us, 1)]
+                     + ([_edit_cell("admin_users", u.id)] if can_ed else [])
+                     + ([{"text": "🛡 الصلاحيات", "href": url_for("perms_matrix", user=u.id)}] if can_ed else []), rid=u.id) for n, u in enumerate(us, 1)]
         if edit_id and str(edit_id).isdigit():
             eu = s.get(User, int(edit_id))
             if eu:
@@ -1392,6 +1393,59 @@ def admin_user_new():
     except Exception as e:
         return redirect(url_for("page", key="admin_users", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="admin_users", saved="ok"))
+
+
+_CYC_COLOR = {"المبيعات المحلية": "#2563EB", "المبيعات النقدية": "#059669", "مبيعات التصدير": "#0891B2",
+              "المخازن": "#D97706", "التكاليف": "#9D174D", "الإدارة المالية والحسابات": "#CA8A04",
+              "الضرائب": "#DB2777", "الإدارة": "#7C3AED", "الشؤون الإدارية": "#0E7490",
+              "مكتب الأمن": "#DC2626", "العيادة والخدمات الطبية": "#0E7490", "عهد تكنولوجيا المعلومات": "#0F766E"}
+
+
+@app.route("/p/perms_matrix", methods=["GET"])
+def perms_matrix():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="admin_users", saved="err", msg="مالكش صلاحية الصلاحيات."))
+    from sales.models import User
+    from sales import screen_perms as sp
+    uid = request.args.get("user")
+    with db.session() as s:
+        eu = s.get(User, int(uid)) if uid and str(uid).isdigit() else None
+        if not eu:
+            return redirect(url_for("page", key="admin_users", saved="err", msg="المستخدم مش موجود."))
+        groups = [(cyc, [t for k, t in items if k == "screen"]) for cyc, items in sp.nav_tree()]
+        ctx = dict(_common(), active="admin_users", open_group="الإدارة",
+                   uname=eu.full_name or eu.username, is_admin=eu.is_admin,
+                   action=url_for("perms_matrix_save", user=eu.id), back=url_for("page", key="admin_users"),
+                   groups=groups, cyc_color=_CYC_COLOR, ops=list(zip(sp.OPS, (sp.OP_LABEL[o] for o in sp.OPS))),
+                   current=sp.parse_ops(eu.screen_perms or ""), visible=sp.parse(eu.screen_perms or ""),
+                   allops=set(sp.OPS), saved=("تم حفظ الصلاحيات." if request.args.get("saved") == "ok" else None), note=None)
+        return render_template("perms_matrix.html", **ctx)
+
+
+@app.route("/p/perms_matrix/save", methods=["POST"])
+def perms_matrix_save():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="admin_users", saved="err", msg="مالكش صلاحية الصلاحيات."))
+    from sales import screen_perms as sp
+    uid = request.args.get("user")
+    mat = {}
+    for v in request.form.getlist("p"):                          # كل قيمة = "الشاشة§op"
+        if sp.OPSEP not in v:
+            continue
+        title, op = v.rsplit(sp.OPSEP, 1)
+        if op in sp.OPS:
+            mat.setdefault(title, set()).add(op)
+    try:
+        sv.update_user(int(uid), screen_perms=sp.dump(mat))
+    except Exception as e:
+        return redirect(url_for("perms_matrix", user=uid, saved="err", msg=str(e)[:100]))
+    return redirect(url_for("perms_matrix", user=uid, saved="ok"))
 
 
 def _date(v):
