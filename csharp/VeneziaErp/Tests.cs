@@ -234,6 +234,9 @@ static class Tests
     public static void FinanceT()
     {
         Reset();
+        var tmp = Path.Combine(Path.GetTempPath(), "venezia_fin_test.db");          // قاعدة نظيفة بكل الجداول (جدول trash ضمنها) + حسابات رئيسية
+        if (File.Exists(tmp)) File.Delete(tmp);
+        Db.SetDbPath(tmp); Db.Init(); Db.SeedAccountsIfEmpty();
         var d1 = Finance.AssetDepreciation(100000, 10000, 5, 2020, 1, 2026, 12);
         C($"إهلاك1: شهري=1500 (C#={d1.Monthly})", Eq(d1.Monthly, 1500));
         C($"إهلاك1: مجمع=90000 (C#={d1.Accumulated})", Eq(d1.Accumulated, 90000));

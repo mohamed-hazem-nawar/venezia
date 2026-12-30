@@ -143,6 +143,14 @@ public partial class MainWindow
             b.Add(Ui.Btn("✎ إعادة تسمية", "", async () => { if (Sel() is not { } t) { Say("اختار حساب الأول."); return; } var n = await Prompt("إعادة تسمية", "الاسم الجديد:", t.Name); if (!string.IsNullOrWhiteSpace(n)) Try(() => Db.RenameAccount(t.Id, n)); })); b.Add(Ui.Btn("🚫 تفعيل/إيقاف", "", () => { if (Sel() is { } t) Try(() => Db.ToggleAccount(t.Id, !t.Active)); else Say("اختار حساب الأول."); }));
             b.Add(Ui.Btn("🗑 حذف", "danger", async () => { if (Sel() is not { } t) { Say("اختار حساب الأول."); return; } bool kids = t.IsMain && Db.AccountTree().First(x => x.Id == t.Id).Subs.Count > 0; if (await Ask($"تحذف «{t.Name}»{(kids ? " (ومعاه كل حساباته الفرعية)" : "")}؟\nالحركات القديمة مش هتتأثر (بتحتفظ باسم التوجيه).")) Try(() => Db.DeleteAccount(t.Id)); }));
         }
+        b.Add(Ui.Btn("👁 معاينة", "", () => Safe(async () =>
+        {
+            if (Sel() is not { } t) { Say("اختار حساب الأول."); return; }
+            var at = Db.AccountTree(); string info;
+            if (t.IsMain) { var m = at.First(x => x.Id == t.Id); info = $"حساب رئيسي: {m.Name}\nالحالة: {(m.Active ? "نشط" : "موقوف")}\n\nالحسابات الفرعية ({m.Subs.Count}):\n" + (m.Subs.Count == 0 ? "  (لا يوجد)" : string.Join("\n", m.Subs.Select(x => $"  ↳ {x.Name} — {(x.Active ? "نشط" : "موقوف")}"))); }
+            else { var main = at.FirstOrDefault(x => x.Id == t.ParentId); info = $"حساب فرعي (مركز تكلفة): {t.Name}\nتحت الرئيسي: {(main?.Name ?? "—")}\nالحالة: {(t.Active ? "نشط" : "موقوف")}"; }
+            await InfoAsync(info);
+        })));
         b.Add(Ui.Btn("↻ تحديث", "", Reload)); var p = new FinPage(this, "شجرة التوجيه الحسابي", "الحسابات الرئيسية ومراكز التكلفة الفرعية تحتها — دي اللي بتظهر كـ «التوجيه الحسابي» في وارد/صادر الصندوق والمصروفات وواردات البنوك", Teal, "شجرة التوجيه", b.ToArray()); p.Root.Children.Remove(p.Kpi);
         p.Root.Children.Add(Ui.Hint("الحساب الرئيسي = بند أساسي (زي: المرتبات، موردين، مباني وإنشاءات). الفرعي = مركز تكلفة تحت رئيسي. الحركات القديمة بتحتفظ باسم التوجيه حتى لو عدّلت الشجرة." + (can ? "" : "  🔒 التعديل محتاج صلاحية «الخزنة»."))); p.Root.Children.Add(Card(tree)); Reload(); return p;
     }

@@ -156,8 +156,8 @@ def items_gs1(a):
                       {"text": "مكتمل" if getattr(i, "gs1", "") else "ناقص",
                        "pill": "ok" if getattr(i, "gs1", "") else "bad"}]) for i in its]
         miss = sum(1 for i in its if not getattr(i, "gs1", ""))
-    return dict(heading="دليل أصناف المبيعات (GS1)", subtitle="أكواد GS1 للأصناف — المكتمل والناقص.",
-                kpis=[(miss, "أصناف بدون GS1", "#B45309")],
+    return dict(heading="دليل أصناف المبيعات (GS1)", subtitle="أكواد GS1 للأصناف — المكتمل والناقص. زر «نسخ GS1» بينسخ أكواد الأصناف المعروضة.",
+                kpis=[(miss, "أصناف بدون GS1", "#B45309")], copy_col=3, copy_col_label="GS1",
                 headers=["الكود", "الاسم", "المقاس", "GS1", "الحالة"], rows=rows)
 
 
