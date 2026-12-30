@@ -7,52 +7,74 @@
 {% if is_admin %}
 <div class="card" style="background:#EFF6FF;border-color:#BFDBFE;color:#1E3A8A">هذا المستخدم <b>مدير</b> — له كل الصلاحيات على كل الشاشات تلقائيًا. لتحديد صلاحيات تفصيلية حوّله لمستخدم عادي أولًا.</div>
 {% else %}
+<div class="card" style="background:#FFFBEB;border-color:#FDE047;color:#92400E;padding:9px 14px">علّم «عرض» = يشوف الشاشة ويعمل معاينة. «تعديل» و«حذف» = زرار كل واحدة في الشاشة دي بس؛ من غيرهم الزرار بيفضل مقفول 🔒.</div>
 <form method="post" action="{{ action }}">
 <div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap">
-  <button type="submit" class="btn green"><i class="ti ti-device-floppy"></i> 💾 حفظ الصلاحيات</button>
+  <button type="submit" class="btn green">💾 حفظ الصلاحيات</button>
   <a class="btn" href="{{ back }}" style="background:#64748B">رجوع</a>
-  <button type="button" class="btn teal" onclick="allCol('view')">تعليم كل العرض</button>
+  <button type="button" class="btn teal" onclick="allCol('vis')">تعليم كل العرض</button>
   <button type="button" class="btn" style="background:#64748B" onclick="clearAll()">مسح الكل</button>
 </div>
 {% for cyc, screens in groups %}
 <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
-  <div style="background:{{ cyc_color.get(cyc,'#13293d') }};color:#fff;padding:9px 14px;font-weight:bold">{{ cyc }}</div>
+  <div style="background:{{ cyc_color.get(cyc,'#13293d') }};color:#fff;padding:9px 14px;font-weight:bold;display:flex;justify-content:space-between">
+    <span>{{ cyc }}</span>
+    <label style="font-size:12px;font-weight:normal;cursor:pointer"><input type="checkbox" class="allgrp" data-grp="{{ loop.index }}" style="vertical-align:-2px"> الكل</label>
+  </div>
   <table class="pmx" style="width:100%;border-collapse:collapse;font-size:13px">
     <thead><tr>
-      {% for op, lbl in ops %}<th style="padding:8px;text-align:center;width:72px">{{ lbl }}</th>{% endfor %}
+      <th style="padding:8px;text-align:center;width:70px">عرض</th>
+      <th style="padding:8px;text-align:center;width:70px">تعديل</th>
+      <th style="padding:8px;text-align:center;width:70px">حذف</th>
       <th style="padding:8px 14px;text-align:right">الشاشة</th>
     </tr></thead>
     <tbody>
       {% for sc in screens %}
       <tr style="border-top:0.5px solid #E6EBF0">
-        {% for op, lbl in ops %}
         <td style="padding:6px;text-align:center">
-          <input type="checkbox" class="pmx-cb op-{{ op }}" name="p" value="{{ sc }}§{{ op }}"
-                 {{ 'checked' if op in current.get(sc, allops) and sc in visible }}
-                 aria-label="{{ lbl }} — {{ sc }}">
+          <input type="checkbox" class="pmx-cb op-vis g{{ loop.parent.loop.index }}" name="vis" value="{{ sc.title }}"
+                 {{ 'checked' if sc.vis }} data-scr="{{ sc.title }}" aria-label="عرض — {{ sc.title }}">
         </td>
-        {% endfor %}
-        <td style="padding:6px 14px;text-align:right;font-weight:bold;color:#13293d">{{ sc }}</td>
+        <td style="padding:6px;text-align:center">
+          {% if sc.acts %}<input type="checkbox" class="pmx-cb op-edit g{{ loop.parent.loop.index }}" name="edit" value="{{ sc.title }}"
+                 {{ 'checked' if sc.edit }} {{ 'disabled' if not sc.vis }} aria-label="تعديل — {{ sc.title }}">{% else %}<span style="color:#CBD5E1">—</span>{% endif %}
+        </td>
+        <td style="padding:6px;text-align:center">
+          {% if sc.acts %}<input type="checkbox" class="pmx-cb op-delete g{{ loop.parent.loop.index }}" name="delete" value="{{ sc.title }}"
+                 {{ 'checked' if sc.delete }} {{ 'disabled' if not sc.vis }} aria-label="حذف — {{ sc.title }}">{% else %}<span style="color:#CBD5E1">—</span>{% endif %}
+        </td>
+        <td style="padding:6px 14px;text-align:right;font-weight:bold;color:#13293d">{{ sc.title }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% endfor %}
-<div style="margin:8px 0 24px"><button type="submit" class="btn green"><i class="ti ti-device-floppy"></i> 💾 حفظ الصلاحيات</button></div>
+<div style="margin:8px 0 24px"><button type="submit" class="btn green">💾 حفظ الصلاحيات</button></div>
 </form>
 {% endif %}
 
 <style>
 .pmx-cb{width:20px;height:20px;cursor:pointer;accent-color:#15803d}
 .pmx-cb.op-delete{accent-color:#B91C1C}
-.pmx-cb.op-print{accent-color:#B45309}
 .pmx-cb.op-edit{accent-color:#B45309}
+.pmx-cb:disabled{opacity:.35;cursor:not-allowed}
 .pmx tbody tr:nth-child(even){background:#F7F9FB}
 .pmx tbody tr:hover{background:#F0F7FA}
 </style>
 <script>
-function allCol(op){document.querySelectorAll('.op-'+op).forEach(c=>c.checked=true);}
-function clearAll(){document.querySelectorAll('.pmx-cb').forEach(c=>c.checked=false);}
+// التعديل/الحذف يتفعّلوا بس لما العرض يتعلّم (زي NavPermPanel في البرنامج)
+function syncRow(visCb){
+  var tr=visCb.closest('tr'); var on=visCb.checked;
+  tr.querySelectorAll('.op-edit,.op-delete').forEach(function(c){c.disabled=!on; if(!on)c.checked=false;});
+}
+document.querySelectorAll('.op-vis').forEach(function(v){v.addEventListener('change',function(){syncRow(v);});});
+function allCol(cls){document.querySelectorAll('.op-'+cls).forEach(function(c){c.checked=true; if(cls=='vis')syncRow(c);});}
+function clearAll(){document.querySelectorAll('.pmx-cb').forEach(function(c){c.checked=false;}); document.querySelectorAll('.op-edit,.op-delete').forEach(function(c){c.disabled=true;});}
+document.querySelectorAll('.allgrp').forEach(function(a){a.addEventListener('change',function(){
+  var g='g'+a.dataset.grp; var on=a.checked;
+  document.querySelectorAll('.op-vis.'+g).forEach(function(v){v.checked=on; syncRow(v);});
+  if(on)document.querySelectorAll('.op-edit.'+g+',.op-delete.'+g).forEach(function(c){c.checked=true;c.disabled=false;});
+});});
 </script>
 {% endblock %}

@@ -1409,19 +1409,34 @@ def perms_matrix():
     if not _may_edit():
         return redirect(url_for("page", key="admin_users", saved="err", msg="مالكش صلاحية الصلاحيات."))
     from sales.models import User
-    from sales import screen_perms as sp
+    from sales import screen_perms as sp, records as R
     uid = request.args.get("user")
     with db.session() as s:
         eu = s.get(User, int(uid)) if uid and str(uid).isdigit() else None
         if not eu:
             return redirect(url_for("page", key="admin_users", saved="err", msg="المستخدم مش موجود."))
-        groups = [(cyc, [t for k, t in items if k == "screen"]) for cyc, items in sp.nav_tree()]
+        cur = set((eu.screen_perms or "").split(sp.SEP)) - {""}      # نفس نموذج البرنامج (records)
+        legacy_edit = "edit_records" in (eu.perms or "").split(",")
+        marked = R.MARK in cur
+        # لكل قسم: الشاشات بحالتها (ظاهرة / تعديل / حذف / فيها أفعال أصلاً)
+        groups = []
+        for cyc, items in sp.nav_tree():
+            scr = []
+            for k, t in items:
+                if k != "screen":
+                    continue
+                acts = R.has_acts(t)
+                vis = t in cur
+                scr.append(dict(title=t, acts=acts, vis=vis,
+                                edit=(R.token(t, R.EDIT) in cur) if marked else (legacy_edit and vis),
+                                delete=(R.token(t, R.DELETE) in cur) if marked else False))
+            if scr:
+                groups.append((cyc, scr))
         ctx = dict(_common(), active="admin_users", open_group="الإدارة",
                    uname=eu.full_name or eu.username, is_admin=eu.is_admin,
                    action=url_for("perms_matrix_save", user=eu.id), back=url_for("page", key="admin_users"),
-                   groups=groups, cyc_color=_CYC_COLOR, ops=list(zip(sp.OPS, (sp.OP_LABEL[o] for o in sp.OPS))),
-                   current=sp.parse_ops(eu.screen_perms or ""), visible=sp.parse(eu.screen_perms or ""),
-                   allops=set(sp.OPS), saved=("تم حفظ الصلاحيات." if request.args.get("saved") == "ok" else None), note=None)
+                   groups=groups, cyc_color=_CYC_COLOR,
+                   saved=("تم حفظ الصلاحيات." if request.args.get("saved") == "ok" else None), note=None)
         return render_template("perms_matrix.html", **ctx)
 
 
@@ -1432,17 +1447,21 @@ def perms_matrix_save():
         return redirect(url_for("login"))
     if not _may_edit():
         return redirect(url_for("page", key="admin_users", saved="err", msg="مالكش صلاحية الصلاحيات."))
-    from sales import screen_perms as sp
+    from sales import screen_perms as sp, records as R
     uid = request.args.get("user")
-    mat = {}
-    for v in request.form.getlist("p"):                          # كل قيمة = "الشاشة§op"
-        if sp.OPSEP not in v:
-            continue
-        title, op = v.rsplit(sp.OPSEP, 1)
-        if op in sp.OPS:
-            mat.setdefault(title, set()).add(op)
+    vis = set(request.form.getlist("vis"))                       # الشاشات الظاهرة
+    edits = set(request.form.getlist("edit"))                    # اللي معاها تعديل
+    dels = set(request.form.getlist("delete"))                   # اللي معاها حذف
+    out = set(vis)                                               # نفس منطق checked_screens في بايثون
+    for t in vis:
+        if t in edits:
+            out.add(R.token(t, R.EDIT))
+        if t in dels:
+            out.add(R.token(t, R.DELETE))
+    if vis:
+        out.add(R.MARK)
     try:
-        sv.update_user(int(uid), screen_perms=sp.dump(mat))
+        sv.update_user(int(uid), screen_perms=sp.SEP.join(sorted(out)))
     except Exception as e:
         return redirect(url_for("perms_matrix", user=uid, saved="err", msg=str(e)[:100]))
     return redirect(url_for("perms_matrix", user=uid, saved="ok"))
