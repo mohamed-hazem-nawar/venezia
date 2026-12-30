@@ -44,7 +44,7 @@ jobs:
         run: printf '1.0.%s' "${{ github.run_number }}" > version_erp.txt
 
       - name: Portable zip (fallback)
-        run: Compress-Archive -Path publish/* -DestinationPath "VeneziaErp_portable_win-x64_1.0.${{ github.run_number }}.zip"
+        run: Compress-Archive -Path publish/* -DestinationPath "VeneziaErp_portable_win-x64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +52,7 @@ jobs:
           path: |
             csharp/dist/VeneziaErp_Setup.exe
             csharp/version_erp.txt
-            csharp/VeneziaErp_portable_win-x64_*.zip
+            csharp/VeneziaErp_portable_win-x64.zip
 
   # ---------------- بايثون + ويب ----------------
   python:
@@ -118,7 +118,7 @@ jobs:
 
       - name: Zip Web EXE
         shell: pwsh
-        run: Compress-Archive -Path dist/Venezia_Web/* -DestinationPath dist/Venezia_Web_${{ steps.ver.outputs.v }}.zip -Force
+        run: Compress-Archive -Path dist/Venezia_Web/* -DestinationPath dist/Venezia_Web.zip -Force
 
       - uses: actions/setup-python@v5
         id: py32
@@ -142,16 +142,13 @@ jobs:
         run: |
           cp dist/VeneziaSales_Setup_*.exe dist/VeneziaSales_Setup.exe
           printf '%s' "${{ steps.ver.outputs.v }}" > dist/version_sales.txt
-          cp dist/Venezia_Web_*.zip dist/Venezia_Web.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: python-out
           path: |
-            python/dist/VeneziaSales_Setup_*.exe
             python/dist/VeneziaSales_Setup.exe
             python/dist/version_sales.txt
-            python/dist/Venezia_Web_*.zip
             python/dist/Venezia_Web.zip
 
   # ---------------- ريليز واحد يجمع التلاتة ----------------
