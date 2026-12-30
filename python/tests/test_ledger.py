@@ -47,6 +47,30 @@ def test_journal_entry_requires_balance():
             dict(account="ب", debit=0, credit=50)], "المحاسب")
 
 
+def test_journal_preview_and_reverse():
+    """معاينة القيد (سطوره) + القيد العكسي: بيعمل قيد جديد بمدين/دائن معكوسين ومتوازن، والأصلي يفضل مسجّل."""
+    _setup()
+    num = fin.add_journal_entry("قيد للعكس", [
+        dict(account="الخزنة النقدية", debit=700, credit=0),
+        dict(account="رأس المال", debit=0, credit=700)], "المحاسب")
+    eid = next(e["id"] for e in fin.journal_list() if e["number"] == num)
+    # معاينة
+    det = fin.journal_entry(eid)
+    assert det and len(det["lines"]) == 2 and det["total"] == 700 and det["status"] == "مسجل"
+    # قيد عكسي
+    rnum = fin.reverse_journal_entry(eid, "المحاسب")
+    assert rnum and rnum != num
+    rev = fin.journal_entry(next(e["id"] for e in fin.journal_list() if e["number"] == rnum))
+    # المدين/الدائن اتعكسوا
+    assert rev["lines"][0]["debit"] == 0 and rev["lines"][0]["credit"] == 700
+    assert abs(sum(l["debit"] for l in rev["lines"]) - sum(l["credit"] for l in rev["lines"])) < 0.01
+    # الأصلي لسه مسجّل
+    assert fin.journal_entry(eid)["status"] == "مسجل"
+    # العكس لقيد مش موجود يترفض
+    with pytest.raises(ValueError):
+        fin.reverse_journal_entry(999999, "المحاسب")
+
+
 def test_journal_shows_in_trial_and_ledger():
     """قيد اليومية لازم يظهر في ميزان المراجعة والأستاذ ويفضل الميزان متوازن."""
     _setup()
