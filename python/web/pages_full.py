@@ -584,9 +584,10 @@ def effects_month(a):
              .order_by(EmployeeEffect.date.desc()).limit(300).all())
         rows = [_tbl([e.emp_code if hasattr(e, "emp_code") else emp.code, emp.name,
                       {"text": e.effect, "pill": "bad" if e.effect == "غياب" else ""}, str(e.date),
-                      e.shift or "—"]) | {"rid": e.id} for e, emp in q]
+                      e.shift or "—", f"{e.late_minutes or 0:g}" if (e.late_minutes or 0) else "—",
+                      e.note or "—"]) | {"rid": e.id} for e, emp in q]
     return dict(heading="مؤثرات العاملين", subtitle="كل مؤثرات العاملين.",
-                headers=["الكود", "الاسم", "المؤثر", "التاريخ", "الوردية"], rows=rows)
+                headers=["الكود", "الاسم", "المؤثر", "التاريخ", "الوردية", "التأخير (د)", "ملاحظات"], rows=rows)
 
 
 def effects_inquiry(a):
