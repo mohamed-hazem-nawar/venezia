@@ -316,7 +316,8 @@ class PurchaseJournalPage(QWidget):
                               [theme.btn("➕ إذن إضافة جديد", "primary", self.new)], color=COLOR))
         self.k = cw.Kpis(5); v.addWidget(self.k)
         self.dr = cw.DateRange(all_dates=True, on_change=self.reload); v.addWidget(self.dr)
-        b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("🚫 إلغاء فاتورة", "", self.cancel))
+        b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("👁 معاينة الفاتورة", "", self.preview))
+        b.addWidget(theme.btn("🚫 إلغاء فاتورة", "", self.cancel))
         b.addWidget(theme.btn("📋 نموذج Excel", "", self.template))
         b.addWidget(theme.btn("استيراد Excel", "excel", self.imp))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, f"مشتريات_{self.KIND}"))); v.addLayout(b)
@@ -344,6 +345,25 @@ class PurchaseJournalPage(QWidget):
 
     def new(self):
         if PurchaseInvoiceDialog(self.user, self.KIND, self).exec(): self.reload()
+
+    def preview(self):
+        r = self.t.currentRow()
+        if not (0 <= r < len(self.rows)): theme.info(self, "اختار فاتورة الأول."); return
+        p = self.rows[r]
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel
+        d = QDialog(self); d.setWindowTitle(f"معاينة إذن الإضافة {p['number']}"); d.setLayoutDirection(Qt.RightToLeft)
+        d.setMinimumWidth(560); lay = QVBoxLayout(d)
+        rows = [("رقم الإذن", p["number"]), ("رقم فاتورة المورد", p["ref"] or "—"), ("التاريخ", str(p["date"])),
+                ("المورد", p["supplier"]), ("الرقم الضريبي", p["supplier_tax"] or "—"), ("طبيعة التعامل", p["deal_type"] or "—"),
+                ("المبلغ قبل الضريبة", f"{p['before_tax']:,.2f}"), (f"ض.ق.م {p['vat_rate']:,.0f}%", f"{p['vat']:,.2f}"),
+                (f"الخصم أ.ت.ص {p['wht_rate']:,.0f}% (نموذج 41)", f"{p['wht']:,.2f}"), ("صافي المستحق", f"{p['total']:,.2f}"),
+                ("عدد الأصناف", str(p["items"])), ("الحالة", p["status"]), ("ملاحظات", p["notes"] or "—"), ("سجّلها", p["by"] or "—")]
+        if p["status"] == "ملغاة" and p.get("cancel"):
+            rows.append(("سبب الإلغاء", p["cancel"]))
+        tt_ = cw.table(["البيان", "القيمة"], (240, 280))
+        cw.fill(tt_, [dict(k=k, v=v) for k, v in rows], [("k", "b"), ("v", "")])
+        lay.addWidget(QLabel(f"<b>إذن إضافة {p['number']} — {p['supplier']}</b>")); lay.addWidget(tt_)
+        d.resize(600, 520); d.exec()
 
     def cancel(self):
         r = self.t.currentRow()

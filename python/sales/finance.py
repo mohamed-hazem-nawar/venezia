@@ -946,6 +946,34 @@ def cancel_journal_entry(entry_id, reason, user_name=""):
     return num
 
 
+def journal_entry(entry_id) -> dict | None:
+    """تفاصيل قيد يومية واحد (الرأس + سطوره) — للمعاينة."""
+    from .models import JournalEntry, JournalLine
+    with db.session() as s:
+        je = s.get(JournalEntry, entry_id)
+        if not je:
+            return None
+        lines = [dict(account=l.account, sub=l.sub, debit=l.debit, credit=l.credit, notes=l.notes)
+                 for l in s.scalars(select(JournalLine).where(JournalLine.entry_id == je.id).order_by(JournalLine.sort, JournalLine.id))]
+        td = round(sum(l["debit"] for l in lines), 2)
+        return dict(id=je.id, number=je.number, date=je.date, description=je.description, status=je.status,
+                    total=td, user=je.created_by, lines=lines)
+
+
+def reverse_journal_entry(entry_id, user_name="", date=None):
+    """قيد عكسي: بيعمل قيد يومية جديد متوازن بنفس السطور لكن المدين والدائن معكوسين — لتصحيح قيد مسجّل من غير ما يتمسح.
+    القيد الأصلي بيفضل زي ما هو، والعكسي بيشيله من الأستاذ عمليًا. بيرجّع رقم القيد العكسي."""
+    src = journal_entry(entry_id)
+    if not src:
+        raise ValueError("القيد مش موجود")
+    if src["status"] != "مسجل":
+        raise ValueError("القيد ملغي أو معكوس بالفعل")
+    rev_lines = [dict(account=l["account"], sub=l["sub"], debit=l["credit"], credit=l["debit"], notes=l["notes"])
+                 for l in src["lines"]]
+    desc = f"قيد عكسي للقيد {src['number']}" + (f" — {src['description']}" if src["description"] else "")
+    return add_journal_entry(desc, rev_lines, user_name, date or dt.date.today())
+
+
 # ----------------------------------------------------------------- القوائم المالية (قائمة الدخل + المركز المالي)
 ACC_CLASSES = ["أصل", "خصم", "حقوق ملكية", "إيراد", "مصروف"]
 

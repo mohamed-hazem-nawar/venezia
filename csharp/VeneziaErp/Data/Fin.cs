@@ -587,6 +587,29 @@ public static partial class Fin
         return s.All("SELECT e.id,e.number,e.date,e.description,e.created_by,(SELECT COALESCE(SUM(debit),0) FROM journal_lines l WHERE l.entry_id=e.id) FROM journal_entries e" + w.Sql + " ORDER BY e.date DESC,e.id DESC" + Top(3000), r => new Row { ["id"] = r.Lng(0), ["number"] = r.Str(1), ["date"] = Date(r, 2), ["description"] = r.Str(3), ["user"] = r.Str(4), ["total"] = R(r.Dbl(5)) }, w.Ps);
     }
 
+    public sealed record JEntry(long Id, string Number, DateOnly Date, string Description, string Status, double Total, string User, List<Row> Lines);
+    public static JEntry? JournalEntry(long id)
+    {
+        using var s = new Sess();
+        var hs = s.All("SELECT id,number,date,description,status,created_by FROM journal_entries WHERE id=@i",
+            r => new Row { ["id"] = r.Lng(0), ["number"] = r.Str(1), ["date"] = Date(r, 2), ["description"] = r.Str(3), ["status"] = r.Str(4), ["user"] = r.Str(5) }, ("i", id));
+        if (hs.Count == 0) return null;
+        var h = hs[0];
+        var lines = s.All("SELECT account,sub,debit,credit,notes FROM journal_lines WHERE entry_id=@i ORDER BY sort,id",
+            r => new Row { ["account"] = r.Str(0), ["sub"] = r.Str(1), ["debit"] = R(r.Dbl(2)), ["credit"] = R(r.Dbl(3)), ["notes"] = r.Str(4) }, ("i", id));
+        double td = R(lines.Sum(l => (double)l["debit"]!));
+        return new JEntry((long)h["id"]!, (string)h["number"]!, (DateOnly)h["date"]!, (string)h["description"]!, (string)h["status"]!, td, (string)h["user"]!, lines);
+    }
+
+    public static string ReverseJournalEntry(long id, string user = "", DateOnly? date = null)
+    {
+        var e = JournalEntry(id) ?? throw new FinError("القيد مش موجود");
+        if (e.Status != "مسجل") throw new FinError("القيد ملغي أو معكوس بالفعل");
+        var rev = e.Lines.Select(l => new JLine((string)l["account"]!, (string)l["sub"]!, (double)l["credit"]!, (double)l["debit"]!, (string)l["notes"]!)).ToList();
+        string desc = $"قيد عكسي للقيد {e.Number}" + (e.Description != "" ? $" — {e.Description}" : "");
+        return AddJournalEntry(desc, rev, user, date ?? Today);
+    }
+
     // ------------------------------------------------------------------ تصنيف الحسابات والقوائم المالية
     public static readonly string[] AccClasses = { "أصل", "خصم", "حقوق ملكية", "إيراد", "مصروف" };
     static Dictionary<string, string> ClassOverrides() { try { var v = Setting("account_classes"); return v == "" ? new() : JsonSerializer.Deserialize<Dictionary<string, string>>(v) ?? new(); } catch { return new(); } }

@@ -272,6 +272,18 @@ static class Tests
         Data.Db.DeleteAccount(mid2);
         var t3 = Data.Db.AccountTree();
         C("حذف الرئيسي شال فروعه كمان", !t3.Exists(m => m.Id == mid2) && !Data.Db.AccountOptions(false).Exists(o => o.Label.Contains("فرعي تابع")));
+
+        // --- معاينة قيد اليومية + القيد العكسي ---
+        string jn = Fin.AddJournalEntry("قيد اختبار", new[] { new Fin.JLine("الصندوق", "", 500, 0, ""), new Fin.JLine("رأس المال", "", 0, 500, "") }, "admin");
+        var je = Fin.JournalList().Find(r => (string)r["number"]! == jn)!;
+        var det = Fin.JournalEntry((long)je["id"]!)!;
+        C($"معاينة القيد: سطرين (C#={det.Lines.Count})", det.Lines.Count == 2);
+        C($"معاينة القيد: الإجمالي 500 (C#={det.Total})", Eq(det.Total, 500));
+        string rn = Fin.ReverseJournalEntry((long)je["id"]!, "admin");
+        var rev = Fin.JournalEntry((long)Fin.JournalList().Find(r => (string)r["number"]! == rn)!["id"]!)!;
+        C($"القيد العكسي: مدين الأول=0 دائن الأول=500 (معكوس) (C#={(double)rev.Lines[0]["debit"]!}/{(double)rev.Lines[0]["credit"]!})",
+            Eq((double)rev.Lines[0]["debit"]!, 0) && Eq((double)rev.Lines[0]["credit"]!, 500));
+        C("القيد العكسي متوازن (مدين=دائن)", Eq(rev.Lines.Sum(l => (double)l["debit"]!), rev.Lines.Sum(l => (double)l["credit"]!)));
         Done();
     }
 

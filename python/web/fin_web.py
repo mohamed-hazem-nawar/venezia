@@ -35,6 +35,8 @@ SCREENS = {
     "fin_balance": ("المركز المالي", ("reports",)),
     "fin_assets": ("الأصول الثابتة والإهلاك", ("cashbox", "expenses", "reports")),
     "fin_journal": ("قيود اليومية", ("cashbox", "expenses")),
+    "fin_journal_view": ("معاينة قيد اليومية", ("cashbox", "expenses")),
+    "purch_view": ("معاينة إذن الإضافة", ("reports", "settings")),
     "fin_cashbox": ("يومية حركة الخزينة", ("cashbox", "reports")),
     "fin_checks": ("وارد الشيكات (أوراق القبض)", ("checks", "collections", "reports")),
     "fin_bank": ("المقبوضات البنكية", ("collections", "reports")),
@@ -426,10 +428,41 @@ def p_assets(a, u):
 
 def p_journal(a, u):
     d1, d2, dr = rng(a, 30); rows = fin.journal_list(d1, d2, a.get("q", ""))
-    tb = table([("رقم القيد", "number", "b"), ("التاريخ", "date", "d"), ("البيان", "description", ""), ("الإجمالي", "total", "m"), ("سجّله", "user", "")], rows)
+    tb = table([("رقم القيد", "number", "b"), ("التاريخ", "date", "d"), ("البيان", "description", ""), ("الإجمالي", "total", "m"), ("سجّله", "user", "")], rows,
+               acts=lambda r: [btn("👁 معاينة", "blue", href=url_for("page", key="fin_journal_view", id=r["id"]), tip="معاينة تفاصيل القيد")])
     return ctx("fin_journal", "قيود اليومية (دفتر اليومية العام)", "قيد يدوي متوازن — إجمالي المدين لازم يساوي إجمالي الدائن — بيظهر في الأستاذ العام وميزان المراجعة", "#0F766E",
                tables=[tb], banner=[btn("قيد جديد", "", js="newEntry"), REFRESH], partial="journal", accounts=accounts_map(), ledger_names=fin.ledger_account_names(),
+               tools=[post("↩ قيد عكسي للمحدد", "reverse", row=True, confirm="عمل قيد عكسي للقيد المحدد؟ (هيتعمل قيد جديد بمدين/دائن معكوسين — القيد الأصلي مش هيتمسح)", need="اختار قيد من القايمة الأول.")],
                search="بحث برقم القيد / البيان…", dr=dr, view=True, view_export=True, export_title="قيود اليومية", caption="القيود المسجّلة:")
+
+
+def p_journal_view(a, u):
+    e = fin.journal_entry(int(a.get("id") or 0))
+    if not e:
+        return ctx("fin_journal_view", "معاينة القيد", "", "#0F766E", warn="القيد مش موجود")
+    tb = table([("الحساب", "account", "b"), ("الحساب الفرعي", "sub", ""), ("مدين", "debit", "m"), ("دائن", "credit", "m"), ("ملاحظات", "notes", "")],
+               [dict(account=l["account"], sub=l["sub"] or "—", debit=l["debit"], credit=l["credit"], notes=l["notes"] or "—") for l in e["lines"]], id_key=None)
+    return ctx("fin_journal_view", f"معاينة القيد {e['number']}", f"{e['date']} — {e['description'] or '—'} — الحالة: {e['status']}", "#0F766E",
+               [("رقم القيد", e["number"], "#0F766E"), ("الإجمالي (مدين = دائن)", m(e["total"]), GREEN)],
+               [tb], banner=[btn("↩ رجوع لليومية", "", href=url_for("page", key="fin_journal"))], view=True, view_export=True, export_title=f"قيد {e['number']}")
+
+
+def p_purch_view(a, u):
+    pid = int(a.get("id") or 0)
+    p = next((x for x in sup.purchases_list() if x["id"] == pid), None)
+    if not p:
+        return ctx("purch_view", "معاينة إذن الإضافة", "", PURCH_COLOR, warn="الفاتورة مش موجودة")
+    det = [("رقم الإذن", p["number"]), ("رقم فاتورة المورد", p["ref"] or "—"), ("التاريخ", str(p["date"])), ("المورد", p["supplier"]),
+           ("الرقم الضريبي", p["supplier_tax"] or "—"), ("طبيعة التعامل", p["deal_type"] or "—"), ("المبلغ قبل الضريبة", m(p["before_tax"])),
+           (f"ض.ق.م {p['vat_rate']:,.0f}%", m(p["vat"])), (f"الخصم أ.ت.ص {p['wht_rate']:,.0f}% (نموذج 41)", m(p["wht"])),
+           ("صافي المستحق", m(p["total"])), ("عدد الأصناف", str(p["items"])), ("الحالة", p["status"]), ("ملاحظات", p["notes"] or "—"), ("سجّلها", p["by"] or "—")]
+    if p["status"] == "ملغاة" and p.get("cancel"):
+        det.append(("سبب الإلغاء", p["cancel"]))
+    tb = table([("البيان", "k", "b"), ("القيمة", "v", "")], [dict(k=k, v=v) for k, v in det], id_key=None)
+    return ctx("purch_view", f"معاينة إذن الإضافة {p['number']}", f"{p['supplier']} — {p['date']}", PURCH_COLOR,
+               [("صافي المستحق", m(p["total"]), GREEN), ("قبل الضريبة", m(p["before_tax"]), PURCH_COLOR)],
+               [tb], banner=[btn("↩ رجوع للمشتريات", "", href=url_for("page", key="purch_" + {"خام": "raw", "قطع غيار": "spare", "زيوت": "oil", "تعبئة": "pack", "صيانة": "maintenance", "كتابة وطباعة": "writing"}.get(p["kind"], "raw")))],
+               view=True, view_export=True, export_title=f"إذن {p['number']}")
 
 
 # =============================================================== الخزنة والبنوك
@@ -625,7 +658,8 @@ def p_purchases(key):
     def page(a, u):
         d1, d2, dr = rng(a, 0, True); rows = sup.purchases_list(d1=d1, d2=d2, kind=kind); st = sup.purchases_stats(d1=d1, d2=d2, kind=kind); rates = deal_rates()
         tb = table([("رقم الإذن", "number", "b"), ("رقم الفاتورة", "ref", ""), ("التاريخ", "date", "d"), ("المورد", "supplier", "r"), ("الرقم الضريبي", "supplier_tax", ""), ("المبلغ قبل الضريبة", "before_tax", "m"),
-                    ("ض.ق.م 14%", "vat", "m"), ("الخصم أ.ت.ص", "wht", "m"), ("صافي المستحق", "total", "m"), ("الحالة", "status", "s")], rows, cls=lambda r: "canceled" if r["status"] == "ملغاة" else "")
+                    ("ض.ق.م 14%", "vat", "m"), ("الخصم أ.ت.ص", "wht", "m"), ("صافي المستحق", "total", "m"), ("الحالة", "status", "s")], rows, cls=lambda r: "canceled" if r["status"] == "ملغاة" else "",
+                   acts=lambda r: [btn("👁 معاينة", "blue", href=url_for("page", key="purch_view", id=r["id"]), tip="معاينة إذن الإضافة")])
         return ctx(key, f"يومية مشتريات {KINDS[kind]}", "تسجيل ومتابعة فواتير المشتريات واحتساب ض.ق.م والخصم أ.ت.ص (نموذج 41)", PURCH_COLOR,
                    [("إجمالي الفواتير", f"{st['count']:,}", PURCH_COLOR), ("إجمالي المشتريات", m(st["base"]), GREEN), ("ض.ق.م المضافة", m(st["vat"]), "#0E7490"), ("الخصم والتحصيل (أ.ت.ص)", m(st["wht"]), RED), ("مشتريات اليوم", m(st["today"]), AMBER)],
                    [tb], banner=[modal("➕ إذن إضافة جديد", "purch", "primary")], dr=dr, view=True, view_export=True, export_title=f"مشتريات {kind}",
@@ -666,7 +700,8 @@ BUILD = {"account_tree": p_account_tree, "fin_cash_in": p_cash_in, "fin_cash_out
          "fin_ledger": p_ledger, "fin_trial": p_trial, "fin_income": p_income, "fin_balance": p_balance, "fin_assets": p_assets, "fin_journal": p_journal, "fin_cashbox": p_cashbox,
          "fin_checks": p_checks, "fin_bank": p_bank, "bank_deposits": p_bank_deposits, "fin_cust_balances": p_cust_balances, "fin_statement": p_statement, "fin_sup_statement": p_sup_statement,
          "fin_sales_account": p_sales_account, "fin_withdrawals": p_withdrawals, "fin_credit_cash": p_credit_cash, "sup_register": p_sup_register, "sup_accounts": p_sup_accounts,
-         **{k: p_purchases(k) for k in PURCH_KEYS}, "purch_monthly": p_monthly, "form41": p_form41}
+         **{k: p_purchases(k) for k in PURCH_KEYS}, "purch_monthly": p_monthly, "form41": p_form41,
+         "fin_journal_view": p_journal_view, "purch_view": p_purch_view}
 
 
 # =============================================================== الحفظ والأفعال — (الصلاحيات، الدالة) — الصلاحيات هي نفسها اللي بتظهر الزرار
@@ -845,6 +880,7 @@ ACTIONS = {
     ("fin_assets", "new"): ((), lambda f, u: f"اتسجّل الأصل برقم {fin.add_asset(f.get('name'), num(f.get('cost')), int(num(f.get('life'))), pdate(f.get('date'), dt.date.today()), num(f.get('salvage')), f.get('category'), u.username, f.get('notes'))}"),
     ("fin_assets", "dispose"): ((), ok("اتستبعد الأصل ✓", lambda f, u: fin.dispose_asset(_rid(f), f.get("reason"), u.username))),
     ("fin_journal", "new"): ((), lambda f, u: f"اتسجّل القيد برقم {fin.add_journal_entry(f.get('description'), [dict(l, debit=num(l.get('debit')), credit=num(l.get('credit'))) for l in _lines(f)], u.username, pdate(f.get('date'), dt.date.today()))}"),
+    ("fin_journal", "reverse"): (("cashbox", "expenses"), lambda f, u: f"اتعمل القيد العكسي برقم {fin.reverse_journal_entry(_rid(f), u.username)}"),
     ("fin_cashbox", "cash_in"): (("cashbox",), a_cash_move("وارد")), ("fin_cashbox", "cash_out"): (("cashbox",), a_cash_move("منصرف")),
     ("fin_checks", "cashed"): (("checks",), ok("اتحصّل ✓", lambda f, u: fin.set_check(_rid(f), "محصّل", u.username))),
     ("fin_checks", "bounced"): (("checks",), ok("اتعلّم مرتد — والمبلغ رجع على العميل.", lambda f, u: fin.set_check(_rid(f), "مرتد", u.username, f.get("reason")))),

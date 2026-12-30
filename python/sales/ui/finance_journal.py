@@ -4,7 +4,7 @@
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QComboBox, QDoubleSpinBox,
                                QLineEdit, QDateEdit, QLabel, QTableWidget, QTableWidgetItem, QHeaderView)
-from .. import finance as fin
+from .. import finance as fin, services as sv
 from . import theme, cycle_widgets as cw
 
 COLOR = "#0F766E"
@@ -86,7 +86,10 @@ class JournalEntryPage(QWidget):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         v.addWidget(cw.banner("قيود اليومية (دفتر اليومية العام)",
                               "قيد يدوي متوازن — إجمالي المدين لازم يساوي إجمالي الدائن — بيظهر في الأستاذ العام وميزان المراجعة",
-                              [theme.btn("قيد جديد", "", self.new_entry), theme.btn("تحديث", "", self.reload)], COLOR))
+                              [theme.btn("قيد جديد", "", self.new_entry),
+                               theme.btn("↩ قيد عكسي للمحدد", "", self.reverse),
+                               theme.btn("تحديث", "", self.reload)], COLOR))
+        self._can_reverse = sv.can(user, "settings")
         hb = QHBoxLayout()
         ld = QLabel("التاريخ:"); ld.setLayoutDirection(Qt.RightToLeft); hb.addWidget(ld)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
@@ -139,5 +142,40 @@ class JournalEntryPage(QWidget):
         d1, d2 = self.dr.range()
         rows = fin.journal_list(d1, d2, self.q.text())
         cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("description", ""), ("total", "m"), ("user", "")], id_key="id")
+        cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], lambda: self._preview(r["id"])))])
+
+    def _preview(self, eid):
+        e = fin.journal_entry(eid)
+        if not e:
+            theme.warn(self, "القيد مش موجود"); return
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel
+        d = QDialog(self); d.setWindowTitle(f"معاينة القيد {e['number']}"); d.setLayoutDirection(Qt.RightToLeft)
+        d.setMinimumWidth(640); lay = QVBoxLayout(d)
+        lay.addWidget(QLabel(f"<b>قيد {e['number']}</b> — {e['date']} — {e['description'] or '—'}   (الحالة: {e['status']})"))
+        tt = cw.table(["الحساب", "الحساب الفرعي", "مدين", "دائن", "ملاحظات"], (200, 160, 120, 120, 160))
+        rows = [dict(account=l["account"], sub=l["sub"] or "—",
+                     debit=f"{l['debit']:,.2f}" if l["debit"] else "—",
+                     credit=f"{l['credit']:,.2f}" if l["credit"] else "—", notes=l["notes"] or "—") for l in e["lines"]]
+        cw.fill(tt, rows, [("account", "b"), ("sub", ""), ("debit", ""), ("credit", ""), ("notes", "")])
+        lay.addWidget(tt)
+        lay.addWidget(QLabel(f"<b>الإجمالي: مدين {e['total']:,.2f} = دائن {e['total']:,.2f}</b>"))
+        d.resize(680, 420); d.exec()
+
+    def reverse(self):
+        if not getattr(self, "_can_reverse", False):
+            theme.warn(self, "مالكش صلاحية عمل قيد عكسي"); return
+        eid = cw.current_id(self.t)
+        if not eid:
+            theme.info(self, "اختار قيد من القايمة الأول"); return
+        e = fin.journal_entry(eid)
+        if not e:
+            theme.warn(self, "القيد مش موجود"); return
+        if not theme.ask(self, f"عمل قيد عكسي للقيد {e['number']}؟\n(هيتعمل قيد جديد بمدين/دائن معكوسين — القيد الأصلي مش هيتمسح)"):
+            return
+        try:
+            num = fin.reverse_journal_entry(eid, getattr(self.user, "username", ""))
+            theme.info(self, f"اتعمل القيد العكسي برقم {num}", "تم"); self.reload()
+        except ValueError as ex:
+            theme.warn(self, str(ex))
 
     def refresh(self): self.reload()

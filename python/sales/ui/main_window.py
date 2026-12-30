@@ -469,7 +469,7 @@ class MainWindow(QMainWindow):
                    "صحيفة الإجازات ومطابقة الرصيد": c("hr", "reports", "settings"),
                    "ورديات الموظفين": c("hr", "settings"), "التقرير الشامل": c("hr", "reports", "settings"),
                    "مراسلات الموظفين (QR)": c("hr", "settings"), "عهد تكنولوجيا المعلومات": c("hr", "settings"),
-                   "العيادة والخدمات الطبية": c("hr", "settings"), "الاستحقاقات": c("settings"), "الجزاءات والتلفيات": c("settings"), "التميز الشهري": c("settings"),
+                   "العيادة والخدمات الطبية": c("hr", "settings"), "الاستحقاقات": c("settings"), "الجزاءات والتلفيات": c("settings"), "التميز الشهري": c("settings"), "المرتب الشهري": c("settings"),
                    "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "الملف الشخصي": True, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الحقول الإضافية": sv.can(user, "settings"), "المحذوفات": c("trash_view", "trash_restore"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
