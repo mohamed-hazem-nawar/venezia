@@ -539,11 +539,14 @@ def movement_absence(a):
 def live_presence(a):
     lp = hr.live_presence() if hasattr(hr, "live_presence") else {}
     inside = lp.get("inside", []) if isinstance(lp, dict) else []
-    rows = [_tbl([n, r.get("code", ""), r.get("name", ""), r.get("dept", "")]) for n, r in enumerate(inside, 1)]
+    rows = [_tbl([n, r.get("code", ""), r.get("name", ""), r.get("factory", "") or "—", r.get("dept", "") or "—",
+                  r.get("shift", "") or "—", r.get("log_in", "") or "—",
+                  {"text": r.get("state", "") or "—", "pill": _PILL.get(r.get("state", ""), "")}, r.get("out_time", "") or "—"])
+            for n, r in enumerate(inside, 1)]
     return dict(heading="من بالداخل الآن", subtitle="الموظفون الموجودون بالداخل حالياً.",
                 kpis=[(lp.get("n_inside", 0) if isinstance(lp, dict) else 0, "بالداخل", "#059669"),
                       (lp.get("n_left", 0) if isinstance(lp, dict) else 0, "انصرفوا", "#B45309")],
-                headers=["#", "الكود", "الاسم", "القسم"], rows=rows)
+                headers=["#", "الكود", "الاسم", "المصنع", "القسم", "الوردية", "وقت الحضور", "الحالة", "وقت الخروج"], rows=rows)
 
 
 def card_registration(a):
