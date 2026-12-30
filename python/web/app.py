@@ -1208,6 +1208,46 @@ def warehouse_stocktake_apply():
                             msg=f"اتسوّى {res['adjusted']} صنف — صافي الفرق {res['total_diff']:,.2f} م²"))
 
 
+def p_warehouses(a):
+    ctx = PF.warehouses(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم الحفظ بنجاح.")
+    ctx["form"] = dict(title="➕ مخزن جديد", action=url_for("warehouse_add"), submit="حفظ المخزن",
+                       fields=[dict(name="name", label="اسم المخزن", required=True, w=280)])
+    return ctx
+
+
+@app.route("/p/warehouses/add", methods=["POST"])
+def warehouse_add():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Warehouse
+    name = (request.form.get("name") or "").strip()
+    try:
+        if not name:
+            raise ValueError("اكتب اسم المخزن")
+        with db.session() as s:
+            if s.query(Warehouse).filter(Warehouse.name == name).first():
+                raise ValueError("الاسم ده موجود")
+            s.add(Warehouse(name=name)); s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="warehouses", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="warehouses", saved="ok"))
+
+
+@app.route("/p/warehouses/toggle/<int:wid>")
+def warehouse_toggle(wid):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Warehouse
+    with db.session() as s:
+        w = s.get(Warehouse, wid)
+        if w:
+            w.active = not w.active; s.commit()
+    return redirect(url_for("page", key="warehouses", saved="ok"))
+
+
 @app.route("/p/warehouse_transfer/do", methods=["POST"])
 def warehouse_transfer_do():
     u = _user()
@@ -1839,6 +1879,7 @@ PAGES["route_local"] = p_route_local
 PAGES["route_cash"] = p_route_cash
 PAGES["chat"] = p_chat
 PAGES["warehouse_transfer"] = p_warehouse_transfer
+PAGES["warehouses"] = p_warehouses
 PAGES["warehouse_stocktake"] = p_warehouse_stocktake
 PAGES["spare_parts"] = p_spare_parts
 PAGES["security_exit"] = p_security_exit

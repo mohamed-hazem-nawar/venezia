@@ -331,6 +331,24 @@ def warehouse_transfer(a):
                 headers=["التاريخ", "كود الصنف", "الصنف", "المخزن", "الاتجاه", "م²", "كراتين", "بواسطة"], rows=rows)
 
 
+def warehouses(a):
+    """إدارة المخازن — قائمة + إضافة/تفعيل (الفورم بيتضاف في app.py). نقل WarehousesPage."""
+    from sales.models import Warehouse
+    _KIND = {"finished": "الإنتاج التام", "spare": "قطع غيار", "carton": "كرتون",
+             "packaging": "تعبئة وتغليف", "raw": "مواد خام", "oils": "زيوت وشحومات"}
+    with db.session() as s:
+        whs = list(s.query(Warehouse).order_by(Warehouse.id))
+        rows = []
+        for w in whs:
+            kind = _KIND.get(w.kind or "", "مخصّص (بالعدد)")
+            rows.append(_tbl([w.name, kind,
+                              {"text": "نشط" if w.active else "معطل", "pill": "ok" if w.active else "bad"},
+                              {"text": "🚫 تفعيل/تعطيل", "href": f"/p/warehouses/toggle/{w.id}"}]))
+    return dict(heading="المخازن", hdr_class="#92400E",
+                subtitle="مخازن الشركة — الـ6 الأساسية + أي مخازن مخصّصة تضيفها. الأرصدة والحركة في «أرصدة المخزون».",
+                headers=["المخزن", "النوع", "الحالة", "إجراء"], rows=rows)
+
+
 def bank_deposits(a):
     """الإيداعات البنكية (خزنة ← بنك) — قائمة + أرصدة (الفورم بيتضاف في app.py)."""
     rows_src = fin.bank_moves_list(q=(a.get("q") or "").strip())
@@ -692,7 +710,7 @@ FULL_NAV = [
         ("export_review", "مراجعة التصدير (المالية)"), ("fx_rate", "سعر صرف العملة (الدولار)"),
         ("export_prices", "قائمة أسعار التصدير")]),
     ("المخازن", "📦", "#D97706", [
-        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("warehouse_transfer", "تحويل بين المخازن"), ("warehouse_stocktake", "جرد المخزن"), ("spare_parts", "مخزون قطع الغيار"), ("cost_profit", "تكلفة وربحية الأصناف")]),
+        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("warehouse_transfer", "تحويل بين المخازن"), ("warehouse_stocktake", "جرد المخزن"), ("spare_parts", "مخزون قطع الغيار"), ("cost_profit", "تكلفة وربحية الأصناف"), ("warehouses", "إدارة المخازن")]),
     ("الإدارة المالية والحسابات", "🏦", "#CA8A04", _FIN_NAV + [("manager", "لوحة المدير")]),
     ("الشؤون الإدارية", "👥", "#0E7490", [
         ("hr_directory", "دليل شؤون الموظفين"), ("hr_alerts", "لوحة التنبيهات"),
