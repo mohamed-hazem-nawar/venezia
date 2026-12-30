@@ -4,8 +4,9 @@ cd /d "%~dp0"
 REM ============================================================
 REM   تجهيز «الويب الحي» مرة واحدة على السيرفر.
 REM   المطلوب قبل كده: Python + Git متسطّبين على السيرفر،
-REM   والكود متنزّل بـ:  git clone https://github.com/killyoucant21/sales-system
-REM   شغّل الملف ده مرة واحدة بعد التنزيل.
+REM   والكود متنزّل بـ:  git clone https://github.com/mohamed-hazem-nawar/venezia
+REM   وبعدها تدخل فولدر:  venezia\python   (الويب بقى جوه فولدر python في الريبو الموحّد)
+REM   شغّل الملف ده مرة واحدة من جوه فولدر python بعد التنزيل.
 REM ============================================================
 echo ===== التأكد من Python =====
 python --version 1>nul 2>nul

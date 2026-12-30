@@ -14,9 +14,14 @@
 1) سطّب Python من python.org  (علّم على: Add Python to PATH).
 2) سطّب Git من git-scm.com.
 3) افتح cmd في المكان اللي عايز تحط فيه البرنامج، واكتب:
-      git clone https://github.com/killyoucant21/sales-system
-4) ادخل الفولدر اللي اتعمل (sales-system) وشغّل:
+      git clone https://github.com/mohamed-hazem-nawar/venezia
+4) ادخل فولدر الويب جوه الريبو الموحّد:
+      cd venezia\python
+   وشغّل:
       web_live_setup.bat      (مرة واحدة — بيثبّت المكتبات)
+
+   ملاحظة: الريبو الموحّد فيه فولدرين (python للويب والمبيعات، و csharp لبرنامج C#)،
+   والويب الحي بيشتغل من فولدر python ده.
 
 ----------------------------------------------------------
 التشغيل اليومي:
