@@ -15,7 +15,7 @@
   <button type="button" class="btn teal" onclick="allCol('vis')">تعليم كل العرض</button>
   <button type="button" class="btn" style="background:#64748B" onclick="clearAll()">مسح الكل</button>
 </div>
-{% for cyc, screens in groups %}
+{% for cyc, screens in groups %}{% set gi = loop.index %}
 <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
   <div style="background:{{ cyc_color.get(cyc,'#13293d') }};color:#fff;padding:9px 14px;font-weight:bold;display:flex;justify-content:space-between">
     <span>{{ cyc }}</span>
@@ -32,15 +32,15 @@
       {% for sc in screens %}
       <tr style="border-top:0.5px solid #E6EBF0">
         <td style="padding:6px;text-align:center">
-          <input type="checkbox" class="pmx-cb op-vis g{{ loop.parent.loop.index }}" name="vis" value="{{ sc.title }}"
+          <input type="checkbox" class="pmx-cb op-vis g{{ gi }}" name="vis" value="{{ sc.title }}"
                  {{ 'checked' if sc.vis }} data-scr="{{ sc.title }}" aria-label="عرض — {{ sc.title }}">
         </td>
         <td style="padding:6px;text-align:center">
-          {% if sc.acts %}<input type="checkbox" class="pmx-cb op-edit g{{ loop.parent.loop.index }}" name="edit" value="{{ sc.title }}"
+          {% if sc.acts %}<input type="checkbox" class="pmx-cb op-edit g{{ gi }}" name="edit" value="{{ sc.title }}"
                  {{ 'checked' if sc.edit }} {{ 'disabled' if not sc.vis }} aria-label="تعديل — {{ sc.title }}">{% else %}<span style="color:#CBD5E1">—</span>{% endif %}
         </td>
         <td style="padding:6px;text-align:center">
-          {% if sc.acts %}<input type="checkbox" class="pmx-cb op-delete g{{ loop.parent.loop.index }}" name="delete" value="{{ sc.title }}"
+          {% if sc.acts %}<input type="checkbox" class="pmx-cb op-delete g{{ gi }}" name="delete" value="{{ sc.title }}"
                  {{ 'checked' if sc.delete }} {{ 'disabled' if not sc.vis }} aria-label="حذف — {{ sc.title }}">{% else %}<span style="color:#CBD5E1">—</span>{% endif %}
         </td>
         <td style="padding:6px 14px;text-align:right;font-weight:bold;color:#13293d">{{ sc.title }}</td>
