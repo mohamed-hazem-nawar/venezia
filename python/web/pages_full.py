@@ -194,10 +194,10 @@ def approve_local(a):
     rows_src = [r for r in cycle.permits_list(channel="local") if r.get("status") in ("بانتظار الاعتماد", "مسودة")]
     return dict(heading="اعتماد تصاريح البيع المحلي", subtitle="التصاريح المنتظرة للاعتماد.",
                 kpis=[(len(rows_src), "منتظرة الاعتماد", "#B45309")],
-                headers=["#", "رقم التصريح", "التاريخ", "العميل", "الحالة", "الكراتين", "الإجمالي"],
-                rows=[_tbl([n, r["number"], str(r["date"]), r["customer"],
+                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=[_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("governorate", "") or "—",
                             {"text": r["status"], "pill": _PILL.get(r["status"], "warn")},
-                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('total') or 0):,.2f}"])
+                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}", f"{(r.get('total') or 0):,.2f}"])
                       for n, r in enumerate(rows_src, 1)],
                 note="للاعتماد: افتح «تصاريح المبيعات المحلية» واستخدم فورم الإجراءات.")
 
@@ -214,10 +214,10 @@ def deliveries_archive(a):
 def review_deliveries(a):
     rows_src = [r for r in cycle.deliveries_list() if "مراجعة" in str(r.get("status", "")) or "بانتظار" in str(r.get("status", ""))]
     return dict(heading="مراجعة إذون تسليم المبيعات آجل", subtitle="الإذون المنتظرة للمراجعة والفوترة.",
-                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار"],
-                rows=[_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
+                headers=["#", "رقم الإذن", "CP", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=[_tbl([n, r.get("number", ""), r.get("cp_number", "") or "—", str(r.get("date", "")), r.get("customer", ""), r.get("governorate", "") or "—",
                             {"text": r.get("status", ""), "pill": _PILL.get(r.get("status", ""), "warn")},
-                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}"])
+                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}", f"{(r.get('total') or 0):,.2f}"])
                       for n, r in enumerate(rows_src, 1)])
 
 
@@ -233,10 +233,10 @@ def invoices_local(a):
 def issue_invoice(a):
     rows_src = [r for r in cycle.deliveries_list() if r.get("status") not in ("ملغي",)]
     return dict(heading="إصدار إذن التسليم والفاتورة", subtitle="الإذون الجاهزة لإصدار الفاتورة.",
-                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الإجمالي"],
-                rows=[_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
+                headers=["#", "رقم الإذن", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=[_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""), r.get("governorate", "") or "—",
                             {"text": r.get("status", ""), "pill": _PILL.get(r.get("status", ""), "")},
-                            f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
+                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}", f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
 
 
 def returns(a):
@@ -248,19 +248,19 @@ def returns(a):
 def issue_cash(a):
     rows_src = [r for r in cycle.deliveries_list()]
     return dict(heading="إصدار إذن التسليم والفاتورة نقدي", subtitle="إذون النقدي لإصدار الفاتورة.",
-                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الإجمالي"],
-                rows=[_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
+                headers=["#", "رقم الإذن", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=[_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""), r.get("governorate", "") or "—",
                             {"text": r.get("status", ""), "pill": _PILL.get(r.get("status", ""), "")},
-                            f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
+                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}", f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
 
 
 def review_cash(a):
     rows_src = [r for r in cycle.permits_list(channel="cash")]
     return dict(heading="مراجعة وفوترة النقدي", subtitle="تصاريح النقدي للمراجعة والفوترة.",
-                headers=["#", "رقم التصريح", "التاريخ", "العميل", "الحالة", "الإجمالي"],
-                rows=[_tbl([n, r["number"], str(r["date"]), r["customer"],
+                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=[_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("governorate", "") or "—",
                             {"text": r["status"], "pill": _PILL.get(r["status"], "")},
-                            f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
+                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}", f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
 
 
 # ============ التصدير ============
@@ -271,10 +271,10 @@ def cps(a):
 def export_invoice(a):
     rows_src = [r for r in cycle.permits_list(channel="export")]
     return dict(heading="مراجعة وفوترة التصدير", subtitle="تصاريح التصدير للمراجعة والفوترة.",
-                headers=["#", "رقم التصريح", "التاريخ", "العميل", "الدولة", "الحالة", "الإجمالي"],
-                rows=[_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("country", ""),
+                headers=["#", "رقم التصريح", "التاريخ", "العميل", "الدولة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=[_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("country", "") or "—",
                             {"text": r["status"], "pill": _PILL.get(r["status"], "")},
-                            f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
+                            f"{(r.get('boxes') or 0):,.0f}", f"{(r.get('meters') or 0):,.2f}", f"{(r.get('total') or 0):,.2f}"]) for n, r in enumerate(rows_src, 1)])
 
 
 def export_review(a):
