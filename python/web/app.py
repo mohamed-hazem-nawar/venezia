@@ -1923,6 +1923,62 @@ def _may_edit():
     return rec_web.may_edit()
 
 
+def _view_cell(key, rid):
+    """خلية زرار «معاينة» لكل صف — عرض للقراءة فقط (متاح للكل، حتى اللي مالوش صلاحية تعديل) — زي البرنامج المكتبي."""
+    return {"text": "👁 معاينة", "href": url_for("view_record", key=key, rid=rid)}
+
+
+# خريطة شاشة → (موديل، [(حقل، عنوان)]) لعرض المعاينة للقراءة
+_VIEW_SPECS = {
+    "items": ("Item", [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"),
+                       ("sorting", "الفرز"), ("color", "اللون"), ("meters_per_box", "م²/كرتونة"),
+                       ("price", "سعر المتر (ج.م)"), ("price_usd", "سعر التصدير ($)"),
+                       ("pricing_spec", "مواصفات التسعير"), ("gs1", "GS1"), ("min_stock", "حد الطلب (م²)"),
+                       ("active", "الحالة")], "item"),
+    "customers_local": ("Customer", [("name", "الاسم"), ("nickname", "اسم الشهرة"), ("tax_id", "الرقم الضريبي"),
+                        ("receiver_type", "نوع المستلم"), ("governorate", "المحافظة"), ("address", "العنوان"),
+                        ("phone", "التليفون"), ("credit_limit", "حد الائتمان"), ("old_code", "الكود القديم"),
+                        ("since", "عميل منذ"), ("notes", "ملاحظات"), ("active", "الحالة")], "customer"),
+}
+_VIEW_SPECS["items_export"] = _VIEW_SPECS["items"]
+_VIEW_SPECS["items_gs1"] = _VIEW_SPECS["items"]
+_VIEW_SPECS["customers_export"] = _VIEW_SPECS["customers_local"]
+
+
+@app.route("/p/view/<key>/<int:rid>")
+def view_record(key, rid):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    spec = _VIEW_SPECS.get(key)
+    if not spec:
+        return redirect(url_for("page", key=key))
+    from sales import models as _M
+    model = getattr(_M, spec[0])
+    with db.session() as s:
+        rec = s.get(model, rid)
+        if not rec:
+            return redirect(url_for("page", key=key, saved="err", msg="السجل مش موجود."))
+        rows = []
+        for attr, label in spec[1]:
+            v = getattr(rec, attr, "")
+            if attr == "active":
+                v = "نشط" if v else "موقوف"
+            elif v is None:
+                v = ""
+            rows.append(_tbl([label, str(v)]))
+        try:                                            # الحقول الإضافية
+            from sales import custom_fields as cf
+            for k2, val in (cf.read(rec) or {}).items():
+                rows.append(_tbl([k2, str(val)]))
+        except Exception:
+            pass
+        title = getattr(rec, "name", "") or getattr(rec, "code", "")
+    return render_template("table.html", **_common(), heading=f"👁 معاينة: {title}", subtitle="عرض للقراءة فقط.",
+                           headers=["الحقل", "القيمة"], rows=rows, active=key,
+                           open_group=_KEY_GROUP.get(key))
+
+
 def _edit_param(a):
     """id السجل المطلوب تعديله — بس لو المستخدم عنده صلاحية التعديل، غير كده None."""
     return a.get("edit") if _may_edit() else None
@@ -1993,6 +2049,7 @@ def p_customers_local(a):
                               c.governorate or "", c.address or "", c.phone or "", c.old_code or "—",
                               {"text": "نشط" if c.active else "موقوف", "pill": "ok" if c.active else "bad"}]
                              + [ex.get(f, "") for f in defs] + [_wa_phone(getattr(c, "phone", ""), c.name)]
+                             + [_view_cell("customers_local", c.id)]
                              + ([_edit_cell("customers_local", c.id)] if can_ed else [])))
         if edit_id and str(edit_id).isdigit():
             ec = s.get(Customer, int(edit_id))
@@ -2025,7 +2082,7 @@ def p_customers_local(a):
                             fields=[dict(name="governorate", label="المحافظة (فاضي = كل العملاء)", w=180),
                                     dict(name="limit", label="حد الائتمان الجديد", type="number", required=True, w=150)],
                             hint="بيحط نفس حد الائتمان لكل العملاء (أو محافظة معيّنة).") if can_ed else None),
-                headers=["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "الحالة"] + defs + ["واتساب"] + (["تعديل"] if can_ed else []), rows=rows)
+                headers=["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "الحالة"] + defs + ["واتساب"] + ["معاينة"] + (["تعديل"] if can_ed else []), rows=rows)
     if can_ed:
         ctx["form3"] = dict(title="🗑 حذف عميل", action=url_for("customer_delete"), submit="حذف العميل", btn="danger",
                             fields=[dict(name="name", label="اسم العميل بالظبط", required=True, w=240)],
@@ -2184,12 +2241,26 @@ def p_items(a, export=False):
         if exp_allowed is not None:
             its = [i for i in its if canon_sorting(i.sorting) in exp_allowed]
         price_hdr = "سعر التصدير ($)" if export else "سعر المتر"
+        # عمود «الرصيد (كرتونة)» من مخزن الإنتاج التام — زي البرنامج المكتبي (دليل المبيعات بس، مش التصدير)
+        stock = {}
+        if not export:
+            try:
+                from sales import warehouses as _wh
+                fin = _wh.wh_by_kind("finished")
+                stock = {b["item_id"]: b["boxes"] for b in _wh.balances(fin["id"])} if fin else {}
+            except Exception:
+                stock = {}
+        def _stock_cell(iid):
+            b = stock.get(iid, 0)
+            return {"text": f"{b:,.0f}", "pill": "ok" if b else "bad"}
         rows = [_tbl([i.code, i.name, i.size, i.kind or "", i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
                       f"{((i.price_usd if export else i.price) or 0):,.2f}",
                       ({"text": i.pricing_spec, "pill": "teal"} if (i.pricing_spec or "").strip() else "—"),
                       i.gs1 or "—",
                       {"text": "نشط" if i.active else "موقوف", "pill": "ok" if i.active else "bad"}]
+                     + ([_stock_cell(i.id)] if not export else [])
                      + [cf.read(i).get(d, "") for d in defs]
+                     + [_view_cell(key, i.id)]
                      + ([_edit_cell(key, i.id)] if can_ed else [])) for i in its]
         n = s.query(Item).count()
         stt = cycle.item_stats()
@@ -2240,7 +2311,7 @@ def p_items(a, export=False):
                toolbar=_toolbar,
                saved=msg, note=note, form=form,
                import_cfg=_imp("items", "استيراد أصناف Excel", template=url_for("download_template", kind="items"), hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
-               headers=["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", price_hdr, "مواصفات التسعير", "GS1", "الحالة"] + defs + (["تعديل"] if can_ed else []), rows=rows)
+               headers=["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", price_hdr, "مواصفات التسعير", "GS1", "الحالة"] + (["الرصيد (كرتونة)"] if not export else []) + defs + ["معاينة"] + (["تعديل"] if can_ed else []), rows=rows)
     if can_ed:
         ctx["form2"] = dict(title="🗑 حذف صنف", action=url_for("item_delete"), submit="حذف الصنف", btn="danger",
                             fields=[dict(name="code", label="كود الصنف", required=True, w=150)],
@@ -2628,6 +2699,57 @@ def price_set():
     return redirect(url_for("page", key="price_edit", saved="ok"))
 
 
+def _bulk_price_preview(basis, mode, amount, size, sorting, color):
+    """بيحسب القديم→الجديد لكل صنف مطابق من غير حفظ (للمعاينة قبل التطبيق) — زي معاينة البرنامج المكتبي."""
+    from sales.models import Item
+    out = []
+    with db.session() as s:
+        q = s.query(Item)
+        if size: q = q.filter(Item.size == size)
+        if sorting: q = q.filter(Item.sorting == sorting)
+        if color: q = q.filter(Item.color == color)
+        for it in q.order_by(Item.code).all():
+            if basis == "سعر التصدير ($)":
+                old = it.price_usd or 0
+            elif basis == "سعر الكرتونة":
+                old = (it.price or 0) * (it.meters_per_box or 0)
+            else:
+                old = it.price or 0
+            _apply_price(it, basis, mode, amount)
+            if basis == "سعر التصدير ($)":
+                new = it.price_usd or 0
+            elif basis == "سعر الكرتونة":
+                new = (it.price or 0) * (it.meters_per_box or 0)
+            else:
+                new = it.price or 0
+            out.append(dict(code=it.code, name=it.name, old=old, new=new))
+        s.rollback()                                 # معاينة بس — مفيش حفظ
+    return out
+
+
+def _bulk_preview_ctx(basis, mode, amount, size, sorting, color, prev):
+    cur = "$" if basis == "سعر التصدير ($)" else "ج.م"
+    rows = []
+    for p in prev:
+        d = (p["new"] or 0) - (p["old"] or 0)
+        rows.append(_tbl([p["code"], p["name"], f"{p['old']:,.2f}", f"{p['new']:,.2f}",
+                          {"text": f"{d:+,.2f}", "pill": ("ok" if d > 0 else ("bad" if d < 0 else "warn"))}]))
+    return dict(heading="👁 معاينة تعديل الأسعار قبل الحفظ",
+                subtitle=f"الأساس: {basis} · التغيير: {mode} {amount} · العملة: {cur}. راجع القديم والجديد، وبعدين «تأكيد وحفظ» — مفيش حاجة بتتحفظ قبل كده.",
+                kpis=[(f"{len(prev):,}", "أصناف هتتعدّل", "#0F172A")],
+                headers=["الكود", "الصنف", f"السعر القديم ({cur})", f"السعر الجديد ({cur})", "الفرق"], rows=rows,
+                active="price_edit", open_group=_KEY_GROUP.get("price_edit"),
+                form=dict(title="✓ تأكيد وحفظ التعديل", action=url_for("price_bulk"), submit="تأكيد وحفظ", btn="green",
+                          fields=[dict(name="basis", type="hidden", value=basis),
+                                  dict(name="mode", type="hidden", value=mode),
+                                  dict(name="amount", type="hidden", value=amount),
+                                  dict(name="size", type="hidden", value=size),
+                                  dict(name="sorting", type="hidden", value=sorting),
+                                  dict(name="color", type="hidden", value=color),
+                                  dict(name="confirmed", type="hidden", value="1")],
+                          hint="التعديل مش هيتحفظ غير بعد ما تدوس «تأكيد وحفظ»."))
+
+
 @app.route("/p/price_edit/bulk", methods=["POST"])
 def price_bulk():
     u = _user()
@@ -2644,6 +2766,12 @@ def price_bulk():
     color = (request.form.get("color") or "").strip()
     try:
         amount = float(request.form.get("amount") or 0)
+        # معاينة قبل التطبيق: أول ضغطة بتعرض القديم→الجديد، والحفظ بعد «تأكيد وحفظ» بس
+        if request.form.get("confirmed") != "1":
+            prev = _bulk_price_preview(basis, mode, amount, size, sorting, color)
+            if not prev:
+                return redirect(url_for("page", key="price_edit", saved="err", msg="مفيش أصناف مطابقة للفلتر."))
+            return render_template("table.html", **{**_common(), **_bulk_preview_ctx(basis, mode, amount, size, sorting, color, prev)})
         if basis == "سعر المتر":
             # نفس محرّك البرنامج المكتبي: معاينة بالطريقة ثم تطبيق بتسجيل في السجل
             method = {"نسبة %": "inc_pct", "إضافة/خصم مبلغ": "inc", "سعر ثابت جديد": "set"}.get(mode, "set")
