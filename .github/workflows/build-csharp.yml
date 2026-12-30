@@ -4,6 +4,7 @@ name: Build C#
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ['build-*']
 
 permissions:
