@@ -589,6 +589,7 @@ class RoutingLine(Base):
     discount: Mapped[float] = mapped_column(Float, default=0)                           # خصم / استقطاع
     net: Mapped[float] = mapped_column(Float, default=0)                                # الصافي = المبلغ - الخصم
     notes: Mapped[str] = mapped_column(String(200), default="")
+    est_notes: Mapped[str] = mapped_column(String(200), default="")                     # بيان الاستقطاعات
     sort: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -674,6 +675,25 @@ class AuditLog(Base):
     result: Mapped[str] = mapped_column(String(20), default="تم")
     computer: Mapped[str] = mapped_column(String(120), default="")
     ip: Mapped[str] = mapped_column(String(60), default="")
+
+
+class Trash(Base):
+    """المحذوفات: أي حاجة اتمسحت أو اتلغت أو اتوقفت من أي شاشة — وبترجع من هنا (sales/trash.py)"""
+    __tablename__ = "trash"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+    username: Mapped[str] = mapped_column(String(60), default="")
+    mode: Mapped[str] = mapped_column(String(10), default="", index=True)            # مسح / إلغاء / إيقاف
+    section: Mapped[str] = mapped_column(String(80), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(60), default="")
+    title: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    table_name: Mapped[str] = mapped_column(String(60), default="", index=True)
+    row_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    payload: Mapped[str] = mapped_column(UnicodeText, default="")                    # JSON: الصفوف كاملة أو الحالة القديمة
+    old: Mapped[bool] = mapped_column(Boolean, default=False)                        # اتلغى قبل ما السلة تتعمل
+    restored_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    restored_by: Mapped[str] = mapped_column(String(60), default="")
 
 
 class ExportPriceRule(Base):

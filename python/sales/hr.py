@@ -191,7 +191,7 @@ def directory(status=None, factory=None, search=None, limit=400):
         if search:
             like = f"%{search.strip()}%"
             q = q.where(or_(Employee.name.like(like), Employee.code.like(like),
-                            Employee.national_id.like(like), Employee.phone.like(like),
+                            Employee.national_id.like(like), Employee.phone.like(like), Employee.mobile.like(like),
                             Employee.sub_form_emp.like(like)))
         q = q.order_by(Employee.code).limit(limit)
         return s.scalars(q).all()
@@ -316,8 +316,8 @@ def cycle_counts(emp_id, year=None, month=None):
     with db.session() as s:
         exits = s.scalar(select(func.count(CardSwipe.id)).where(
             CardSwipe.employee_id == emp_id, CardSwipe.kind == "انصراف",
-            func.date(CardSwipe.swipe_at) >= d1.isoformat(),
-            func.date(CardSwipe.swipe_at) <= d2.isoformat())) or 0
+            CardSwipe.swipe_at >= dt.datetime.combine(d1, dt.time()),              # func.date مش موجودة في SQL Server
+            CardSwipe.swipe_at < dt.datetime.combine(d2 + dt.timedelta(days=1), dt.time()))) or 0
     return {"present": present, "absent": absent, "late_days": late_days,
             "late_minutes": late_min, "exits": int(exits),
             "breakdown": breakdown, "breakdown_dates": breakdown_dates}
@@ -543,7 +543,7 @@ def salary_permits(status="pending"):
                 for p, e in s.execute(q.order_by(SalaryEditPermit.created_at.desc())).all()]
 
 
-def entitlements(search=None, factory=None, limit=500):
+def entitlements(search=None, factory=None, limit=6000):
     """قائمة الاستحقاقات (المرتبات) — سرّية. الإجمالي = مجموع كل بند داخل في الإجمالي."""
     import json
     items = pay_all_items()
@@ -661,7 +661,7 @@ def recent_swipes(limit=50, station=None):
             q = q.where(CardSwipe.station == station)
         rows = []
         for sw, e in s.execute(q.order_by(CardSwipe.swipe_at.desc()).limit(limit)).all():
-            rows.append({"card": sw.card_code, "name": e.name if e else "— غير معروف —",
+            rows.append({"id": sw.id, "card": sw.card_code, "name": e.name if e else "— غير معروف —",
                          "code": e.code if e else "", "station": sw.station, "kind": sw.kind, "at": sw.swipe_at})
         return rows
 
@@ -1002,7 +1002,7 @@ def delays(year=None, month=None, factory=None, search=None):
             q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
         rows = []
         for l, e in s.execute(q.order_by(EmployeeEffect.date.desc()).limit(500)).all():
-            rows.append({"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "date": l.date,
+            rows.append({"id": e.id, "effect_id": l.id, "code": e.code, "name": e.name, "dept": e.form_emp, "date": l.date,
                          "shift": l.shift, "late": l.late_minutes, "log_in": l.log_in})
         return rows
 
@@ -1378,7 +1378,7 @@ def import_tamayoz(path):
 
 
 # ====== أرصدة الإجازات ======
-def leave_balances(search=None, limit=600):
+def leave_balances(search=None, limit=20000):
     from .models import EmployeeBalance
     with db.session() as s:
         q = select(Employee, EmployeeBalance).outerjoin(EmployeeBalance, EmployeeBalance.employee_id == Employee.id).where(
@@ -1386,13 +1386,14 @@ def leave_balances(search=None, limit=600):
         if search:
             like = f"%{search.strip()}%"
             q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
-        rows = []
+        rows = []; used = {}      # المستخدم لكل الموظفين باستعلام واحد (بدل استعلام لكل موظف)
+        for eid, eff, n in s.execute(select(EmployeeEffect.employee_id, EmployeeEffect.effect, func.count(EmployeeEffect.id)).where(
+                EmployeeEffect.effect.in_(list(set(ANNUAL_EFFECTS) | set(CASUAL_EFFECTS)))).group_by(EmployeeEffect.employee_id, EmployeeEffect.effect)).all():
+            u = used.setdefault(eid, [0, 0]); u[0] += ANNUAL_EFFECTS.get(eff, 0) * n; u[1] += CASUAL_EFFECTS.get(eff, 0) * n
         for e, b in s.execute(q.order_by(Employee.code).limit(limit)).all():
             at = b.annual_total if b else 0
             ct = b.casual_total if b else 0
-            logs = s.scalars(select(EmployeeEffect).where(EmployeeEffect.employee_id == e.id)).all()
-            au = sum(ANNUAL_EFFECTS.get(l.effect, 0) for l in logs)
-            cu = sum(CASUAL_EFFECTS.get(l.effect, 0) for l in logs)
+            au, cu = used.get(e.id, (0, 0))
             rows.append({"code": e.code, "name": e.name, "dept": e.sub_form_emp,
                          "annual_total": at, "annual_left": at - au, "casual_total": ct, "casual_left": ct - cu})
         return rows
@@ -1467,7 +1468,7 @@ def comprehensive(day, factory=None, kind=None, dept=None):
 
 
 # ====== استعلام المؤثرات (مصفوفة) ======
-def effects_matrix(year, month, factory=None, limit=600):
+def effects_matrix(year, month, factory=None, limit=20000):
     start, end = cycle_bounds(year, month)
     with db.session() as s:
         q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
@@ -1896,7 +1897,7 @@ def import_delays(path):
 AR_DAYS = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 
 
-def shift_days(d1, d2, factory=None, shift=None, search=None, limit=800):
+def shift_days(d1, d2, factory=None, shift=None, search=None, limit=5000):
     from .models import EmployeeShiftDay
     with db.session() as s:
         q = select(EmployeeShiftDay, Employee).join(Employee, Employee.id == EmployeeShiftDay.employee_id).where(
@@ -2067,12 +2068,14 @@ def shifts_matching(d1, d2, shift=None, factory=None, sub=None, emp_id=None, lim
             q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
         if emp_id:
             q = q.where(EmployeeShiftDay.employee_id == emp_id)
-        rows, counts = [], {}
+        rows = []
+        # العدّاد على كل المطابق (مش المعروض بس) — ده العدد اللي هيتحذف فعلاً
+        sub_q = q.with_only_columns(EmployeeShiftDay.shift, func.count(EmployeeShiftDay.id)).group_by(EmployeeShiftDay.shift)
+        counts = {sh: c for sh, c in s.execute(sub_q).all()}
         for sd, e in s.execute(q.order_by(EmployeeShiftDay.date.desc()).limit(limit)).all():
             rows.append({"code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
                          "date": sd.date, "day": AR_DAYS[sd.date.weekday()], "shift": sd.shift})
-            counts[sd.shift] = counts.get(sd.shift, 0) + 1
-        return {"rows": rows, "counts": counts}
+        return {"rows": rows, "counts": counts, "total": sum(counts.values())}
 
 
 def bulk_delete_shifts(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
@@ -2216,13 +2219,13 @@ def set_checkout(effect_id, out_time):
         log_action("تسجيل خروج", tgt, out_time)
 
 
-def absence_list(d1, d2, factory=None, limit=600):
+def absence_list(d1, d2, factory=None, limit=20000):
     with db.session() as s:
         q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
             EmployeeEffect.date >= d1, EmployeeEffect.date <= d2, EmployeeEffect.effect == "غياب")
         if factory and factory != "all":
             q = q.where(Employee.factory == factory)
-        return [{"emp_id": e.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp,
+        return [{"id": l.id, "emp_id": e.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp,
                  "date": l.date, "effect": l.effect}
                 for l, e in s.execute(q.order_by(EmployeeEffect.date.desc()).limit(limit)).all()]
 
@@ -2684,6 +2687,25 @@ def tasqeen_analysis(factory=None):
     }
 
 
+def tasqeen_sheets(d):
+    """شيتات «تصدير التحليل كامل» — واحدة للبرنامج والويب: {اسم: (العناوين، الصفوف)}."""
+    return {
+        "حصر الأقسام": (["القسم", "المصنع", "العدد", "النسبة%", "عقد", "بدون", "ذكور", "إناث", "عدد الوظائف", "متوسط السن", "متوسط الخدمة"],
+                       [[r["dept"], r["factory"], r["total"], r["pct"], r["aqd"], r["bedoon"], r["males"], r["females"], r["n_jobs"], r["avg_age"], r["avg_svc"]] for r in d["by_dept"]]),
+        "حصر الوظائف": (["الوظيفة", "العدد", "النسبة%", "عدد الأقسام", "أشكال الكتابة"],
+                       [[r["job"], r["total"], r["pct"], r["n_depts"], r["variants"]] for r in d["by_job"]]),
+        "حصر المؤهلات": (["مجموعة المؤهل", "العدد", "النسبة%"], [[r["group"], r["count"], r["pct"]] for r in d["by_qual"]]),
+        "تحليل بالمصنع": (["المصنع", "الإجمالي", "عقد", "بدون", "ذكور", "إناث", "متوسط السن", "متوسط الخدمة"],
+                        [[r["factory"], r["total"], r["aqd"], r["bedoon"], r["males"], r["females"], r["avg_age"], r["avg_svc"]] for r in d["by_factory"]]),
+        "الحالة الاجتماعية": (["الحالة", "العدد", "النسبة%"], [[r["name"], r["count"], r["pct"]] for r in d["by_marital"]]),
+        "التخصص": (["التخصص / الشعبة", "العدد", "النسبة%"], [[r["name"], r["count"], r["pct"]] for r in d["by_specialty"]]),
+        "توزيع السن": (["الفئة العمرية", "العدد", "النسبة%"], [[r["name"], r["count"], r["pct"]] for r in d["age_dist"]]),
+        "مدة الخدمة": (["مدة الخدمة", "العدد", "النسبة%"], [[r["name"], r["count"], r["pct"]] for r in d["svc_dist"]]),
+        "سنة التعيين": (["سنة التعيين", "العدد", "النسبة%"], [[r["name"], r["count"], r["pct"]] for r in d["by_year"]]),
+        "المحافظات": (["المحافظة", "العدد", "النسبة%"], [[r["name"], r["count"], r["pct"]] for r in d["by_gov"]]),
+    }
+
+
 def turnover_analysis():
     """معدل دوران التوظيف: إجمالي تراكمي + معدل سنوي (لو فيه تاريخ ترك خدمة) + تحليل المغادرين."""
     from collections import Counter
@@ -2773,10 +2795,10 @@ def preview_bulk_effect(day, scope, value, only_empty=True, only_active=True):
         have = {}
         if ids:
             for l in s.scalars(select(EmployeeEffect).where(
-                    EmployeeEffect.date == day, EmployeeEffect.employee_id.in_(ids))).all():
+                    EmployeeEffect.date == day, db.many(EmployeeEffect.employee_id, ids))).all():
                 have[l.employee_id] = l.effect
         rows = []
-        for e in s.scalars(select(Employee).where(Employee.id.in_(ids)).order_by(Employee.code)).all():
+        for e in s.scalars(select(Employee).where(db.many(Employee.id, ids)).order_by(Employee.code)).all():
             cur = have.get(e.id, "")
             if only_empty and cur:
                 continue
@@ -2794,7 +2816,7 @@ def bulk_employee_update(scope, value, changes, only_active=True):
         return 0
     n = 0
     with db.session() as s:
-        for obj in s.scalars(select(Employee).where(Employee.id.in_(ids))).all():
+        for obj in s.scalars(select(Employee).where(db.many(Employee.id, ids))).all():
             for k, v in changes.items():
                 setattr(obj, k, v)
             n += 1
@@ -3206,7 +3228,7 @@ def income_rows(search=None, factory=None, limit=4000):
         ids = [e.id for e in emps]
         vals = {}
         if ids:
-            for ev in s.scalars(select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id.in_(ids))).all():
+            for ev in s.scalars(select(EmployeeIncomeValue).where(db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 vals.setdefault(ev.employee_id, {})[ev.field_key] = ev.value
         rows = []
         for e in emps:
@@ -3330,13 +3352,13 @@ def recompute_income_tax(factory=None):
         ids = [e.id for e in emps]
         vals = {}
         if ids:
-            for ev in s.scalars(select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id.in_(ids))).all():
+            for ev in s.scalars(select(EmployeeIncomeValue).where(db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 vals.setdefault(ev.employee_id, {})[ev.field_key] = ev.value
         existing = {}
         if ids:
             for ev in s.scalars(select(EmployeeIncomeValue).where(
                     EmployeeIncomeValue.field_key.in_(tax_cols),
-                    EmployeeIncomeValue.employee_id.in_(ids))).all():
+                    db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 existing[(ev.employee_id, ev.field_key)] = ev
 
         def setv(eid, key, val):
@@ -3376,13 +3398,13 @@ def apply_computed_tax_to_salaries(factory=None):
         ids = [e.id for e in emps]
         vals = {}
         if ids:
-            for ev in s.scalars(select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id.in_(ids))).all():
+            for ev in s.scalars(select(EmployeeIncomeValue).where(db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 vals.setdefault(ev.employee_id, {})[ev.field_key] = ev.value
         existing = {}
         if ids:
             for ev in s.scalars(select(EmployeeIncomeValue).where(
                     EmployeeIncomeValue.field_key.in_(["deductions", "net"]),
-                    EmployeeIncomeValue.employee_id.in_(ids))).all():
+                    db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 existing[(ev.employee_id, ev.field_key)] = ev
 
         def setv(eid, key, val):
@@ -3496,13 +3518,13 @@ def recompute_derived_fields(factory=None):
         keys = ["tk_shamel", "tk_v1", "tk_v2", "tk_v3", "tk_t1", "tk_t2", "tk_t3", "tk_n1", "tk_n2", "tk_n3",
                 "ex_shamel", "ex_v1", "ex_v2", "ex_v3", "ex_t1", "ex_t2", "ex_t3", "ex_n1", "ex_n2", "ex_n3", "shamel"]
         if ids:
-            for ev in s.scalars(select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id.in_(ids))).all():
+            for ev in s.scalars(select(EmployeeIncomeValue).where(db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 vals.setdefault(ev.employee_id, {})[ev.field_key] = ev.value
         existing = {}
         if ids:
             for ev in s.scalars(select(EmployeeIncomeValue).where(
                     EmployeeIncomeValue.field_key.in_([k for k in keys if k != "shamel"]),
-                    EmployeeIncomeValue.employee_id.in_(ids))).all():
+                    db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 existing[(ev.employee_id, ev.field_key)] = ev
 
         def setv(eid, key, val):
@@ -3691,14 +3713,14 @@ def payroll_ensure_month(year, month):
             select(PayrollEntry).where(PayrollEntry.year == year, PayrollEntry.month == month)).all()}
         inc = {}
         if ids:
-            for ev in s.scalars(select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id.in_(ids))).all():
+            for ev in s.scalars(select(EmployeeIncomeValue).where(db.many(EmployeeIncomeValue.employee_id, ids))).all():
                 inc.setdefault(ev.employee_id, {})[ev.field_key] = ev.value
         # آخر شهر سابق لكل موظف — عشان ننقل الشركة/الزمالة/المدة السابقة بقيمتها (أرقام ثابتة بتتنقل شهرياً)
         prior = {}
         if ids:
             from sqlalchemy import or_, and_
             for pe0 in s.scalars(select(PayrollEntry).where(
-                    PayrollEntry.employee_id.in_(ids),
+                    db.many(PayrollEntry.employee_id, ids),
                     or_(PayrollEntry.year < year,
                         and_(PayrollEntry.year == year, PayrollEntry.month < month)))
                     .order_by(PayrollEntry.year, PayrollEntry.month)).all():
@@ -3795,7 +3817,7 @@ def payroll_link_effects(year, month, factory=None):
         effs = {}
         if eids:
             for l in s.scalars(select(EmployeeEffect).where(
-                    EmployeeEffect.employee_id.in_(eids),
+                    db.many(EmployeeEffect.employee_id, eids),
                     EmployeeEffect.date >= start, EmployeeEffect.date <= end)).all():
                 d = effs.setdefault(l.employee_id, {"غياب": 0, "مرضى": 0, "إصابة": 0,
                                                      "بدون أجر": 0, "نصف يوم بدون أجر": 0, "عيادة": 0, "delays": 0})
@@ -4637,7 +4659,7 @@ def tamayoz_apply_tax(year, month, factory="all", ids=None):
     with db.session() as s:
         q = select(TamayozEntry).where(TamayozEntry.year == year, TamayozEntry.month == month)
         if ids:
-            q = q.where(TamayozEntry.id.in_(list(ids)))
+            q = q.where(db.many(TamayozEntry.id, list(ids)))
         for te in s.scalars(q).all():
             allowance = (te.tamayoz_fixed or 0) + (te.tamayoz_prev or 0)
             te.tax = round(allowance * rate, 2); n += 1
@@ -4706,7 +4728,7 @@ def tamayoz_ensure_month(year, month):
         prior = {}
         if ids:
             for te0 in s.scalars(select(TamayozEntry).where(
-                    TamayozEntry.employee_id.in_(ids),
+                    db.many(TamayozEntry.employee_id, ids),
                     or_(TamayozEntry.year < year, and_(TamayozEntry.year == year, TamayozEntry.month < month)))
                     .order_by(TamayozEntry.year, TamayozEntry.month)).all():
                 prior[te0.employee_id] = te0
@@ -5037,7 +5059,7 @@ def card_miss_report(start, end, factory="all"):
             mx = "انصراف" not in kinds
             if not (me or mx):
                 continue
-            rows.append({"code": e.code, "name": e.name, "factory": e.factory or "—",
+            rows.append({"id": l.id, "code": e.code, "name": e.name, "factory": e.factory or "—",
                          "dept": e.form_emp, "date": l.date.strftime("%Y-%m-%d"),
                          "miss_entry": me, "miss_exit": mx,
                          "penalty": 0.25 * ((1 if me else 0) + (1 if mx else 0))})
@@ -5174,7 +5196,7 @@ def annual_tier(yrs, elig):
     return LEAVE_ANNUAL_BASE
 
 
-def service_years(emp, ref=None):
+def emp_service_years(emp, ref=None):
     """سنين الخدمة من تاريخ التعيين (بالمصنع أو القديم لو أقدم)."""
     ref = ref or dt.date.today()
     hd = emp.hire_date or getattr(emp, "hire_date_old", None)
@@ -5188,7 +5210,7 @@ def service_years(emp, ref=None):
 
 def leave_entitlement(emp, ref=None):
     """هل الموظف مستحق ترقية الإجازة لـ30 يوم؟ يرجّع (مستحق؟, السبب, سنين الخدمة, السن)."""
-    yrs = service_years(emp, ref)
+    yrs = emp_service_years(emp, ref)
     age = age_from_nid(emp.national_id, ref) or 0
     reasons = []
     if yrs >= LEAVE_SENIORITY_YEARS:

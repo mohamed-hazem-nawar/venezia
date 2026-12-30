@@ -1,0 +1,84 @@
+using ClosedXML.Excel;
+using VeneziaErp.Logic;
+
+namespace VeneziaErp.Data;
+
+/// <summary>فواتير Excel (محلي/تصدير): النموذج + القراءة بالأشكال التلاتة + الاستيراد + التصدير بالبنود — نقل invoice_form.py وinvoice_import.py.</summary>
+public static partial class Fin
+{
+    public static partial class Sa
+    {
+        sealed class XInv { public string Sheet = ""; public Dictionary<string, object?> H = new(); public List<(string Code, double Boxes, double Qty, double Price, double Disc, int Row)> L = new(); public string S(string k) => (H.TryGetValue(k, out var v) ? Tx(v) : "").TrimStart('#'); public double N(string k) => H.TryGetValue(k, out var v) ? ToNumber(v) : 0; }
+        static readonly Dictionary<string, string[]> HK = new() { ["number"] = new[] { "رقم الفاتورة" }, ["date"] = new[] { "التاريخ", "تاريخ الفاتورة", "تاريخ الإصدار" }, ["code"] = new[] { "كود الوكيل", "كود العميل", "الكود" }, ["name"] = new[] { "اسم الوكيل", "اسم العميل", "العميل", "المطلوب من" }, ["rate"] = new[] { "سعر الصرف" }, ["de"] = new[] { "رقم إذن التسليم", "إذن التسليم" }, ["notes"] = new[] { "ملاحظات" }, ["tax"] = new[] { "الرقم الضريبي", "الرقم الضريبي للعميل" }, ["payment"] = new[] { "طريقة الدفع", "الدفع", "نوع الفاتورة" } };
+        static readonly Dictionary<string, string[]> LK = new() { ["code"] = new[] { "كود الصنف الداخلي", "كود الصنف", "الكود" }, ["gs1"] = new[] { "كود GS1 الدولي", "كود GS1", "باركود GS1" }, ["boxes"] = new[] { "الكراتين", "كمية ك", "الكمية بالكرتونة" }, ["qty"] = new[] { "الكمية بالمتر (Qty)", "الكمية بالمتر", "الكمية م2", "كمية م", "الامتار", "الكمية" }, ["price"] = new[] { "سعر الوحدة (ج.م)", "سعر الوحدة", "سعر المتر $", "سعر المتر", "السعر" }, ["disc"] = new[] { "خصم %", "الخصم" } };
+        static Dictionary<string, int> Cols(object?[] head, Dictionary<string, string[]> k) { var h = head.Select(v => v is string s ? Norm(s) : "").ToList(); var o = new Dictionary<string, int>(); foreach (var (n, a) in k) foreach (var x in a) { int i = h.IndexOf(Norm(x)); if (i >= 0) { o[n] = i; break; } } return o; }
+        static object? At(object?[] r, Dictionary<string, int> c, string k) => c.TryGetValue(k, out int i) && i < r.Length && !Blank(r[i]) ? r[i] : null;
+        static void AddLine(XInv v, object?[] r, Dictionary<string, int> c, int row) { var code = At(r, c, "code") ?? At(r, c, "gs1"); if (code != null) v.L.Add((Tx(code), ToNumber(At(r, c, "boxes")), ToNumber(At(r, c, "qty")), ToNumber(At(r, c, "price")), ToNumber(At(r, c, "disc")), row)); }
+        static List<XInv> ReadInvoices(string path)
+        {
+            var sh = Sheets(path).Where(s => s.Rows.Count > 0 && !new[] { "تعليمات", "مثال", "قوائم" }.Select(Norm).Contains(Norm(s.Name))).ToList(); int Head(List<object?[]> r, int max, Func<HashSet<string>, bool> ok) { for (int i = 0; i < Math.Min(max, r.Count); i++) if (ok(r[i].OfType<string>().Select(Norm).ToHashSet())) return i; return -1; } bool Any(HashSet<string> h, params string[] n) => n.Select(Norm).Any(h.Contains);
+            // 1) ملخص الفواتير + بنود الأصناف
+            int si = -1, di = -1; List<object?[]>? S = null, D = null; foreach (var (_, r) in sh) { if (S == null) { int h = Head(r, 6, n => Any(n, "رقم الفاتورة") && Any(n, "اسم العميل", "الرقم الضريبي", "اسم الوكيل") && !Any(n, "كود الصنف الداخلي", "كود الصنف")); if (h >= 0) { S = r; si = h; continue; } } if (D == null) { int h = Head(r, 6, n => Any(n, "رقم الفاتورة") && Any(n, "كود الصنف الداخلي", "كود الصنف", "كود GS1 الدولي")); if (h >= 0) { D = r; di = h; } } }
+            if (S != null && D != null)
+            {
+                var hc = Cols(S[si], HK); var by = new Dictionary<string, XInv>(); foreach (var r in S.Skip(si + 1)) { var v = new XInv { Sheet = "ملخص الفواتير" }; foreach (var k in HK.Keys) v.H[k] = At(r, hc, k); if (v.S("number") != "") by[v.S("number")] = v; }
+                var lc = Cols(D[di], LK); var nc = Cols(D[di], HK); for (int i = di + 1; i < D.Count; i++) if (by.TryGetValue(Tx(At(D[i], nc, "number")).TrimStart('#'), out var v)) AddLine(v, D[i], lc, i + 1); var o = by.Values.Where(v => v.L.Count > 0).ToList(); if (o.Count > 0) return o;
+            }
+            // 2) كل شيت فاتورة
+            var forms = new List<XInv>(); foreach (var (name, r) in sh)
+            {
+                int h = Head(r, 60, n => Any(n, "كود الصنف") && Any(n, "الكراتين", "الكمية م2")); if (h < 0) continue; var v = new XInv { Sheet = name };
+                foreach (var (k, a) in HK) { var want = a.Select(Norm).ToHashSet(); bool hit = false; for (int i = 0; i < Math.Min(30, h) && !hit; i++) for (int c = 0; c < r[i].Length; c++) if (r[i][c] is string t && want.Contains(Norm(t))) { for (int j = c + 1; j < Math.Min(c + 6, r[i].Length); j++) if (!Blank(r[i][j])) { v.H[k] = r[i][j]; break; } hit = true; break; } }
+                if (v.S("number") == "") continue; var lc = Cols(r[h], LK); for (int i = h + 1; i < r.Count; i++) { if (r[i].OfType<string>().Any(x => x.Contains("إجمالي") || x.Contains("الاجمالي"))) break; if (At(r[i], lc, "code") != null) AddLine(v, r[i], lc, i + 1); } forms.Add(v);
+            }
+            if (forms.Count > 0) return forms;
+            // 3) جدول عادي: كل سطر صنف ومعاه رقم الفاتورة
+            var flat = new Dictionary<string, XInv>(); foreach (var r in ReadRows(path, HK.Values.Concat(LK.Values).SelectMany(x => x).ToArray())) { string n = r.T(HK["number"]).TrimStart('#'); if (n == "" || r.T(LK["code"]) == "") continue; if (!flat.TryGetValue(n, out var v)) { flat[n] = v = new XInv { Sheet = "الجدول" }; foreach (var (k, a) in HK) v.H[k] = r.Pick(a); } v.L.Add((r.T(LK["code"]), r.F(LK["boxes"]), r.F(LK["qty"]), r.F(LK["price"]), r.F(LK["disc"]), r.N)); }
+            return flat.Values.ToList();
+        }
+        public static ImpResult ImportLocal(string p, bool a) => ImportInvoices(p, a, false); public static ImpResult ImportExport(string p, bool a) => ImportInvoices(p, a, true);
+        /// <summary>بتدخل نهائية وبتخصم من المخزن وبتظهر في الضرائب. رقم موجود قبل كده بيترفض.</summary>
+        static ImpResult ImportInvoices(string path, bool apply, bool export)
+        {
+            var o = new ImpResult(); var L = ReadInvoices(path); if (L.Count == 0) { o.Errors.Add("مالقيتش فواتير في الملف — استخدم فورمات الملفين (ملخص الفواتير + بنود الأصناف)، أو «نموذج فاتورة Excel»، أو جدول فيه «رقم الفاتورة» و«كود الصنف»"); return o; } var rules = export ? Rules() : null; var sur = export ? AddsNow() : null; var cu = Customers(export); var seen = new HashSet<string>(); var rates = new Dictionary<DateOnly, double>();
+            Row? C(string key, string v) => v == "" ? null : cu.FirstOrDefault(c => c.S(key).Trim() == v); using var s = new Sess(true); var items = new Dictionary<string, Row?>(); Row? It(string c) { if (!items.TryGetValue(c, out var r)) items[c] = r = Rs(s, TM, "SELECT id,code,name,size,kind,sorting,color,meters_per_box,price,pricing_spec,gs1,active,price_usd,extra,0 FROM items WHERE code=@c OR gs1=@c", ("c", c)).FirstOrDefault(); return r; }
+            foreach (var v in L)
+            {
+                string num = v.S("number"), w = $"الفاتورة {num} ({v.Sheet})"; if (num == "") { o.Errors.Add($"{w}: رقم الفاتورة فاضي"); continue; } if (!seen.Add(num)) { o.Errors.Add($"{w}: الرقم متكرر في الملف"); continue; } if (s.One("SELECT MIN(id) FROM invoices WHERE number=@n", ("n", num)) != null) { o.Errors.Add($"{w}: الرقم ده موجود في البرنامج — مش هيتكرر"); continue; }
+                var c = C("code", v.S("code")) ?? C("name", v.S("name")) ?? C("tax_id", v.S("tax")); if (c == null) { o.Errors.Add($"{w}: {(export ? "الوكيل" : "العميل")} «{(v.S("code") != "" ? v.S("code") : v.S("name"))}» مش موجود"); continue; } var day = Today; if (v.S("date") != "") { day = Dy(v.H["date"]); if (day == Today && v.H["date"] is string ds && !new[] { Today.ToString("yyyy-MM-dd"), Today.ToString("dd/MM/yyyy"), Today.ToString("d/M/yyyy"), Today.ToString("dd-MM-yyyy"), Today.ToString("yyyy/MM/dd") }.Contains(ds.Trim())) { o.Errors.Add($"{w}: التاريخ مش مفهوم"); continue; } }
+                double rate = 1; if (export) { rate = v.N("rate"); if (rate == 0) { if (!rates.TryGetValue(day, out rate)) rates[day] = rate = Rate(day).Rate; } } var lines = new List<Line>(); bool bad = false;
+                foreach (var l in v.L)
+                {
+                    string x = $"{w} سطر {l.Row}"; if (It(l.Code) is not { } it) { o.Errors.Add($"{x}: الصنف {l.Code} مش موجود"); bad = true; continue; } string so = Services.CanonSorting(it.S("sorting")); if (export && so is not ("أول" or "ثاني")) { o.Errors.Add($"{x}: التصدير فرز أول وتاني بس ({it.S("code")} = {it.S("sorting")})"); bad = true; continue; } double q = l.Qty != 0 ? l.Qty : Services.R3Round(l.Boxes * it.D("mpb")); if (q <= 0) { o.Errors.Add($"{x}: الكمية صفر"); bad = true; continue; }
+                    double p = l.Price; if (p == 0) { p = export ? UsdPrice(it, rules, sur) : it.D("price"); if (p == 0 && export) p = it.D("price_usd"); } if (p == 0) { o.Errors.Add($"{x}: مفيش سعر للصنف {it.S("code")}"); bad = true; continue; } lines.Add(new Line { ItemId = it.L("id"), Code = it.S("code"), Gs1 = it.S("gs1"), Description = it.S("name"), Size = it.S("size"), Sorting = so, Color = it.S("color"), Boxes = l.Boxes, Qty = q, Price = p, Disc = export ? 0 : l.Disc, Vat = export ? 0 : 14 });
+                }
+                if (bad || lines.Count == 0) { if (!bad) o.Errors.Add($"{w}: مفيش أصناف"); continue; } var k = lines.Select(Calc).ToList(); var t = Services.CalcTotals(k); o.New++; o.Preview.Add($"＋ جديد: {num} — {c.S("name")} — {lines.Count} صنف — " + (export ? $"$ {M(t.Total)} — سعر الصرف {M(rate)}" : $"{M(t.Total)} ج.م")); if (!apply) continue;
+                bool cash = v.S("payment").Contains("نقد"); string de = v.S("de"), nt = v.S("notes"); long id = s.Insert("invoices", InvHead(num, day, c.L("id"), null, cash ? "نقدي" : "آجل", "نهائية", (de != "" ? $"إذن تسليم {de} / " : "") + "مستوردة من Excel" + (nt != "" ? " — " + nt : ""), t, "استيراد Excel", "sale", null, null, export ? "export" : cash ? "cash" : "local", export ? "USD" : "EGP", rate)); for (int i = 0; i < lines.Count; i++) InvLine(s, id, i + 1, lines[i], k[i]); Post(s, id, "استيراد Excel");
+            }
+            if (apply) s.Commit(); return o;
+        }
+        public static readonly string[] InvCols = { "رقم الفاتورة", "التاريخ", "العميل", "الرقم الضريبي للعميل", "المخزن", "الدفع", "الحالة", "الإجمالي قبل الخصم", "الخصم", "الضريبة", "الإجمالي" }, InvLCols = { "رقم الفاتورة", "م", "كود الصنف", "GS1", "الصنف", "المقاس", "الفرز", "اللون", "الكراتين", "الكمية م2", "سعر الوحدة", "خصم %", "الصافي", "الضريبة", "الإجمالي" };
+        public static void ExportInvoices(string path, IEnumerable<long> ids)
+        {
+            var h = new List<object?[]>(); var l = new List<object?[]>(); foreach (long id in ids) { var (i, L) = Invoice(id); h.Add(new object?[] { i.S("number"), i.S("date"), i.S("customer"), i.S("tax_id"), i.S("wh"), i.S("payment"), i.S("status"), i.D("subtotal"), i.D("discount"), i.D("vat"), i.D("total") }); foreach (var x in L) l.Add(new object?[] { i.S("number"), x.D("no"), x.S("code"), x.S("gs1"), x.S("description"), x.S("size"), x.S("sorting"), x.S("color"), x.D("boxes"), x.D("qty"), x.D("unit_price"), x.D("discount_pct"), x.D("net"), x.D("vat"), x.D("total") }); }
+            Hd.Write(path, new Hd.Sheet("الفواتير", InvCols, h), new Hd.Sheet("البنود", InvLCols, l));
+        }
+        /// <summary>نموذج فاتورة فاضي بشكل الفاتورة — 3 شيتات + تعليمات.</summary>
+        public static void InvoiceTemplate(string path, bool export)
+        {
+            string[] lh = export ? new[] { "م", "كود الصنف", "اسم الصنف", "اللون", "المقاس", "الفرز", "الكراتين", "الكمية م2", "سعر المتر $", "الإجمالي $" } : new[] { "م", "كود الصنف", "اسم الصنف", "المقاس", "الفرز", "الكراتين", "الكمية م2", "سعر المتر", "خصم %", "الإجمالي قبل الضريبة" }, hd = export ? new[] { "رقم الفاتورة", "التاريخ", "كود الوكيل", "اسم الوكيل", "سعر الصرف", "رقم إذن التسليم", "ملاحظات" } : new[] { "رقم الفاتورة", "التاريخ", "كود العميل", "اسم العميل", "الرقم الضريبي", "طريقة الدفع", "رقم إذن التسليم", "ملاحظات" };
+            var navy = XLColor.FromHtml("#0B1B2B"); var teal = XLColor.FromHtml("#0F766E"); double[] wd = { 5, 18, 30, 12, 10, 9, 11, 12, 13, 16 }; using var wb = new XLWorkbook(); string Lt(string n) => XLHelper.GetColumnLetterFromNumber(Array.IndexOf(lh, n) + 1); string co = Setting("company_name_ar") is { Length: > 0 } x ? x : "سيراميكا فينيسيا"; void H(IXLCell c, string v, XLColor bg) { c.Value = v; c.Style.Font.Bold = true; c.Style.Font.FontColor = XLColor.White; c.Style.Fill.BackgroundColor = bg; }
+            for (int n = 1; n <= 3; n++)
+            {
+                var ws = wb.Worksheets.Add($"فاتورة {n}"); ws.RightToLeft = true; ws.ShowGridLines = false; for (int i = 0; i < lh.Length; i++) ws.Column(i + 1).Width = wd[i]; foreach (var (r0, t, z, cl) in new[] { (1, $"{co} — Ceramica Venezia", 18, navy), (2, export ? "فاتورة تصدير — Export Invoice (بالدولار، ضريبة 0%)" : "فاتورة مبيعات (ضريبة 14%)", 13, teal) }) { var g = ws.Range(r0, 1, r0, lh.Length).Merge(); g.FirstCell().Value = t; g.Style.Font.Bold = true; g.Style.Font.FontSize = z; g.Style.Font.FontColor = cl; g.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center; }
+                int r = 4; foreach (var h in hd) { H(ws.Cell(r, 2), h, teal); var v = ws.Range(r, 3, r, 5).Merge(); v.Style.Fill.BackgroundColor = XLColor.FromHtml("#FFFBEB"); v.Style.Border.OutsideBorder = XLBorderStyleValues.Thin; if (h == "التاريخ") v.Style.DateFormat.Format = "yyyy-mm-dd"; if (h == "طريقة الدفع") ws.Cell(r, 3).CreateDataValidation().List("\"آجل,نقدي\"", true); r++; }
+                int hr = r + 1, last = hr + 25; for (int i = 0; i < lh.Length; i++) { H(ws.Cell(hr, i + 1), lh[i], navy); ws.Cell(hr, i + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center; } string qc = Lt("الكمية م2"), pc = Lt(export ? "سعر المتر $" : "سعر المتر"), tc = XLHelper.GetColumnLetterFromNumber(lh.Length); ws.Range(hr, 1, last, lh.Length).Style.Border.InsideBorder = ws.Range(hr, 1, last, lh.Length).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                for (int k = 1; k <= 25; k++) { int rr = hr + k; ws.Cell(rr, 1).Value = k; ws.Cell(rr, lh.Length).FormulaA1 = $"IF({qc}{rr}=\"\",\"\",{qc}{rr}*{pc}{rr}" + (export ? ")" : $"*(1-N({Lt("خصم %")}{rr})/100))"); ws.Cell(rr, lh.Length).Style.NumberFormat.Format = "#,##0.00"; }
+                int t0 = last + 2; ws.Cell(t0, 2).Value = "إجمالي الكراتين"; ws.Cell(t0, 3).FormulaA1 = $"SUM({Lt("الكراتين")}{hr + 1}:{Lt("الكراتين")}{last})"; ws.Cell(t0 + 1, 2).Value = "إجمالي الأمتار"; ws.Cell(t0 + 1, 3).FormulaA1 = $"SUM({qc}{hr + 1}:{qc}{last})"; ws.Range(t0, 2, t0 + 1, 2).Style.Font.Bold = true;
+                int tt = t0; void Tot(string lb, string f, bool big = false) { ws.Range(tt, lh.Length - 2, tt, lh.Length - 1).Merge().FirstCell().Value = lb; ws.Cell(tt, lh.Length - 2).Style.Font.Bold = true; var c = ws.Cell(tt, lh.Length); c.FormulaA1 = f; c.Style.NumberFormat.Format = "#,##0.00"; c.Style.Font.Bold = big; c.Style.Border.OutsideBorder = XLBorderStyleValues.Thin; if (big) c.Style.Fill.BackgroundColor = XLColor.FromHtml("#CCFBF1"); tt++; }
+                if (export) { Tot("الإجمالي $", $"SUM({tc}{hr + 1}:{tc}{last})", true); int rr = 4 + Array.IndexOf(hd, "سعر الصرف"); Tot("المعادل بالجنيه", $"IF(C{rr}=\"\",\"\",{tc}{tt - 1}*C{rr})"); } else { Tot("الإجمالي قبل الضريبة", $"SUM({tc}{hr + 1}:{tc}{last})"); Tot("القيمة المضافة 14%", $"{tc}{tt - 1}*0.14"); Tot("الإجمالي النهائي", $"{tc}{tt - 2}+{tc}{tt - 1}", true); } ws.SheetView.FreezeRows(hr); ws.PageSetup.PaperSize = XLPaperSize.A4Paper; ws.PageSetup.FitToPages(1, 1);
+            }
+            var ins = wb.Worksheets.Add("تعليمات"); ins.RightToLeft = true; ins.Column(1).Width = 110; int q = 1; foreach (var t in new[] { "نموذج فاتورة Excel — " + (export ? "تصدير" : "مبيعات محلي"), "", "• كل شيت = فاتورة واحدة. عندك 3 شيتات فاضية — ولو محتاج أكتر انسخ الشيت.", "• اكتب في الخانات الصفرا فوق: رقم الفاتورة، التاريخ، " + (export ? "كود الوكيل (أو اسمه)، سعر الصرف." : "كود العميل (أو اسمه)، طريقة الدفع."), "• في الجدول: كود الصنف + الكراتين (والأمتار بتتحسب لوحدها لو سبتها فاضية) + سعر المتر" + (export ? " (لو فاضي بياخد سعر قائمة التصدير)." : " (لو فاضي بياخد سعر الصنف)."), "• اسم الصنف والمقاس والفرز مش لازم — البرنامج بياخدهم من دليل الأصناف بالكود.", export ? "• التصدير فرز أول وتاني بس، ضريبة 0%، وسعر الصرف لو فاضي بياخد سعر الشهر." : "• الضريبة 14% بتتحسب لوحدها.", "• رقم فاتورة موجود قبل كده في البرنامج مش هيتكرر.", "• الاستيراد محتاج صلاحية + باسورد المستخدم + باسورد الاستيراد، وبيوريك معاينة قبل الحفظ.", "• الفواتير المستوردة بتبقى نهائية وتظهر في «الفواتير الإلكترونية»، وبتخصم من المخزن." }) { ins.Cell(q, 1).Value = t; if (q++ == 1) ins.Cell(1, 1).Style.Font.Bold = true; } wb.SaveAs(path);
+        }
+    }
+}

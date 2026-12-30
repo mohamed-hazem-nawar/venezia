@@ -82,9 +82,11 @@ class NavPermPanel(QWidget):
         super().__init__(parent)
         from .. import screen_perms as SP
         from PySide6.QtWidgets import QScrollArea
-        self.cb = {}
+        self.cb = {}; self.act = {}                                # act[(الشاشة، تعديل/مسح)] = خانة
         checked = set(checked or [])
         outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
+        tip = QLabel("علّم الشاشة = يشوفها ويعمل معاينة.  «تعديل» و«مسح» جنبها = زرار كل واحدة في الشاشة دي بس؛ من غيرهم الزرار بيفضل مكانه مقفول 🔒.")
+        tip.setWordWrap(True); tip.setStyleSheet("color:#92400E;background:#FFFBEB;padding:7px 14px;font-weight:600"); outer.addWidget(tip)
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QScrollArea.NoFrame)
         sc.setStyleSheet(f"QScrollArea{{background:{theme.BG};border:none;}}")
         inner = QWidget(); inner.setStyleSheet(f"background:{theme.BG};"); sc.setWidget(inner)
@@ -125,16 +127,32 @@ class NavPermPanel(QWidget):
             else:
                 cb = QCheckBox(title); cb.setChecked(title in checked)
                 cb.setStyleSheet("background:transparent;")
-                self.cb[title] = cb; boxes.append(cb); body.addWidget(cb)
-        def _toggle_all(on, bs=boxes):
+                self.cb[title] = cb; boxes.append(cb)
+                from .. import records as R
+                if not R.has_acts(title): body.addWidget(cb); continue
+                rw = QHBoxLayout(); rw.setSpacing(8); rw.addWidget(cb, 1)
+                for a in (R.EDIT, R.DELETE):
+                    c = QCheckBox(a); c.setStyleSheet(f"background:transparent;font-size:9pt;color:{'#B45309' if a == R.EDIT else '#B91C1C'}"); c.setEnabled(cb.isChecked()); c.setChecked(R.token(title, a) in checked)
+                    cb.toggled.connect(lambda on, c=c: (c.setEnabled(on), None if on else c.setChecked(False))); self.act[(title, a)] = c; rw.addWidget(c)
+                body.addLayout(rw)
+        def _toggle_all(on, bs=boxes, names=[t for k, t in items if k == "screen"]):
             for b in bs:
                 b.setChecked(bool(on))
+            for (t, _a), c in self.act.items():
+                if t in names: c.setChecked(bool(on))
         allb.toggled.connect(_toggle_all)
         cl.addLayout(body)
         return card
 
     def checked_screens(self):
-        return {t for t, c in self.cb.items() if c.isChecked()}
+        from .. import records as R
+        on = {t for t, c in self.cb.items() if c.isChecked()}
+        return on | {R.token(t, a) for (t, a), c in self.act.items() if t in on and c.isChecked()} | ({R.MARK} if on else set())
+
+    def load_acts(self, saved, old_edit):
+        """المستخدم القديم (قبل صلاحيات الأزرار): التعديل على صلاحيته القديمة، والمسح مقفول لحد ما المدير يفتحه."""
+        from .. import records as R
+        for (t, a), c in self.act.items(): c.setChecked(R.token(t, a) in saved if R.MARK in saved else (a == R.EDIT and old_edit and self.cb[t].isChecked()))
 
 
 class UserDialog(QDialog):
@@ -269,6 +287,7 @@ class UserDialog(QDialog):
                 scrns = saved if saved else _SP.screens_for_perms((u.perms or "").split(","), u.is_admin)
                 for t, cb in self.scrn.cb.items():
                     cb.setChecked(t in scrns)
+                self.scrn.load_acts(saved, "edit_records" in (u.perms or "").split(","))
             _admin_toggle(self.admin.isChecked())
 
     def _apply_role(self, name):
@@ -281,6 +300,7 @@ class UserDialog(QDialog):
         for k, c in self.cb.items(): c.setChecked(k in keys)   # يعلّم صلاحيات الإجراءات بتاعة الدور
         scrns = _SP.screens_for_perms(set(keys))               # ويعلّم شاشات الدور أوتوماتيك
         for t, c in self.scrn.cb.items(): c.setChecked(t in scrns)
+        self.scrn.load_acts(set(), "edit_records" in keys)
 
     def save(self):
         from .. import screen_perms as _SP

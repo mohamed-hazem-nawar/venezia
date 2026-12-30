@@ -142,15 +142,20 @@ def save_routing(doc_type, doc_id, lines):
     """يحفظ سطور التوجيه الحسابي لمستند (صرف/وارد/صادر خزنة) — بيستبدل القديم.
     lines: list[dict(main, sub, amount, discount, net, notes)]."""
     with db.session() as s:
-        for old in s.scalars(select(RoutingLine).where(RoutingLine.doc_type == doc_type, RoutingLine.doc_id == doc_id)):
-            s.delete(old)
+        prev = []                                    # شاشة التوجيه مفيهاش خانة البيان — نحافظ على المكتوب في السند
+        for old in s.scalars(select(RoutingLine).where(RoutingLine.doc_type == doc_type, RoutingLine.doc_id == doc_id).order_by(RoutingLine.sort, RoutingLine.id)):
+            prev.append((_r2(old.amount), _r2(old.discount), old.notes or "", old.est_notes or "")); s.delete(old)
         for i, ln in enumerate(lines or []):
             amt = _r2(ln.get("amount")); disc = _r2(ln.get("discount"))
             nt = ln.get("net"); net = _r2(nt) if nt not in (None, "") else _r2(amt - disc)
             main = (ln.get("main") or "").strip(); sub = (ln.get("sub") or "").strip()
             if not main and not sub and amt == 0: continue
+            nt_, es_ = (ln.get("notes") or "").strip(), (ln.get("est_bayan") or "").strip()
+            if not nt_ and not es_ and prev:
+                hit = next((x for x in prev if x[:2] == (amt, disc)), None)
+                if hit: prev.remove(hit); nt_, es_ = hit[2], hit[3]
             s.add(RoutingLine(doc_type=doc_type, doc_id=doc_id, main_account=main, sub_account=sub,
-                              amount=amt, discount=disc, net=net, notes=(ln.get("notes") or "").strip(), sort=i))
+                              amount=amt, discount=disc, net=net, notes=nt_[:200], est_notes=es_[:200], sort=i))
         s.commit()
 
 
@@ -159,7 +164,7 @@ def routing_for(doc_type, doc_id) -> list[dict]:
         rows = s.scalars(select(RoutingLine).where(RoutingLine.doc_type == doc_type, RoutingLine.doc_id == doc_id)
                          .order_by(RoutingLine.sort, RoutingLine.id)).all()
         return [dict(id=r.id, main=r.main_account, sub=r.sub_account, amount=r.amount,
-                     discount=r.discount, net=r.net, notes=r.notes) for r in rows]
+                     discount=r.discount, net=r.net, notes=r.notes, est_bayan=r.est_notes or "") for r in rows]
 
 
 def routing_total(doc_type, doc_id) -> float:
@@ -281,24 +286,30 @@ def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=
 
 
 def cash_balance(until=None) -> float:
-    """الكاش في الخزنة = تحصيل نقدي + وارد يدوي − مصروفات نقدي − منصرف يدوي"""
+    """الكاش في الخزنة = تحصيل نقدي + وارد يدوي − مصروفات نقدي − منصرف يدوي − دفعات الموردين النقدي"""
+    from .models import SupplierPayment
     with db.session() as s:
         f = lambda q: float(s.scalar(q) or 0)
         pin = select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.status == "مسجل", Payment.method == "نقدي", Payment.currency == "EGP")
         exp = select(func.coalesce(func.sum(Expense.amount), 0)).where(Expense.status == "مسجل", Expense.method == "نقدي", Expense.approved == True)  # noqa: E712 — المعتمد بس هو اللي بيخصم من الخزنة
         cin = select(func.coalesce(func.sum(CashMove.amount), 0)).where(CashMove.status == "مسجل", CashMove.direction == "وارد")
         cout = select(func.coalesce(func.sum(CashMove.amount), 0)).where(CashMove.status == "مسجل", CashMove.direction == "منصرف")
+        sup = select(func.coalesce(func.sum(SupplierPayment.amount), 0)).where(SupplierPayment.status == "مسجل", SupplierPayment.method == "نقدي")
         if until:
+            sup = sup.where(SupplierPayment.date <= until)
             pin = pin.where(Payment.date <= until); exp = exp.where(Expense.date <= until)
             cin = cin.where(CashMove.date <= until); cout = cout.where(CashMove.date <= until)
-        return round(f(pin) + f(cin) - f(exp) - f(cout), 2)
+        return round(f(pin) + f(cin) - f(exp) - f(cout) - f(sup), 2)
 
 
 def cash_ledger(d1, d2) -> list[dict]:
     """كشف حركة الخزنة في فترة (وارد/منصرف) مرتّب بالتاريخ، مع رصيد أول المدة"""
-    from . import collections as col
+    from .models import SupplierPayment
     rows = []
     with db.session() as s:
+        for y in s.scalars(select(SupplierPayment).options(selectinload(SupplierPayment.supplier)).where(SupplierPayment.status == "مسجل",
+                           SupplierPayment.method == "نقدي", SupplierPayment.date >= d1, SupplierPayment.date <= d2)):
+            rows.append(dict(date=y.date, ref=y.number, desc=f"دفعة لمورد — {y.supplier.name}", vin=0.0, vout=y.amount))
         for p in s.scalars(select(Payment).options(selectinload(Payment.customer)).where(Payment.status == "مسجل", Payment.method == "نقدي",
                            Payment.currency == "EGP", Payment.date >= d1, Payment.date <= d2)):
             rows.append(dict(date=p.date, ref=p.number, desc=f"تحصيل نقدي — {p.customer.name}", vin=p.amount, vout=0.0))
@@ -348,6 +359,12 @@ def cash_payments(d1=None, d2=None, q=""):
         if d2: st = st.where(CashMove.date <= d2)
         if q: st = st.where(or_(CashMove.number.like(f"%{q}%"), CashMove.reason.like(f"%{q}%")))
         rows += [dict(id="C" + str(m.id), number=m.number, date=m.date, party=m.reason, amount=m.amount, source="سحب/إيداع بنك", ref=m.ref, notes="") for m in s.scalars(st)]
+        from .models import SupplierPayment, Supplier
+        sy = select(SupplierPayment, Supplier.name).join(Supplier, SupplierPayment.supplier_id == Supplier.id).where(SupplierPayment.status == "مسجل", SupplierPayment.method == "نقدي")
+        if d1: sy = sy.where(SupplierPayment.date >= d1)
+        if d2: sy = sy.where(SupplierPayment.date <= d2)
+        if q: sy = sy.where(or_(SupplierPayment.number.like(f"%{q}%"), Supplier.name.like(f"%{q}%")))
+        rows += [dict(id="S" + str(y.id), number=y.number, date=y.date, party=nm, amount=y.amount, source="دفعة لمورد", ref=y.ref, notes=y.notes) for y, nm in s.execute(sy)]
     return sorted(rows, key=lambda r: r["date"], reverse=True)
 
 
@@ -464,6 +481,7 @@ def delete_account(node_id):
         if n.parent_id is None:
             for sub in s.scalars(select(AccountNode).where(AccountNode.parent_id == n.id)):
                 s.delete(sub)
+            s.flush()                          # الفروع تتمسح الأول — غير كده القاعدة بترفض حذف الرئيسي
         s.delete(n); s.commit()
 
 
@@ -529,8 +547,7 @@ def sales_account_ledger(d1=None, d2=None, q="", channel=""):
     لحظة ما تبقى نهائية — صافي المبيعات (قبل الضريبة) دائن، وضريبة القيمة المضافة حساب منفصل.
     channel: local / cash / export أو فاضي للكل. بيرجّع (rows, kpis)."""
     from sqlalchemy.orm import selectinload
-    CH = {"local": ("sale", "آجل"), "cash": ("sale", "نقدي"), "export": ("sale", None)}
-    rows = []
+    rows = []; rate = _month_rates()
     with db.session() as s:
         st = select(Invoice).options(selectinload(Invoice.customer)).where(Invoice.status == "نهائية", Invoice.kind == "sale")
         if channel == "export":
@@ -541,9 +558,10 @@ def sales_account_ledger(d1=None, d2=None, q="", channel=""):
             like = f"%{q}%"
             st = st.join(Customer, Invoice.customer_id == Customer.id).where(or_(Invoice.number.like(like), Customer.name.like(like)))
         for inv in s.scalars(st.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(5000)):
-            before = round((inv.subtotal or 0) - (inv.discount or 0), 2)
+            fx = invoice_fx(inv, rate); total = round(round(inv.total or 0, 2) * fx, 2); vat = round(round(inv.vat or 0, 2) * fx, 2)      # الدولار بيتحوّل للجنيه
+            before = round((inv.subtotal or 0) - (inv.discount or 0), 2) if fx == 1 else round(total - vat, 2)
             rows.append(dict(id=inv.id, number=inv.number, date=inv.date, customer=inv.customer.name if inv.customer else "",
-                             before_tax=before, vat=round(inv.vat or 0, 2), credit=round(inv.total or 0, 2), payment=inv.payment))
+                             before_tax=before, vat=vat, credit=total, payment=inv.payment))
     kpis = dict(count=len(rows), credit=round(sum(r["credit"] for r in rows), 2),
                 sales=round(sum(r["before_tax"] for r in rows), 2), vat=round(sum(r["vat"] for r in rows), 2))
     return rows, kpis
@@ -570,6 +588,70 @@ AC_CUST = "حساب العملاء"
 AC_SALES = "حساب المبيعات"
 AC_VAT = "ضريبة القيمة المضافة المستحقة"
 AC_BANK = "البنك"
+AC_CHECKS = "شيكات تحت التحصيل"
+AC_RETURNS = "مرتجعات المبيعات"
+AC_SUPP = "حساب موردين"
+AC_CLEAR = "توريدات تحت التسوية"            # فاتورة المشتريات مدين وإضافة المخزن دائن — بيقفلوا بعض
+AC_WHT = "خصم أ.ت.ص مستحق للضرائب"
+AC_FX = "فروق عملة"
+AC_CASH_USD = "خزنة الدولار"
+AC_OPEN = "أرصدة أول المدة (حقوق ملكية)"
+AC_COUNT = "فروق جرد المخازن"
+AC_TRANSFER = "تحويلات بين المخازن"
+STOCK_ACCOUNTS = {"raw": ("مخزون المواد الخام", "مصروفات مواد خام منصرفة"), "spare": ("مخزون قطع الغيار", "مصروفات قطع غيار منصرفة"), "carton": ("مخزون الكرتون", "مصروفات كرتون منصرف"),
+                  "packaging": ("مخزون التعبئة والتغليف", "مصروفات تعبئة وتغليف منصرفة"), "oils": ("مخزون الزيوت والشحومات", "مصروفات زيوت وشحومات منصرفة")}
+PURCHASE_EXPENSE = {"صيانة": "مصروفات صيانة وإصلاح", "كتابة وطباعة": "مصروفات كتابة وطباعة", "خدمات": "مصروفات خدمات"}
+
+
+def _month_rates():
+    """سعر الدولار المتسجل للشهر (نفس current_rate) — بيتقرا مرة واحدة لكل شهر."""
+    from .export_sales import current_rate
+    seen = {}
+    def rate(d):
+        k = (d.year, d.month)
+        if k not in seen: seen[k] = float(current_rate(d)["rate"] or 1)
+        return seen[k]
+    return rate
+
+
+def invoice_fx(inv, rate) -> float:
+    """سعر تحويل الفاتورة للجنيه: سعرها المتسجل عليها، وإلا سعر الشهر."""
+    if (inv.currency or "EGP") == "EGP": return 1.0
+    return float(inv.rate) if inv.rate and inv.rate != 1 else rate(inv.date)
+
+
+def _stock_postings(s):
+    """قيود مخازن الخامات/قطع الغيار/الكرتون/التعبئة/الزيوت من حركاتها بالمتوسط المرجح (نفس costing):
+    المخزون أصل، ومايبقاش مصروف غير لما يتصرف. [(تاريخ، مستند، مدين، دائن، قيمة، بيان)]"""
+    from itertools import groupby
+    from .models import StockMove, Item, Warehouse
+    out = []
+    for w in s.scalars(select(Warehouse).where(Warehouse.kind.in_(list(STOCK_ACCOUNTS))).order_by(Warehouse.id)):
+        stock, used = STOCK_ACCOUNTS[w.kind]
+        q = select(StockMove.item_id, StockMove.date, StockMove.id, StockMove.qty, StockMove.unit_cost, StockMove.kind, StockMove.ref_no, StockMove.notes, Item.name) \
+            .join(Item, StockMove.item_id == Item.id).where(StockMove.warehouse_id == w.id).order_by(StockMove.item_id, StockMove.date, StockMove.id)
+        for _, g in groupby(s.execute(q).all(), key=lambda r: r[0]):
+            bal = avg = 0.0
+            for _, day, mid, qty, cost, kind, ref, notes, name in g:
+                qty = float(qty or 0); cost = float(cost or 0); kind = kind or ""
+                if qty > 0:
+                    p = cost if cost else avg; nb = bal + qty; avg = (bal * avg + qty * p) / nb if nb > 0 else avg; bal = nb; v = round(qty * p, 2)
+                else: bal += qty; v = round(-qty * avg, 2)
+                if not v: continue
+                if "أول المدة" in kind or "افتتاحي" in kind: other = AC_OPEN
+                elif "تسوية" in kind or "جرد" in kind: other = AC_COUNT
+                elif "تحويل" in kind: other = AC_TRANSFER
+                elif "مشتريات" in kind: other = AC_CLEAR
+                elif "مرتجع" in kind: other = used if qty > 0 else AC_CLEAR
+                else: other = AC_CLEAR if qty > 0 else used
+                out.append((day, ref or f"حركة {mid}", stock if qty > 0 else other, other if qty > 0 else stock, v, f"{kind or ('وارد' if qty > 0 else 'صرف')} — {name}", (notes or "") if other == used else ""))
+    return out
+
+
+def bank_account(bank) -> str:
+    """اسم حساب البنك في الأستاذ: نفس الاسم لنفس البنك في كل الحركات (إيداع/سحب/تحويل/شيك محصّل)."""
+    b = (bank or "").strip()
+    return AC_BANK if not b else b if "بنك" in b else f"بنك {b}"
 
 
 def _ledger_entries(d1=None, d2=None) -> list[dict]:
@@ -586,8 +668,34 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
                       debit=round(float(debit or 0), 2), credit=round(float(credit or 0), 2), desc=desc))
 
     with db.session() as s:
+        rate = _month_rates(); book = {}                    # عميل بالدولار: [الرصيد بالدولار، قيمته بالجنيه]
+        def fx_cust(cid, usd, r):
+            """قيمة الحركة على حساب العميل بالجنيه: اللي بيقفل رصيد قديم بيتقفل بسعره القديم، والباقي بسعر اليوم. الفرق = فروق عملة."""
+            b = book.setdefault(cid, [0.0, 0.0]); part = min(abs(usd), abs(b[0])) if b[0] * usd < 0 else 0.0; sign = 1 if usd > 0 else -1
+            egp = sign * (part * (b[1] / b[0]) if part else 0.0) + sign * (abs(usd) - part) * r
+            egp = round(egp, 2); b[0] = round(b[0] + usd, 2); b[1] = round(b[1] + egp, 2)
+            return egp
+        def fx_post(d, doc, cid, cust, usd, r, other, desc, sub=""):
+            """usd موجب = على العميل. other: [(حساب، مدين، دائن)] بالجنيه."""
+            val = round(usd * r, 2); egp = fx_cust(cid, usd, r)
+            if (d1 and d < d1) or (d2 and d > d2): return
+            for acc, deb, cre, sb in other: add(d, doc, acc, deb, cre, desc, sb)
+            add(d, doc, AC_CUST, max(egp, 0), max(-egp, 0), desc, cust); diff = round(val - egp, 2)
+            add(d, doc, AC_FX, max(diff, 0), max(-diff, 0), f"فرق سعر الدولار — {cust}", cust)
+        # 0) العملاء بالدولار: بالترتيب من الأول عشان الرصيد وفروق العملة
+        usd_ev = [(i.date, 0, i.id, i) for i in s.scalars(select(Invoice).options(selectinload(Invoice.customer)).where(Invoice.status == "نهائية", Invoice.currency != "EGP", Invoice.kind.in_(["sale", "return"])))] + \
+                 [(p.date, 1, p.id, p) for p in s.scalars(select(Payment).options(selectinload(Payment.customer)).where(Payment.status == "مسجل", Payment.currency != "EGP"))]
+        for _, typ, _, x in sorted(usd_ev, key=lambda e: e[:3]):
+            cust = x.customer.name if x.customer else ""
+            if typ == 0:
+                r = invoice_fx(x, rate); sg = 1 if x.kind == "sale" else -1; tot = round(round(x.total or 0, 2) * r, 2); vt = round(round(x.vat or 0, 2) * r, 2); bf = round(tot - vt, 2); c = (lambda v: (0, v) if sg > 0 else (v, 0))
+                fx_post(x.date, x.number, x.customer_id, cust, sg * round(x.total or 0, 2), r, [(AC_SALES if sg > 0 else AC_RETURNS, *c(bf), "مبيعات" if sg > 0 else "مرتجعات"), (AC_VAT, *c(vt), "ض.ق.م")], f"{'فاتورة تصدير' if sg > 0 else 'مرتجع تصدير'} {round(x.total or 0, 2):,.2f}$ × {r:g} — {cust}")
+            else:
+                r = rate(x.date); v = round(x.amount * r, 2); acc = AC_CASH_USD if x.method == "نقدي" else AC_CHECKS if x.method == "شيك" and x.check_state != "محصّل" else bank_account(x.bank)
+                fx_post(x.date, x.number, x.customer_id, cust, -x.amount, r, [(acc, v, 0, "")], f"تحصيل {x.amount:,.2f}$ × {r:g} — {cust}")
+
         # 1) الفواتير النهائية: مدين حساب العملاء / دائن حساب المبيعات + ض.ق.م
-        sti = select(Invoice).options(selectinload(Invoice.customer)).where(Invoice.status == "نهائية", Invoice.kind == "sale")
+        sti = select(Invoice).options(selectinload(Invoice.customer)).where(Invoice.status == "نهائية", Invoice.kind == "sale", Invoice.currency == "EGP")
         if d1: sti = sti.where(Invoice.date >= d1)
         if d2: sti = sti.where(Invoice.date <= d2)
         for inv in s.scalars(sti):
@@ -596,6 +704,17 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
             add(inv.date, inv.number, AC_CUST, total, 0, f"فاتورة مبيعات — {cust}", cust)
             add(inv.date, inv.number, AC_SALES, 0, before, f"مبيعات — {cust}", "مبيعات")
             add(inv.date, inv.number, AC_VAT, 0, vat, "ض.ق.م مستحقة", "ض.ق.م")
+
+        # 1ب) المرتجعات النهائية: عكس الفاتورة — مدين المرتجعات + ض.ق.م / دائن حساب العملاء
+        str_ = select(Invoice).options(selectinload(Invoice.customer)).where(Invoice.status == "نهائية", Invoice.kind == "return", Invoice.currency == "EGP")
+        if d1: str_ = str_.where(Invoice.date >= d1)
+        if d2: str_ = str_.where(Invoice.date <= d2)
+        for inv in s.scalars(str_):
+            cust = inv.customer.name if inv.customer else ""
+            before = round((inv.subtotal or 0) - (inv.discount or 0), 2); vat = round(inv.vat or 0, 2); total = round(inv.total or 0, 2)
+            add(inv.date, inv.number, AC_RETURNS, before, 0, f"مرتجع مبيعات — {cust}", "مرتجعات")
+            add(inv.date, inv.number, AC_VAT, vat, 0, "ض.ق.م مرتجع", "ض.ق.م")
+            add(inv.date, inv.number, AC_CUST, 0, total, f"مرتجع من {cust}", cust)
 
         # 2) التحصيلات النقدية: مدين الخزنة / دائن حساب العملاء (بيقفل مديونية العميل)
         stp = select(Payment).options(selectinload(Payment.customer)).where(Payment.status == "مسجل", Payment.method == "نقدي", Payment.currency == "EGP")
@@ -606,11 +725,41 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
             add(p.date, p.number, AC_CASH, p.amount, 0, f"تحصيل نقدي — {cust}", "")
             add(p.date, p.number, AC_CUST, 0, p.amount, f"تحصيل من {cust}", cust)
 
+        # 2ب) التحويلات والإيداعات البنكية: مدين البنك / دائن حساب العملاء
+        stt = select(Payment).options(selectinload(Payment.customer)).where(Payment.status == "مسجل", Payment.method.in_(["تحويل بنكي", "إيداع بنكي"]), Payment.currency == "EGP")
+        if d1: stt = stt.where(Payment.date >= d1)
+        if d2: stt = stt.where(Payment.date <= d2)
+        for p in s.scalars(stt):
+            cust = p.customer.name if p.customer else ""
+            add(p.date, p.number, bank_account(p.bank), p.amount, 0, f"{p.method} — {cust}", "")
+            add(p.date, p.number, AC_CUST, 0, p.amount, f"{p.method} من {cust}", cust)
+
+        # 2ج) الشيكات: يوم الاستلام مدين «شيكات تحت التحصيل» / دائن العميل، ويوم التحصيل مدين البنك / دائن «شيكات تحت التحصيل».
+        #     المرتد بيتلغي إيصاله فبيخرج من الأستاذ ويرجع على العميل. يوم التحصيل من سجل الحركات (وإلا الاستحقاق أو الاستلام).
+        from .models import AuditLog
+        inside = lambda d: (not d1 or d >= d1) and (not d2 or d <= d2)
+        cashed = {}
+        for num, at in s.execute(select(AuditLog.target, AuditLog.at).where(AuditLog.action == "شيك محصّل").order_by(AuditLog.id)):
+            cashed[num] = at.date()
+        for p in s.scalars(select(Payment).options(selectinload(Payment.customer)).where(Payment.status == "مسجل", Payment.method == "شيك", Payment.currency == "EGP")):
+            cust = p.customer.name if p.customer else ""; no = p.ref or p.number
+            if inside(p.date):
+                add(p.date, p.number, AC_CHECKS, p.amount, 0, f"شيك {no} — {cust}", cust)
+                add(p.date, p.number, AC_CUST, 0, p.amount, f"شيك {no} من {cust}", cust)
+            if p.check_state == "محصّل":
+                day = cashed.get(p.number) or max(p.due_date or p.date, p.date)
+                if inside(day):
+                    add(day, p.number, bank_account(p.bank), p.amount, 0, f"تحصيل شيك {no} — {cust}", "")
+                    add(day, p.number, AC_CHECKS, 0, p.amount, f"تحصيل شيك {no} — {cust}", cust)
+
         # 3) الخزنة اليدوية (وارد/صادر): الطرف التاني من التوجيه المحاسبي اليدوي
         stc = select(CashMove).where(CashMove.status == "مسجل")
         if d1: stc = stc.where(CashMove.date >= d1)
         if d2: stc = stc.where(CashMove.date <= d2)
+        # حركات الخزنة اللي وراها إيداع/سحب بنكي بتتقيّد مرة واحدة من البنوك (5) — غير كده بتتسجّل مرتين
+        linked = {n for n in s.scalars(select(BankMove.cash_move_number)) if n}
         for m in s.scalars(stc):
+            if m.number in linked: continue
             rt = routing_for("cashin" if m.direction == "وارد" else "cashout", m.id)
             other = (rt[0]["main"] if rt else "") or (m.account or "") or "حسابات متنوعة"
             osub = rt[0]["sub"] if rt else ""
@@ -638,13 +787,41 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
         if d1: stb = stb.where(BankMove.date >= d1)
         if d2: stb = stb.where(BankMove.date <= d2)
         for bm in s.scalars(stb):
-            bank = (getattr(bm, "bank", "") or AC_BANK)
+            bank = bank_account(getattr(bm, "bank", ""))
             if getattr(bm, "direction", "إيداع") == "إيداع":
                 add(bm.date, getattr(bm, "number", ""), bank, bm.amount, 0, f"إيداع — {bank}", "")
                 add(bm.date, getattr(bm, "number", ""), AC_CASH, 0, bm.amount, f"إيداع بنكي — {bank}", "")
             else:
                 add(bm.date, getattr(bm, "number", ""), AC_CASH, bm.amount, 0, f"سحب بنكي — {bank}", "")
                 add(bm.date, getattr(bm, "number", ""), bank, 0, bm.amount, f"سحب — {bank}", "")
+
+        # 5ب) دفعات الموردين: مدين حساب الموردين / دائن الخزنة أو البنك
+        from .models import SupplierPayment
+        sty = select(SupplierPayment).options(selectinload(SupplierPayment.supplier)).where(SupplierPayment.status == "مسجل")
+        if d1: sty = sty.where(SupplierPayment.date >= d1)
+        if d2: sty = sty.where(SupplierPayment.date <= d2)
+        for y in s.scalars(sty):
+            nm = y.supplier.name if y.supplier else ""
+            add(y.date, y.number, AC_SUPP, y.amount, 0, f"دفعة لمورد ({y.method}) — {nm}", nm)
+            add(y.date, y.number, AC_CASH if y.method == "نقدي" else AC_BANK, 0, y.amount, f"دفعة لمورد — {nm}", "")
+
+        # 5ج) أرصدة الموردين الافتتاحية + فواتير المشتريات: الصنف المخزني يستنى دخوله المخزن، والبند من غير صنف والصيانة والمطبوعات مصروف على طول
+        from .models import Supplier, Purchase
+        for y in s.scalars(select(Supplier).where(Supplier.opening != 0)):
+            day = y.created_at.date() if getattr(y, "created_at", None) else dt.date.today()
+            if inside(day): add(day, "", AC_OPEN, max(y.opening, 0), max(-y.opening, 0), f"رصيد أول المدة — {y.name}", y.name); add(day, "", AC_SUPP, max(-y.opening, 0), max(y.opening, 0), f"رصيد أول المدة — {y.name}", y.name)
+        stu = select(Purchase).options(selectinload(Purchase.supplier), selectinload(Purchase.lines)).where(Purchase.status == "مسجلة")
+        if d1: stu = stu.where(Purchase.date >= d1)
+        if d2: stu = stu.where(Purchase.date <= d2)
+        for p in s.scalars(stu):
+            nm = p.supplier.name if p.supplier else ""; desc = f"مشتريات {p.kind} — {nm}"; base = p.before_tax or 0
+            exp = base if p.kind in PURCHASE_EXPENSE else round(sum(l.total or 0 for l in p.lines if not l.code), 2)
+            add(p.date, p.number, PURCHASE_EXPENSE.get(p.kind) or f"مصروفات مشتريات {p.kind} بدون صنف", exp, 0, desc, nm); add(p.date, p.number, AC_CLEAR, round(base - exp, 2), 0, desc, nm)
+            add(p.date, p.number, AC_VAT, p.vat, 0, "ض.ق.م مشتريات", "ض.ق.م"); add(p.date, p.number, AC_WHT, 0, p.wht, f"خصم أ.ت.ص — {nm}", nm); add(p.date, p.number, AC_SUPP, 0, p.total, desc, nm)
+
+        # 5د) المخازن: الإضافة تزوّد المخزون، والصرف يحوّله لمصروف بالمتوسط المرجح
+        for day, doc, deb, cre, v, desc, sub in _stock_postings(s):
+            if inside(day): add(day, doc, deb, v, 0, desc, sub); add(day, doc, cre, 0, v, desc, sub)
 
         # 6) قيود اليومية اليدوية (جدول منفصل — بيتضاف من غير ما يلمس أي عملية)
         for d, num, acc, deb, cre, desc, sub in _journal_ledger_rows(s, d1, d2):
@@ -670,9 +847,9 @@ def _journal_ledger_rows(s, d1=None, d2=None):
 
 def ledger_account_names() -> list[str]:
     """أسماء الحسابات للأستاذ العام: الحسابات الرئيسية الثابتة + كل شجرة التوجيه الحسابي."""
-    names = [AC_CASH, AC_CUST, AC_SALES, AC_VAT, AC_BANK]
-    for n in account_options(active_only=False):
-        nm = n.get("name") if isinstance(n, dict) else getattr(n, "name", None)
+    names = [AC_CASH, AC_CUST, AC_SALES, AC_RETURNS, AC_VAT, AC_BANK, AC_CHECKS, AC_SUPP, AC_CLEAR, AC_WHT, AC_FX, *(x for v in STOCK_ACCOUNTS.values() for x in v)]
+    used = sorted({e["account"] for e in _ledger_entries(None, None) if e["account"]})      # أي حساب عليه حركة فعلًا
+    for nm in [m["name"] for m in account_tree()] + used:
         if nm and nm not in names:
             names.append(nm)
     return names
@@ -809,7 +986,7 @@ def account_class(name, _ov=None) -> str:
     ov = _ov if _ov is not None else _account_class_overrides()
     if n in ov:
         return ov[n]
-    fixed = {AC_CASH: "أصل", AC_BANK: "أصل", AC_CUST: "أصل", AC_SALES: "إيراد", AC_VAT: "خصم"}
+    fixed = {AC_CASH: "أصل", AC_BANK: "أصل", AC_CUST: "أصل", AC_CHECKS: "أصل", AC_SALES: "إيراد", AC_VAT: "خصم", AC_CLEAR: "أصل", AC_TRANSFER: "أصل", AC_COUNT: "مصروف", AC_FX: "مصروف", AC_OPEN: "حقوق ملكية", AC_RETURNS: "إيراد"}
     if n in fixed:
         return fixed[n]
     if n in EXPENSE_CATS or "مصروف" in n or "مصاريف" in n:

@@ -11,7 +11,23 @@ _BASE = os.path.join(sys._MEIPASS, "web") if getattr(sys, "frozen", False) else 
 app = Flask(__name__,
             template_folder=os.path.join(_BASE, "templates"),
             static_folder=os.path.join(_BASE, "static"))
-app.secret_key = os.environ.get("VENEZIA_SECRET", "venezia-dev-secret-change-me")
+
+
+def _secret():
+    """مفتاح جلسات الدخول: عشوائي لكل سيرفر ومحفوظ جنب إعدادات البرنامج — عشان محدش يزوّر جلسة مدير."""
+    if os.environ.get("VENEZIA_SECRET"): return os.environ["VENEZIA_SECRET"]
+    import secrets
+    try:
+        p = os.path.join(db.app_dir(), "web_secret.key")
+        if not os.path.exists(p):
+            with open(p, "x", encoding="ascii") as f: f.write(secrets.token_hex(32))
+        with open(p, encoding="ascii") as f: k = f.read().strip()
+        if len(k) >= 32: return k
+    except OSError: pass
+    return secrets.token_hex(32)
+
+
+app.secret_key = _secret()
 
 _DB_READY = False
 _DB_ERR = ""
@@ -71,6 +87,8 @@ def _require(perm=None):
 @app.before_request
 def _boot():
     if _ensure_db():
+        from sales import trash
+        trash.USER.set((getattr(_user(), "username", "") if session.get("uid") else "") or "")   # المحذوفات: مين اللي مسح
         return
     # مفيش اتصال بقاعدة البيانات → ودّي المستخدم لشاشة الإعداد (ماعدا شاشة الإعداد نفسها والملفات الثابتة)
     if request.endpoint in ("web_setup", "web_setup_save", "static"):
@@ -221,14 +239,14 @@ def home():
 
 
 # ======= موجّه الصفحات =======
-def _tbl(cells, cls=""):
+def _tbl(cells, cls="", rid=None):
     out = []
     for c in cells:
         if isinstance(c, dict):
             out.append(c)
         else:
             out.append({"text": c})
-    return {"cells": out, "cls": cls}
+    return {"cells": out, "cls": cls, "rid": rid}
 
 
 # خريطة: مفتاح الشاشة ← كيان الحقول الإضافية (لزرار «➕ عمود» السريع)
@@ -360,39 +378,44 @@ def p_hr_directory(args):
     defs = cf.get_defs("employee")
     term = (args.get("q") or "").strip()
     can_ed = _may_edit()
-    _ST_LBL = {"على رأس العمل": "active", "موقوف مؤقتًا": "suspended_temp", "موقوف نهائي": "suspended_final", "الجميع": "all"}
-    st_lbl = args.get("status") or "على رأس العمل"
-    st_val = _ST_LBL.get(st_lbl, "active")
-    n_all = 0
-    with db.session() as s:
-        q = select(Employee)
-        if st_val != "all":
-            q = q.where(Employee.status == st_val)
-        emps = s.scalars(q.order_by(Employee.form_emp, Employee.code).limit(400)).all()
-        rows = []
-        for n, e in enumerate(emps, 1):
-            if term and term not in (e.code or "") and term not in (e.name or ""):
-                continue
-            rows.append(_tbl([n, e.code, e.name, e.form_emp, e.factory, e.job, hr.norm_mobile(e.mobile)]
-                             + [cf.read(e).get(d, "") for d in defs]
-                             + ([_edit_cell("hr_directory", e.id)] if can_ed else [])))
-        n_all = len(emps)
-    return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين.",
-                kpis=[(f"{n_all:,}", "إجمالي العاملين (معروض 400)", "#0E7490")],
-                toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term},
-                         {"type": "select", "name": "status", "label": "الحالة",
-                          "options": ["على رأس العمل", "موقوف مؤقتًا", "موقوف نهائي", "الجميع"], "value": st_lbl}],
-                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"] + defs + (["تعديل"] if can_ed else []), rows=rows)
+    _ST = {"الذين يعملون فقط": "active", "موقوفين مؤقتًا": "suspended_temp", "موقوفين نهائي": "suspended_final", "الجميع": "all", "بوابة المديرين": "gate"}
+    st_lbl = args.get("status") if args.get("status") in _ST else "الذين يعملون فقط"
+    st = _ST[st_lbl]
+    facs = hr.factories(); fac = args.get("fac") if args.get("fac") in facs else "all"
+    emps = hr.directory(status="all" if st == "gate" else st, factory=fac, search=term, limit=6000)     # البحث في القاعدة كلها (مش أول 400)
+    if st == "gate":
+        emps = [e for e in emps if e.managers_gate]
+    _lb = {"active": ("على رأس العمل", "ok"), "suspended_temp": ("موقوف مؤقتًا", "warn"), "suspended_final": ("موقوف نهائي", "bad")}
+    d = lambda v: v.strftime("%Y-%m-%d") if v else ""
+    rows = []
+    for n, e in enumerate(emps, 1):
+        sl = _lb.get(e.status, (e.status, ""))
+        rows.append(_tbl([n, {"text": sl[0], "pill": sl[1]}, e.code, e.name, e.contract, e.form_emp, e.factory, e.job, e.insurance_job, d(e.hire_date), d(e.hire_date_old),
+                          e.national_id, e.insurance_no, hr.norm_mobile(e.mobile), e.education, e.specialty, e.marital, e.box_no, e.address]
+                         + ([cf.read(e).get(x, "") for x in defs] if defs else [])
+                         + [{"text": "🔄 نقل / 📁 مستندات", "href": url_for("page", key="hr_directory", emp=e.id)}]
+                         + ([_edit_cell("hr_directory", e.id)] if can_ed else []), rid=e.id))
+    k = hr.directory_stats()
+    return dict(heading="دليل شؤون الموظفين", subtitle="الدليل المركزي الشامل لجميع العاملين بالشركة (التسكين).",
+                kpis=[(f"{k['total']:,}", "إجمالي الموظفين", "#0E7490"), (f"{k['active']:,}", "على رأس العمل", "#059669"), (f"{k['temp']:,}", "موقوف مؤقتًا", "#D97706"),
+                      (f"{k['final']:,}", "موقوف نهائي", "#DC2626"), (f"{k['photos']:,}", "محفوظ صورهم", "#0891B2"), (f"{k['gate']:,}", "بوابة المديرين", "#7C3AED")],
+                toolbar=[{"type": "text", "name": "q", "label": "الاسم / الكود / الرقم القومي / التليفون", "value": term},
+                         {"type": "select", "name": "status", "label": "الحالة", "options": list(_ST), "value": st_lbl},
+                         {"type": "select", "name": "fac", "label": "المصنع", "options": ["كل المصانع"] + facs, "value": fac if fac != "all" else "كل المصانع"}],
+                headers=["#", "الحالة", "كود الموظف", "اسم الموظف", "عقد / بدون", "القسم", "المصنع", "الوظيفة بالمصنع", "الوظيفة بالتأمينات", "تاريخ التعيين", "تاريخ التعيين القديم",
+                         "الرقم القومى", "الرقم التأمينى", "رقم الموبايل", "المؤهل الدراسى", "التخصص / الشعبة", "الحالة الاجتماعية", "رقم البوكس", "العنوان"] + defs + ["إجراءات"] + (["تعديل"] if can_ed else []), rows=rows)
 
 
 def p_hr_warnings(args):
     from sales.models import Warning as _Wrn
     can_ed = _may_edit()
-    ws = hr.warnings_list()
+    _k = args.get("kind") if args.get("kind") in hr.WARNING_KINDS else None
+    _fc = args.get("fac") if args.get("fac") in hr.factories() else None
+    ws = hr.warnings_list(kind=_k, factory=_fc, limit=2000)
     _defs, _cv = _cf_bulk("warning", _Wrn, [r.get("id") for r in ws])
-    rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"],
+    rows = [_tbl([n, r["code"], r["name"], r["dept"], r["factory"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"], r["penalty"], r["by_user"],
                   {"text": "🖨 خطاب", "href": url_for("print_warning", wid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs))
-                 + ([_edit_cell("hr_warnings", r["id"])] if can_ed else []))
+                 + ([_edit_cell("hr_warnings", r["id"])] if can_ed else []), rid=r["id"])
             for n, r in enumerate(ws, 1)]
     msg = {"ok": "تم حفظ الإنذار.",
            "nocode": "لم يتم العثور على موظف بهذا الكود."}.get(args.get("saved"))
@@ -408,13 +431,15 @@ def p_hr_warnings(args):
     return dict(heading="سجل الإنذارات والجزاءات", subtitle="الإنذارات الصادرة للموظفين.",
                 saved=msg if args.get("saved") == "ok" else None,
                 note=("⚠ " + msg) if args.get("saved") == "nocode" else None,
+                toolbar=[{"type": "select", "name": "kind", "label": "الدرجة", "options": ["الكل"] + hr.WARNING_KINDS, "value": _k or "الكل"},
+                         {"type": "select", "name": "fac", "label": "المصنع", "options": ["كل المصانع"] + hr.factories(), "value": _fc or "كل المصانع"}],
                 form=_prefill(dict(title="➕ إصدار إنذار جديد", action=_act, submit="حفظ الإنذار",
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="الدرجة", type="select", options=hr.WARNING_KINDS, required=True),
                                   dict(name="reason", label="السبب", required=True, w=240),
                                   dict(name="penalty", label="الجزاء (اختياري)", w=160)] + _cf_fields("warning")),
                           "hr_warnings", edit_id, edit_rec),
-                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"] + _defs + (["تعديل"] if can_ed else []), rows=rows)
+                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الدرجة", "السبب", "التاريخ", "الجزاء", "المستخدم", "خطاب"] + _defs + (["تعديل"] if can_ed else []), rows=rows)
 
 
 @app.route("/p/hr_warnings/new", methods=["POST"])
@@ -494,54 +519,6 @@ def print_permit(pid):
                            subtotal=p.subtotal or 0, discount=p.discount or 0, vat=p.vat or 0, total=p.total or 0,
                            currency=p.currency or "ج.م", country=getattr(p, "country", ""),
                            words=_words(p.total or 0), back=url_for("page", key=key))
-
-
-@app.route("/print/receipt/<number>")
-def print_receipt(number):
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import collections as col
-    r = next((x for x in col.payments_list(q=number) if str(x["number"]) == str(number)), None)
-    if not r:
-        return redirect(url_for("page", key="fin_statement", saved="err", msg="الإيصال مش موجود."))
-    cur = "دولار أمريكي" if r["currency"] == "USD" else "جنيه مصري"
-    ci = sv.customer_balance(r["customer_id"])
-    company = sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"
-    method = r["method"] + (f" — رقم {r['ref']}" if r["ref"] else "") + (f" — {r['bank']}" if r["bank"] else "") \
-        + (f" — استحقاق {r['due']:%Y-%m-%d}" if r.get("due") else "")
-    rows = [("رقم الإيصال", r["number"]), ("التاريخ", f"{r['date']:%Y-%m-%d}"), ("استلمنا من", r["customer"]),
-            ("مبلغ وقدره", f"{r['amount']:,.2f} {cur}"), ("بالحروف", _words(r["amount"])),
-            ("طريقة الدفع", method), ("ملاحظات", r.get("notes", "")), ("الرصيد بعد التحصيل", f"{ci['balance']:,.2f}")]
-    return render_template("print_receipt.html", company=company, rows=rows,
-                           canceled=(r["status"] == "ملغي"), cancel=r.get("cancel", ""),
-                           by=r.get("by", ""), number=number, back=url_for("page", key="fin_statement"))
-
-
-@app.route("/print/voucher/<number>")
-def print_voucher(number):
-    """سند صرف نقدية — مطابق للديسكتوب (بالتفقيط والتوجيه المحاسبي)."""
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    r = next((x for x in fin.expenses_list(q=number) if str(x["number"]) == str(number)), None)
-    if not r:
-        return redirect(url_for("page", key="fin_cash_out", saved="err", msg="السند مش موجود."))
-    company = sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"
-    try:
-        lines = fin.routing_for("expense", r["id"])
-    except Exception:
-        lines = []
-    rows = [("رقم السند", r["number"]), ("التاريخ", f"{r['date']:%Y-%m-%d}"),
-            ("يُصرف عن", r.get("category", "")), ("مبلغ وقدره", f"{r['amount']:,.2f} ج.م"),
-            ("فقط لا غير", _words(r["amount"])), ("طريقة الدفع", r.get("method", "")),
-            ("ملاحظات", r.get("notes", ""))]
-    if not lines:
-        rows.insert(6, ("التوجيه المحاسبي", r.get("account", "") or "—"))
-    return render_template("print_receipt.html", company=company, rows=rows, lines=lines,
-                           heading="سند صرف", subtitle="سند صرف نقدية",
-                           signers=["المستلم", "المحاسب", "أمين الخزينة", "المدير"],
-                           canceled=(r["status"] == "ملغي"), cancel=r.get("cancel", ""),
-                           by=r.get("by", ""), number=number, back=url_for("page", key="fin_cash_out"))
 
 
 @app.route("/print/delivery/<int:did>")
@@ -766,7 +743,7 @@ def p_hr_effects(args):
              .order_by(EmployeeEffect.created_at.desc()).limit(25).all())
         for n, (e, emp) in enumerate(q, 1):
             rows.append(_tbl([n, emp.code, emp.name, {"text": e.effect, "pill": "bad" if e.effect == "غياب" else ""},
-                              str(e.date), e.shift or "—", e.late_minutes or 0]))
+                              str(e.date), e.shift or "—", e.late_minutes or 0], rid=e.id))
     return dict(heading="تسجيل المؤثرات والجزاءات", subtitle="سجّل مؤثر يومي لأي موظف بالكود — يُحفظ فعلياً.",
                 saved=msg, note=note,
                 form=dict(title="➕ تسجيل مؤثر", action=url_for("hr_effects_new"), submit="حفظ المؤثر",
@@ -838,7 +815,7 @@ def _permits_page(args, channel, title, color, list_key=None):
         from sales.models import Permit
         ids = [r["id"] for r in rows_src]
         with db.session() as s:
-            for po in s.query(Permit).filter(Permit.id.in_(ids)).all():
+            for po in s.query(Permit).filter(db.many(Permit.id, ids)).all():
                 exmap[po.id] = cf.read(po)
     rows = []
     for n, r in enumerate(rows_src, 1):
@@ -1133,36 +1110,6 @@ def p_stock(args):
                 headers=["#", "كود الصنف", "الصنف", "المقاس", "الفرز", "الرصيد (م²)", "الكراتين"], rows=rows)
 
 
-def p_bank_deposits(a):
-    ctx = PF.bank_deposits(a)
-    banks = ctx.pop("bank_names", [])
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الحركة البنكية.")
-    ctx["form"] = dict(title="➕ حركة بنكية", action=url_for("bank_deposit_do"), submit="حفظ الحركة",
-                       fields=[dict(name="direction", label="النوع", type="select", options=["إيداع", "سحب"], required=True),
-                               dict(name="bank", label="البنك", w=160, required=True),
-                               dict(name="amount", label="المبلغ", type="number", w=120, required=True),
-                               dict(name="account_no", label="رقم الحساب", w=120),
-                               dict(name="ref", label="رقم الإشعار/مرجع", w=130), dict(name="notes", label="ملاحظات", w=160)])
-    ctx["form"]["hint"] = "الإيداع بيقلّل الخزنة النقدي ويزوّد رصيد البنك. السحب العكس."
-    return ctx
-
-
-@app.route("/p/bank_deposits/do", methods=["POST"])
-def bank_deposit_do():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    try:
-        fin.add_bank_deposit(request.form.get("bank", ""), float(request.form.get("amount") or 0),
-                             user_name=_uname(u), account_no=request.form.get("account_no", ""),
-                             ref=request.form.get("ref", ""), notes=request.form.get("notes", ""),
-                             direction=request.form.get("direction", "إيداع"))
-    except Exception as e:
-        return redirect(url_for("page", key="bank_deposits", saved="err", msg=str(e)[:120]))
-    return redirect(url_for("page", key="bank_deposits", saved="ok"))
-
-
 def p_warehouse_transfer(a):
     ctx = PF.warehouse_transfer(a)
     names = ctx.pop("wh_names", [])
@@ -1335,7 +1282,7 @@ def p_admin_users(args):
         us = s.scalars(select(User)).all()
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
                       {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]
-                     + ([_edit_cell("admin_users", u.id)] if can_ed else [])) for n, u in enumerate(us, 1)]
+                     + ([_edit_cell("admin_users", u.id)] if can_ed else []), rid=u.id) for n, u in enumerate(us, 1)]
         if edit_id and str(edit_id).isdigit():
             eu = s.get(User, int(edit_id))
             if eu:
@@ -1459,280 +1406,7 @@ def _imp(kind, title, template=None, hint=None):
     return cfg
 
 
-def p_fin_cash_out(a):
-    ctx = PF.cash_out(a)
-    # زرار «سند صرف رسمي» لكل صف (مطابق للديسكتوب)
-    from sales import finance as _fn
-    _exps = _fn.expenses_list()
-    if ctx.get("rows") and len(ctx["rows"]) == len(_exps):
-        ctx["headers"] = list(ctx.get("headers", [])) + ["سند صرف"]
-        for _row, _e in zip(ctx["rows"], _exps):
-            _row["cells"].append({"text": "🖨 سند", "href": url_for("print_voucher", number=_e["number"])})
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المصروف وحفظه.")
-    from sales import finance as _fin
-    import json as _json
-    _accs = [""] + [a["label"] for a in _fin.account_options()]
-    _mains = [m["name"] for m in _fin.account_tree()]
-    _subs = {m["name"]: [x["name"] for x in m.get("subs", [])] for m in _fin.account_tree()}
-    ctx["form"] = dict(title="➕ تسجيل مصروف", action=url_for("fin_expense_new"), submit="حفظ المصروف",
-                       fields=[dict(name="category", label="النوع/البند", required=True, w=180),
-                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
-                               dict(name="account", label="التوجيه الحسابي", type="select", options=_accs),
-                               dict(name="notes", label="ملاحظات", w=200)] + _cf_fields("expense"),
-                       routing=True, accounts=_mains, subs_map=_json.dumps(_subs, ensure_ascii=False))
-    return ctx
-
-
-@app.route("/p/fin_cash_out/new", methods=["POST"])
-def fin_expense_new():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    try:
-        import json as _json
-        routing = None
-        try:
-            rj = request.form.get("routing_json") or ""
-            routing = _json.loads(rj) if rj.strip() else None
-        except Exception:
-            routing = None
-        amount = float(request.form.get("amount") or 0)
-        if routing:
-            amount = round(sum(float(l.get("net") or 0) for l in routing), 2)
-        acc = request.form.get("account", "")
-        if routing and not acc:
-            acc = routing[0].get("sub") or routing[0].get("main") or ""
-        fin.add_expense(request.form.get("category") or "مصروف", amount,
-                        user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
-                        method=request.form.get("method", "نقدي"), notes=request.form.get("notes", ""),
-                        account=acc, routing=routing)
-        from sales.models import Expense as _Exp
-        _apply_cf("expense", _Exp)
-    except Exception as e:
-        return redirect(url_for("page", key="fin_cash_out", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="fin_cash_out", saved="ok"))
-
-
-def p_fin_cash_in(a):
-    ctx = PF.cash_in(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الوارد وحفظه.")
-    ctx["form"] = dict(title="➕ تسجيل وارد نقدي", action=url_for("fin_cashin_new"), submit="حفظ الوارد",
-                       fields=[dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="reason", label="البيان/المصدر", required=True, w=220)] + _cf_fields("cashmove"))
-    return ctx
-
-
-@app.route("/p/fin_cash_in/new", methods=["POST"])
-def fin_cashin_new():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    try:
-        fin.add_cash("وارد", float(request.form.get("amount") or 0), request.form.get("reason") or "وارد",
-                     user_name=getattr(u, "full_name", "") or getattr(u, "username", ""))
-        from sales.models import CashMove as _CM
-        _apply_cf("cashmove", _CM)
-    except Exception as e:
-        return redirect(url_for("page", key="fin_cash_in", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="fin_cash_in", saved="ok"))
-
-
 # ============================ شجرة التوجيه الحسابي (AccountTreePage) ============================
-def p_account_tree(a):
-    from sales import finance as fin
-    u = _user()
-    can_ed = bool(u) and (u.is_admin or sv.has_perm(u, "cashbox"))
-    tree = fin.account_tree()
-    edit_id = _edit_param(a)
-    edit_name = ""
-
-    def status_cell(active):
-        return {"text": "نشط" if active else "موقوف", "pill": "ok" if active else "bad"}
-
-    def acts(nid, active, is_main):
-        if not can_ed:
-            return []
-        return [{"text": "✎ تسمية", "href": url_for("page", key="account_tree", edit=nid)},
-                {"text": ("🚫 إيقاف" if active else "✔ تفعيل"), "href": url_for("account_toggle", id=nid, on=(0 if active else 1))},
-                {"text": "🗑 حذف", "href": url_for("account_delete", id=nid)},
-                ({"text": "＋ فرعي", "href": url_for("page", key="account_tree", addsub=nid)} if is_main else {"text": ""})]
-
-    headers = ["الحساب", "النوع", "الحالة"] + (["تسمية", "تفعيل/إيقاف", "حذف", "＋ فرعي"] if can_ed else [])
-    rows = []
-    for m in tree:
-        if str(edit_id) == str(m["id"]):
-            edit_name = m["name"]
-        rows.append(_tbl([{"text": m["name"]}, "رئيسي", status_cell(m["active"])] + acts(m["id"], m["active"], True)))
-        for sub in m["subs"]:
-            if str(edit_id) == str(sub["id"]):
-                edit_name = sub["name"]
-            rows.append(_tbl([{"text": "↳ " + sub["name"]}, "فرعي (مركز تكلفة)", status_cell(sub["active"])] + acts(sub["id"], sub["active"], False)))
-
-    msg, note = _flash(a, "تم حفظ الحساب.")
-    ctx = dict(heading="شجرة التوجيه الحسابي",
-               subtitle="الحسابات الرئيسية ومراكز التكلفة الفرعية — دي اللي بتظهر كـ «التوجيه الحسابي» في وارد/صادر الصندوق والمصروفات وواردات البنوك.",
-               saved=msg, note=note or ("🔒 التعديل محتاج صلاحية «الخزنة»." if not can_ed else ""),
-               headers=headers, rows=rows, active="account_tree")
-    if can_ed:
-        addsub_parent = a.get("addsub")
-        parent_default = next((m["name"] for m in tree if str(m["id"]) == str(addsub_parent)), "")
-        ctx["form"] = dict(title="➕ حساب رئيسي", action=url_for("account_add_main"), submit="إضافة",
-                           fields=[dict(name="name", label="اسم الحساب الرئيسي", required=True, w=240)])
-        ctx["form2"] = dict(title="➕ حساب فرعي (مركز تكلفة)", action=url_for("account_add_sub"), submit="إضافة", btn="blue",
-                            fields=[dict(name="name", label="اسم الحساب الفرعي", required=True, w=220),
-                                    dict(name="parent", label="تحت الحساب الرئيسي", type="select",
-                                         options=[m["name"] for m in tree], value=parent_default)])
-        if edit_name:
-            ctx["form3"] = dict(title="✎ إعادة تسمية", action=url_for("account_rename", edit=edit_id), submit="حفظ", btn="green",
-                                fields=[dict(name="name", label="الاسم الجديد", required=True, value=edit_name, w=240)])
-    return ctx
-
-
-@app.route("/p/account_tree/add_main", methods=["POST"])
-def account_add_main():
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    name = (request.form.get("name") or "").strip()
-    if not name:
-        return redirect(url_for("page", key="account_tree", saved="err", msg="اكتب اسم الحساب."))
-    try:
-        fin.add_account(name, "main", None)
-    except Exception as e:
-        return redirect(url_for("page", key="account_tree", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="account_tree", saved="ok"))
-
-
-@app.route("/p/account_tree/add_sub", methods=["POST"])
-def account_add_sub():
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    name = (request.form.get("name") or "").strip()
-    parent_name = (request.form.get("parent") or "").strip()
-    pid = next((m["id"] for m in fin.account_tree() if m["name"] == parent_name), None)
-    if not name or not pid:
-        return redirect(url_for("page", key="account_tree", saved="err", msg="اكتب الاسم واختار الحساب الرئيسي."))
-    try:
-        fin.add_account(name, "sub", pid)
-    except Exception as e:
-        return redirect(url_for("page", key="account_tree", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="account_tree", saved="ok"))
-
-
-@app.route("/p/account_tree/rename", methods=["POST"])
-def account_rename():
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    nid = request.args.get("edit")
-    name = (request.form.get("name") or "").strip()
-    if nid and str(nid).isdigit() and name:
-        fin.rename_account(int(nid), name)
-    return redirect(url_for("page", key="account_tree", saved="ok"))
-
-
-@app.route("/p/account_tree/toggle")
-def account_toggle():
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    nid = request.args.get("id")
-    if nid and str(nid).isdigit():
-        fin.toggle_account(int(nid), request.args.get("on") == "1")
-    return redirect(url_for("page", key="account_tree", saved="ok"))
-
-
-@app.route("/p/account_tree/delete")
-def account_delete():
-    if not _user():
-        return redirect(url_for("login"))
-    from sales import finance as fin
-    nid = request.args.get("id")
-    if nid and str(nid).isdigit():
-        fin.delete_account(int(nid))
-    return redirect(url_for("page", key="account_tree", saved="ok"))
-
-
-PAGES["account_tree"] = p_account_tree
-
-
-def p_fin_statement(a):
-    ctx = PF.customer_statement(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل التحصيل من العميل وحفظه.")
-    ctx["form"] = dict(title="➕ تحصيل من عميل", action=url_for("collect_new"), submit="حفظ التحصيل",
-                       fields=[dict(name="customer", label="كود العميل", required=True, w=130),
-                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
-                               dict(name="ref", label="رقم الشيك/المرجع", w=150),
-                               dict(name="bank", label="البنك", w=140)] + _cf_fields("payment"))
-    ctx["form2"] = dict(title="🖨 طباعة كشف حساب عميل", action=url_for("print_customer_statement"), submit="عرض/طباعة الكشف", btn="",
-                        fields=[dict(name="customer", label="كود العميل أو اسمه", required=True, w=180),
-                                dict(name="d1", label="من تاريخ", type="date", w=150),
-                                dict(name="d2", label="إلى تاريخ", type="date", w=150)],
-                        hint="سيبه فاضي للسنة الحالية. بيطلع كشف بالفواتير والمرتجعات والتحصيلات والرصيد.")
-    rcpt = (a.get("receipt") or "").strip()
-    if rcpt:
-        ctx["extra_note"] = dict(url=url_for("print_receipt", number=rcpt), text=f"🖨 اطبع إيصال رقم {rcpt}")
-    return ctx
-
-
-@app.route("/p/fin_statement/print", methods=["POST"])
-def print_customer_statement():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    import datetime as _dt
-    code = (request.form.get("customer") or "").strip()
-    code = re.split(r"\s+[—-]\s+", code)[0].strip() or code
-    if not code:
-        return redirect(url_for("page", key="fin_statement", saved="err", msg="اكتب كود العميل أو اسمه."))
-
-    def _pd(v, default):
-        v = (v or "").strip()
-        if not v:
-            return default
-        try:
-            return _dt.datetime.strptime(v, "%Y-%m-%d").date()
-        except ValueError:
-            return default
-    d1 = _pd(request.form.get("d1"), _dt.date(_dt.date.today().year, 1, 1))
-    d2 = _pd(request.form.get("d2"), _dt.date.today())
-    try:
-        head, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=code)
-    except Exception as e:
-        return redirect(url_for("page", key="fin_statement", saved="err", msg=str(e)[:140]))
-    if tot:
-        rows = list(rows) + [tot]
-    return render_template("print_table.html", title="كشف حساب عميل",
-                           subtitle=f"من {d1} إلى {d2}", headers=head, rows=rows, today=str(_dt.date.today()))
-
-
-@app.route("/p/fin_statement/new", methods=["POST"])
-def collect_new():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import collections as col
-    cust_raw = (request.form.get("customer") or "").strip()
-    m = re.match(r"^\s*(\d+)", cust_raw)
-    cid = int(m.group(1)) if m else None
-    if not cid:
-        return redirect(url_for("page", key="fin_statement", saved="err", msg="اكتب كود العميل في أول الاسم."))
-    try:
-        num = col.add_payment(cid, float(request.form.get("amount") or 0),
-                              user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
-                              method=request.form.get("method", "نقدي"),
-                              ref=(request.form.get("ref") or "").strip(),
-                              bank=(request.form.get("bank") or "").strip())
-        from sales.models import Payment as _Pay
-        _apply_cf("payment", _Pay)
-    except Exception as e:
-        return redirect(url_for("page", key="fin_statement", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="fin_statement", saved="ok", receipt=num))
 
 
 def p_security_exit(a):
@@ -1796,153 +1470,6 @@ def security_exit_do():
     except Exception as e:
         return redirect(url_for("page", key="security_exit", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="security_exit", saved="ok"))
-
-
-def p_sup_register(a):
-    from sales.models import Supplier
-    from sales import custom_fields as cf
-    ctx = PF.suppliers_reg(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ المورد.")
-    edit_id = _edit_param(a); edit_rec = None
-    with db.session() as s:
-        sups = s.query(Supplier).order_by(Supplier.name).limit(1000).all()
-        _add_edit_column(ctx, "sup_register", sups)
-        if edit_id and str(edit_id).isdigit():
-            su = s.get(Supplier, int(edit_id))
-            if su:
-                edit_rec = {k: (getattr(su, k, "") or "") for k in ("name", "tax_id", "reg_no", "category", "activity", "contact", "phone", "governorate", "opening")}
-                edit_rec.update(cf.read(su))
-    _act = url_for("supplier_new", edit=edit_id) if edit_rec else url_for("supplier_new")
-    ctx["form"] = _prefill(dict(title="➕ إضافة مورد", action=_act, submit="حفظ المورد",
-                       fields=[dict(name="name", label="اسم المورد الرسمي", required=True, w=220),
-                               dict(name="tax_id", label="الرقم الضريبي", w=140),
-                               dict(name="reg_no", label="السجل التجاري", w=130),
-                               dict(name="category", label="تصنيف التوريد", type="select", options=list(getattr(__import__("sales.suppliers", fromlist=["x"]), "CATEGORIES", ["خام", "قطع غيار", "زيوت", "تعبئة", "خدمات"]))),
-                               dict(name="activity", label="النشاط", w=150),
-                               dict(name="contact", label="مسؤول الاتصال", w=150),
-                               dict(name="phone", label="الهاتف / الموبايل", w=140),
-                               dict(name="governorate", label="المحافظة", w=130),
-                               dict(name="opening", label="رصيد افتتاحي (علينا)", type="number", w=150)] + _cf_fields("supplier")),
-                       "sup_register", edit_id, edit_rec)
-    ctx["import_cfg"] = _imp("suppliers", "استيراد موردين Excel/CSV",
-                             template=url_for("blank_template", key="sup_register"),
-                             hint="الأعمدة: اسم المورد، الهاتف، التصنيف، الرقم الضريبي، السجل، النشاط، مسؤول الاتصال، المحافظة، رصيد افتتاحي")
-    return ctx
-
-
-@app.route("/p/sup_register/new", methods=["POST"])
-def supplier_new():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    blk = _edit_block("sup_register")
-    if blk: return blk
-    from sales import suppliers as sup
-    from sales.models import Supplier
-    eid = request.args.get("edit")
-    sid = int(eid) if eid and str(eid).isdigit() else None
-    try:
-        sup.save_supplier(dict(name=request.form.get("name", ""), tax_id=request.form.get("tax_id", ""),
-                               reg_no=request.form.get("reg_no", ""), category=request.form.get("category", ""),
-                               activity=request.form.get("activity", ""), contact=request.form.get("contact", ""),
-                               phone=request.form.get("phone", ""), governorate=request.form.get("governorate", ""),
-                               opening=request.form.get("opening") or 0), sid=sid)
-        _apply_cf("supplier", Supplier, match=({"id": sid} if sid else {"name": request.form.get("name", "").strip()}))
-    except Exception as e:
-        return redirect(url_for("page", key="sup_register", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="sup_register", saved="ok"))
-
-
-def p_sup_accounts(a):
-    ctx = PF.suppliers_acc(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الدفعة للمورد وحفظها.")
-    ctx["form"] = dict(title="➕ دفع لمورد", action=url_for("supplier_pay"), submit="حفظ الدفعة",
-                       fields=[dict(name="code", label="كود المورد", required=True, w=120),
-                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"])])
-    return ctx
-
-
-@app.route("/p/sup_accounts/pay", methods=["POST"])
-def supplier_pay():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import suppliers as sup
-    from sales.models import Supplier
-    code = (request.form.get("code") or "").strip()
-    sid = None
-    with db.session() as s:
-        o = s.scalar(select(Supplier).where(Supplier.code == code))
-        sid = o.id if o else None
-    if not sid:
-        return redirect(url_for("page", key="sup_accounts", saved="err", msg="لم يتم العثور على المورد."))
-    try:
-        sup.pay_supplier(sid, float(request.form.get("amount") or 0),
-                         user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
-                         method=request.form.get("method", "نقدي"))
-    except Exception as e:
-        return redirect(url_for("page", key="sup_accounts", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="sup_accounts", saved="ok"))
-
-
-def _suppliers_dl():
-    from sales.models import Supplier
-    with db.session() as s:
-        return [type("S", (), {"id": x.id, "name": x.name}) for x in s.query(Supplier).order_by(Supplier.name).all()]
-
-
-_PURCH_KIND = {"purch_raw": "خام", "purch_spare": "قطع غيار", "purch_oil": "زيوت ومحروقات",
-               "purch_pack": "تعبئة وتغليف", "purch_maintenance": "صيانة وإصلاح", "purch_writing": "كتابة وطباعة"}
-
-
-def _mk_purch_page(list_key, kind):
-    def loader(a):
-        from sales import suppliers as sup
-        rows_src = sup.purchases_list() if hasattr(sup, "purchases_list") else []
-        hd, rr = PF.auto(rows_src)
-        return dict(heading="مشتريات " + kind, subtitle="فواتير المشتريات — " + kind + ".",
-                    saved=("تم حفظ فاتورة الشراء." if a.get("saved") == "ok" else None),
-                    note=("⚠ " + a.get("msg", "تعذّر الحفظ.")) if a.get("saved") == "err" else None,
-                    new_url=url_for("purchase_new", list_key=list_key), new_label="➕ فاتورة شراء جديدة",
-                    headers=hd, rows=rr)
-    return loader
-
-
-@app.route("/newpurch/<list_key>", methods=["GET", "POST"])
-def purchase_new(list_key):
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    kind = _PURCH_KIND.get(list_key)
-    if not kind:
-        return redirect(url_for("page", key=list_key))
-    from sales import suppliers as sup
-    ctx = dict(active=list_key, open_group=_KEY_GROUP.get(list_key), heading="فاتورة مشتريات — " + kind,
-               subtitle="اختَر المورد وأضف الأصناف بالتكلفة ثم احفظ — يُحفظ ويزوّد المخزون.",
-               list_key=list_key, suppliers=_suppliers_dl(), **_common())
-    if request.method == "POST":
-        sraw = (request.form.get("supplier") or "").strip()
-        m = re.match(r"^\s*(\d+)", sraw)
-        sid = int(m.group(1)) if m else None
-        codes = request.form.getlist("code"); boxes = request.form.getlist("boxes"); costs = request.form.getlist("unit_cost")
-        lines = []
-        for i, c in enumerate(codes):
-            c = (c or "").strip()
-            bx = (boxes[i] if i < len(boxes) else "").strip()
-            if not c or not bx:
-                continue
-            lines.append(dict(code=c, boxes=bx, unit_cost=(costs[i] if i < len(costs) else "").strip() or 0))
-        try:
-            if not sid:
-                raise ValueError("اختر المورد")
-            sup.add_purchase(sid, lines, user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
-                             kind=kind, deal_type=request.form.get("deal_type", "توريدات"),
-                             notes=request.form.get("notes", ""))
-            return redirect(url_for("page", key=list_key, saved="ok"))
-        except Exception as e:
-            ctx["error"] = str(e)
-    return render_template("purchase_new.html", **ctx)
 
 
 def p_hr_delays(a):
@@ -2311,16 +1838,10 @@ PAGES["approve_local"] = p_approve_local
 PAGES["route_local"] = p_route_local
 PAGES["route_cash"] = p_route_cash
 PAGES["chat"] = p_chat
-PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["warehouse_transfer"] = p_warehouse_transfer
 PAGES["warehouse_stocktake"] = p_warehouse_stocktake
 PAGES["spare_parts"] = p_spare_parts
-PAGES["bank_deposits"] = p_bank_deposits
-PAGES["fin_cash_in"] = p_fin_cash_in
-PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit
-PAGES["sup_register"] = p_sup_register
-PAGES["sup_accounts"] = p_sup_accounts
 PAGES["hr_delays"] = p_hr_delays
 PAGES["gate_machine"] = p_gate_machine
 
@@ -2366,7 +1887,7 @@ def _cf_bulk(entity, model, ids):
     if not defs or not ids:
         return defs, {}
     with db.session() as s:
-        objs = s.query(model).filter(model.id.in_(ids)).all()
+        objs = s.query(model).filter(db.many(model.id, ids)).all()
         vals = {o.id: [cf.read(o).get(d, "") for d in defs] for o in objs}
     return defs, vals
 
@@ -2398,7 +1919,8 @@ def _edit_cell(key, rid):
 
 def _may_edit():
     """هل المستخدم الحالي عنده صلاحية تعديل السجلات الموجودة."""
-    return sv.can(_user(), "edit_records")
+    import rec_web
+    return rec_web.may_edit()
 
 
 def _edit_param(a):
@@ -3183,6 +2705,9 @@ def gs1_set():
 
 def p_hr_directory_full(a):
     from sales import custom_fields as cf
+    if a.get("emp"):
+        import emp_web
+        return emp_web.p_emp(a, _user())
     ctx = p_hr_directory(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم حفظ الموظف.")
     edit_id = _edit_param(a); edit_rec = None
@@ -3298,36 +2823,6 @@ def employee_new():
     except Exception as e:
         return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_directory", saved="ok"))
-
-
-def p_fin_bank(a):
-    ctx = PF.bank_receipts(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المقبوض البنكي وحفظه.")
-    ctx["form"] = dict(title="➕ مقبوض بنكي", action=url_for("bank_new"), submit="حفظ المقبوض",
-                       fields=[dict(name="code", label="كود العميل", required=True, w=120),
-                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="bank", label="البنك", w=150)] + _cf_fields("payment"))
-    return ctx
-
-
-@app.route("/p/fin_bank/new", methods=["POST"])
-def bank_new():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import collections as col
-    m = re.match(r"^\s*(\d+)", (request.form.get("code") or "").strip())
-    cid = int(m.group(1)) if m else None
-    if not cid:
-        return redirect(url_for("page", key="fin_bank", saved="err", msg="اكتب كود العميل."))
-    try:
-        col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
-                        method="تحويل بنكي", bank=request.form.get("bank", ""))
-        from sales.models import Payment as _Pay
-        _apply_cf("payment", _Pay)
-    except Exception as e:
-        return redirect(url_for("page", key="fin_bank", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="fin_bank", saved="ok"))
 
 
 def _mk_issue(list_key):
@@ -3513,7 +3008,9 @@ def _do_import(kind, path, uname):
     if kind == "gs1":
         r = sv.import_gs1(path, apply=True); return r.get("updated", r.get("created", 0)) or 0, r.get("errors", [])
     if kind == "employees":
-        r = hr.import_tasqeen(path); return (r.get("created", 0) if isinstance(r, dict) else 0), (r.get("errors", []) if isinstance(r, dict) else [])
+        added, updated = hr.import_tasqeen(path); return added + updated, []
+    if kind == "letters":
+        return hr.import_letters(path), []
     if kind in ("effects", "leaves"):
         parsed = hr.parse_import(path, kind); n = hr.apply_import(kind, parsed, user=uname); return (n or 0), []
     raise ValueError("نوع استيراد غير معروف")
@@ -3654,6 +3151,11 @@ def download_template(kind):
                 for it in s.query(Item).filter(Item.price > 0).limit(200).all():
                     ws.append([it.code, it.name, it.size, it.sorting, it.price or 0, ""])
             wb.save(out); fname = "نموذج_الأسعار.xlsx"
+        elif kind == "letters":
+            from openpyxl import Workbook
+            wb = Workbook(); ws = wb.active; ws.title = "مراسلات"; ws.sheet_view.rightToLeft = True
+            ws.append(["اسم المرسل إليه", "المحافظة", "رقم المحافظة", "العنوان", "رقم التليفون"]); ws.append(["أحمد محمد", "القاهرة", "1", "شارع التحرير", "01000000000"])
+            wb.save(out); fname = "نموذج_المراسلات.xlsx"
         elif kind in ("effects", "leaves", "employees"):
             from sales import hr
             from openpyxl import Workbook
@@ -3778,7 +3280,7 @@ def do_import(kind):
         return redirect(url_for("login"))
     back = {"invoices_local": "invoices_local", "invoices_export": "export_invoice", "items": "items",
             "customers": "customers_local", "prices": "price_edit", "gs1": "items_gs1",
-            "employees": "hr_directory", "effects": "hr_effects", "leaves": "hr_leave_balances",
+            "employees": "hr_directory", "letters": "hr_postal", "effects": "hr_effects", "leaves": "hr_leave_balances",
             "suppliers": "sup_register"}.get(kind, "items")
     from sales import import_guard as ig
     # ١) صلاحية + باسورد الاستيراد متعمل + مش مقفول
@@ -4092,25 +3594,49 @@ def print_covers():
 def p_hr_postal(a):
     from sales.models import PostalLetter as _PL
     from sales import custom_fields as _cfm
-    ctx = PF.postal_qr(a)
+    L = hr.letters_list(); defs, cv = _cf_bulk("letter", _PL, [r["id"] for r in L]); can_ed = _may_edit()
+    qr = lambda t, w: {"text": f"QR {w}", "img": _qr_uri(t)}
+    rows = [_tbl([n, r["to"], r["gov"], r["gov_no"], r["address"], r["phone"], qr(r["to"], "الاسم"), qr(r["gov_no"] or r["gov"], "كود المحافظة"), qr(r["address"], "العنوان"), qr(r["phone"], "التليفون")]
+                 + cv.get(r["id"], [""] * len(defs)) + ([_edit_cell("hr_postal", r["id"])] if can_ed else []), rid=r["id"]) for n, r in enumerate(L, 1)]
+    ctx = dict(heading="مراسلات الموظفين وأغلفة خطابات البريد", subtitle="بيانات الخطابات مع QR منفصل لكل بيان (الاسم • كود المحافظة • العنوان • التليفون).",
+               headers=["#", "اسم المرسل إليه", "المحافظة", "رقم المحافظة", "العنوان", "رقم التليفون", "QR الاسم", "QR كود المحافظة", "QR العنوان", "QR التليفون"] + defs + (["تعديل"] if can_ed else []), rows=rows)
     ctx["saved"], ctx["note"] = _flash(a, "تم حفظ المراسلة.")
     ctx["extra_note"] = dict(url=url_for("print_covers"), text="🖨 طباعة الأغلفة (A4) مع QR")
-    _add_edit_column(ctx, "hr_postal", hr.letters_list())
+    ctx["import_cfg"] = _imp("letters", "استيراد مراسلات Excel", template=url_for("download_template", kind="letters"))
+    ctx["form2"] = dict(title="👥 اختيار من موظفي الشركة", action=url_for("letters_from_emps"), submit="إضافة خطاباتهم", btn="green",
+                        fields=[dict(name="codes", label="أكواد الموظفين (بمسافة أو فاصلة)", required=True, w=320)], hint="الاسم والعنوان والتليفون بينزلوا من ملف الموظف.")
     edit_id = _edit_param(a); edit_rec = None
     if edit_id and str(edit_id).isdigit():
         with db.session() as s:
             l = s.get(_PL, int(edit_id))
             if l:
-                edit_rec = dict(to_name=l.to_name or "", governorate=l.governorate or "", address=l.address or "", phone=l.phone or "")
+                edit_rec = dict(to_name=l.to_name or "", governorate=l.governorate or "", gov_no=l.gov_no or "", address=l.address or "", phone=l.phone or "")
                 edit_rec.update(_cfm.read(l))
     _act = url_for("letter_new", edit=edit_id) if edit_rec else url_for("letter_new")
     ctx["form"] = _prefill(dict(title="➕ تسجيل مراسلة/خطاب", action=_act, submit="حفظ المراسلة",
                        fields=[dict(name="to_name", label="إلى (الاسم)", required=True, w=200),
                                dict(name="governorate", label="المحافظة", w=140),
+                               dict(name="gov_no", label="رقم المحافظة", w=110),
                                dict(name="address", label="العنوان", w=200),
                                dict(name="phone", label="التليفون", w=140)] + _cf_fields("letter")),
                        "hr_postal", edit_id, edit_rec)
     return ctx
+
+
+@app.route("/p/hr_postal/from_emps", methods=["POST"])
+def letters_from_emps():
+    if not _user():
+        return redirect(url_for("login"))
+    import re as _re
+    codes = [c for c in _re.split(r"[\s,،;]+", request.form.get("codes") or "") if c]
+    ids = [(c, hr._emp_by_code(c)) for c in codes]
+    bad = [c for c, i in ids if not i]
+    if not codes or bad:
+        return redirect(url_for("page", key="hr_postal", saved="err", msg="أكواد مش موجودة: " + "، ".join(bad[:8]) if bad else "اكتب كود موظف واحد على الأقل."))
+    for _c, eid in ids:
+        e = hr.get_employee(eid)
+        hr.save_letter(e["name"], "", "", e["address"], e["phone"] or hr.norm_mobile(e["mobile"]))
+    return redirect(url_for("page", key="hr_postal", saved="ok"))
 
 
 @app.route("/p/hr_postal/new", methods=["POST"])
@@ -4127,7 +3653,7 @@ def letter_new():
     _e = request.args.get("edit")
     lid = int(_e) if _e and str(_e).isdigit() else None
     try:
-        new_id = hr.save_letter(to_name, governorate=request.form.get("governorate", ""),
+        new_id = hr.save_letter(to_name, governorate=request.form.get("governorate", ""), gov_no=(request.form.get("gov_no") or "").strip(),
                        address=request.form.get("address", ""), phone=request.form.get("phone", ""), lid=lid)
         from sales.models import PostalLetter as _PL
         _apply_cf("letter", _PL, match={"id": new_id})
@@ -4199,7 +3725,6 @@ PAGES["deliveries_archive"] = p_deliveries_archive
 PAGES["price_edit"] = p_price_edit
 PAGES["items_gs1"] = p_items_gs1
 PAGES["hr_directory"] = p_hr_directory_full
-PAGES["fin_bank"] = p_fin_bank
 PAGES["issue_local"] = _mk_issue("issue_local")
 PAGES["issue_cash"] = _mk_issue("issue_cash")
 PAGES["settings"] = p_settings
@@ -4538,8 +4063,6 @@ PAGES["returns"] = p_returns
 PAGES["hr_checkout"] = p_hr_checkout
 PAGES["hr_sheets"] = p_hr_sheets
 PAGES["eta"] = p_eta
-for _lk, _kd in _PURCH_KIND.items():
-    PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
 
 # ===== حركات الشؤون الإدارية التفاعلية =====
@@ -4604,7 +4127,7 @@ def p_hr_certificates(a):
                   r.get("kind", ""), r.get("to_whom", ""), str(r.get("date", "")),
                   {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])},
                   {"text": "⤓ Word", "href": url_for("certificate_docx", cid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs))
-                 + ([_edit_cell("hr_certificates", r["id"])] if can_ed else []))
+                 + ([_edit_cell("hr_certificates", r["id"])] if can_ed else []), rid=r["id"])
             for n, r in enumerate(cs, 1)]
     msg, note = _flash(a, "تم حفظ الشهادة.")
     edit_id = _edit_param(a); edit_rec = None
@@ -4785,7 +4308,7 @@ def p_fx_rate(a):
     for r in hist:
         ch = r.get("change")
         ch_txt = "—" if ch is None else (f"▲ {ch:+.2f}" if ch > 0 else (f"▼ {ch:+.2f}" if ch < 0 else "ثابت"))
-        rows.append(_tbl([r.get("month"), f"{r.get('rate', 0):,.2f}", ch_txt, r.get("by", ""), str(r.get("at") or "")[:16]]))
+        rows.append(_tbl([r.get("month"), f"{r.get('rate', 0):,.2f}", ch_txt, r.get("by", ""), str(r.get("at") or "")[:16]], rid=r.get("id")))
     ctx = dict(heading="سعر صرف العملة (الدولار)",
                subtitle="سعر الفواتير بيتسجل يدوي مرة في الشهر — وسعر السوق من الإنترنت للعلم بس (مش بيدخل الفواتير).",
                headers=["الشهر", "السعر (ج/دولار)", "التغيّر", "سجّله", "وقت التسجيل"], rows=rows, kpis=kpis)
@@ -4847,41 +4370,6 @@ def fx_fetch_market():
     except Exception as e:
         return redirect(url_for("page", key="fx_rate", saved="err", msg=str(e)[:140]))
     return redirect(url_for("page", key="fx_rate", saved="ok", msg=f"سعر السوق دلوقتي {r:,.2f} ج.م للدولار — للعلم بس، الفواتير زي ما هي."))
-
-
-def p_fin_checks(a):
-    ctx = PF.checks(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الشيك وحفظه.")
-    ctx["form"] = dict(title="➕ تسجيل شيك وارد", action=url_for("check_new"), submit="حفظ الشيك",
-                       fields=[dict(name="code", label="كود العميل", required=True, w=120),
-                               dict(name="cheque_no", label="رقم الشيك", required=True, w=130),
-                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="bank", label="البنك", w=150),
-                               dict(name="due_date", label="تاريخ الاستحقاق", type="date", w=150)] + _cf_fields("payment"))
-    return ctx
-
-
-@app.route("/p/fin_checks/new", methods=["POST"])
-def check_new():
-    u = _user()
-    if not u:
-        return redirect(url_for("login"))
-    from sales import collections as col
-    m = re.match(r"^\s*(\d+)", (request.form.get("code") or "").strip())
-    cid = int(m.group(1)) if m else None
-    if not cid:
-        return redirect(url_for("page", key="fin_checks", saved="err", msg="اكتب كود العميل."))
-    _dd = request.form.get("due_date") or ""
-    try:
-        due = dt.datetime.strptime(_dd, "%Y-%m-%d").date() if _dd else None
-        col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
-                        method="شيك", ref=(request.form.get("cheque_no") or "").strip(),
-                        bank=request.form.get("bank", ""), due_date=due)
-        from sales.models import Payment as _Pay
-        _apply_cf("payment", _Pay)
-    except Exception as e:
-        return redirect(url_for("page", key="fin_checks", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="fin_checks", saved="ok"))
 
 
 def p_hr_leave_balances(a):
@@ -4993,7 +4481,7 @@ def p_returns(a):
             rows.append(_tbl([inv.number, str(inv.date or "")[:10], onum or "—", cname,
                               f"{net:,.2f}", f"{nz(inv.vat):,.2f}", f"{nz(inv.total):,.2f}",
                               {"text": inv.status, "pill": ST_PILL.get(inv.status, "warn")},
-                              inv.eta_status or "لم ترسل", approve_cell, cancel_cell, print_cell]))
+                              inv.eta_status or "لم ترسل", approve_cell, cancel_cell, print_cell], rid=inv.id))
         n_total = len(recs)
     msg, note = _flash(a, "تم.")
     ctx = dict(heading="المرتجعات",
@@ -5379,7 +4867,6 @@ if _orig_gate_disp:
 PAGES["cps"] = p_cps
 PAGES["items_export"] = p_items_export
 PAGES["hr_comprehensive"] = _with_print(PF.comprehensive, "comprehensive", "🖨 طباعة التقرير الشامل")
-PAGES["form41"] = _with_print(PF.form41_page, "form41", "🖨 طباعة نموذج 41")
 
 
 def _price_edit_with_template(a):
@@ -5528,9 +5015,23 @@ PAGES["hr_clinic"] = p_hr_clinic
 PAGES["hr_it_custody"] = p_hr_it_custody
 PAGES["hr_cards"] = p_hr_cards
 PAGES["fx_rate"] = p_fx_rate
-PAGES["fin_checks"] = p_fin_checks
 PAGES["hr_leave_balances"] = p_hr_leave_balances
 PAGES["hr_shifts"] = p_hr_shifts
+
+
+# ======================= الإدارة المالية والحسابات (31 شاشة — نقل كامل من البرنامج المكتبي) =======================
+import fin_web, cost_web, wh_web, pay_web, hr_web, ent_web, emp_web
+_GRP0 = dict(_KEY_GROUP)
+cost_web.install(NAV, _KEY_GROUP)                       # التكاليف (30 شاشة)
+wh_web.install(NAV); pay_web.install(app, NAV); hr_web.install(app); ent_web.install(app); emp_web.install(app)          # المخازن الستة + المرتبات والجزاءات
+fin_web.register(app, PAGES, _user, _common, _KEY_GROUP)
+for _k in cost_web.TITLES: _KEY_GROUP[_k] = "التكاليف"
+_KEY_GROUP["wh_hub"] = "المخازن"
+for _k in [*pay_web.SCR, *hr_web.SCR, *ent_web.SCR]: _KEY_GROUP[_k] = "الشؤون الإدارية"
+_KEY_GROUP["export_prices"] = _GRP0["export_prices"]
+_KEY_GROUP["gate_export_cars"] = _KEY_GROUP["gate_machine"] = _KEY_GROUP["gate_attendance"] = "مكتب الأمن"
+import rec_web                                          # صلاحية كل شاشة + معاينة/تعديل/مسح أي سجل
+rec_web.register(app, PAGES, _user, NAV, _common)
 
 
 if __name__ == "__main__":

@@ -93,6 +93,8 @@ def init(url=None):
         for k, v in defaults.items():
             if not s.get(Setting, k): s.add(Setting(key=k, value=v))
         s.commit()
+    from . import trash                    # المحذوفات: بيركّب المتابعة على كل المسح والإلغاء والإيقاف
+    trash.backfill()
     return _engine
 
 
@@ -160,3 +162,10 @@ def backup(dest_dir=None):
         _engine.dispose()
     shutil.copy2(db_path(), out)
     return out
+
+
+def many(col, ids):
+    """col IN (ids) لأي عدد: الأرقام بتتكتب جوه الأمر نفسه، لأن SQL Server آخره 2100 باراميتر في الأمر الواحد."""
+    from sqlalchemy import bindparam
+    ids = [int(x) for x in ids]
+    return col.in_(bindparam(None, ids, expanding=True, literal_execute=True, unique=True))

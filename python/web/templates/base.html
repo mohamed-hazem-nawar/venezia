@@ -2,9 +2,10 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only">
 <title>{{ title or 'سيراميكا فينيسيا' }} — ERP</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
 </head>
 <body>
 <div class="app">
@@ -15,7 +16,7 @@
     </div>
     <nav class="nav">
       <a class="item {{ 'active' if active=='home' }}" href="{{ url_for('home') }}" style="padding-right:14px">🏠 الرئيسية</a>
-      {% for grp, icon, color, items in nav %}
+      {% for grp, icon, color, items in nav if items|selectattr(0,'ne','::sub')|map(attribute=0)|reject('in', fin_hidden|default([]))|list or items|selectattr(0,'equalto','::sub')|list %}
       <details class="grp" {{ 'open' if grp==open_group }}>
         <summary>{{ icon }} {{ grp }}</summary>
         <div class="items">
@@ -24,12 +25,12 @@
             <details class="grp sub" {{ 'open' if active in it[2]|map(attribute=0)|list }}>
               <summary style="font-size:13px;opacity:.9">{{ it[1] }}</summary>
               <div class="items" style="padding-inline-start:10px">
-                {% for k, l in it[2] %}
+                {% for k, l in it[2] if k not in fin_hidden|default([]) %}
                 <a class="item {{ 'active' if k==active }}" href="{{ url_for('page', key=k) }}">{{ l }}</a>
                 {% endfor %}
               </div>
             </details>
-            {% else %}
+            {% elif it[0] not in fin_hidden|default([]) %}
             <a class="item {{ 'active' if it[0]==active }}" href="{{ url_for('page', key=it[0]) }}">{{ it[1] }}</a>
             {% endif %}
           {% endfor %}
@@ -61,5 +62,9 @@
     </footer>
   </div>
 </div>
+<link rel="stylesheet" href="{{ url_for('static', filename='fit.css') }}?v=2">
+<script src="{{ url_for('static', filename='fit.js') }}?v=2"></script>
+{% if rec %}<script>window.REC={{ dict(key=rec.key, own=rec.own, edit=rec.edit, del=rec.delete, title=rec.title)|tojson }}</script>
+<script src="{{ url_for('static', filename='rec.js') }}?v=2"></script>{% endif %}
 </body>
 </html>

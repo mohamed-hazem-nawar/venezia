@@ -3,7 +3,7 @@
 from __future__ import annotations
 import datetime as dt
 import uuid
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, update
 from sqlalchemy.orm import selectinload
 from . import db
 from .models import (Setting, Customer, Item, Invoice, InvoiceLine, StockMove, Permit, PermitLine, Delivery,
@@ -60,6 +60,8 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
         if permit_id:
             p = s.get(Permit, permit_id)
             if p.status not in (P_DRAFT, P_REJECTED): raise ValueError(f"التصريح حالته «{p.status}» — مينفعش يتعدّل")
+            old = [x.id for x in p.lines]                    # إذن ملغي قديم مربوط بسطور التصريح — SQL Server بيرفض مسحها وهي مربوطة
+            if old: s.execute(update(DeliveryLine).where(DeliveryLine.permit_line_id.in_(old)).values(permit_line_id=None))
             p.lines.clear(); s.flush()
         else:
             p = Permit(number=_counter(s, "pe_next", _pref(s, "pe_prefix", "Pe-"), Permit), created_by=user_name)
@@ -97,7 +99,7 @@ def get_permit(permit_id):
 def submit_permits(ids, user_name=""):
     n = 0
     with db.session() as s:
-        for p in s.scalars(select(Permit).where(Permit.id.in_(ids))):
+        for p in s.scalars(select(Permit).where(db.many(Permit.id, ids))):
             if p.status in (P_DRAFT, P_REJECTED):
                 p.status = P_PENDING; p.submitted_at = dt.datetime.now(); n += 1
         s.commit()
@@ -119,7 +121,7 @@ def over_credit(ids) -> list[dict]:
     from .services import customer_balance
     out, extra = [], {}
     with db.session() as s:
-        ps = list(s.scalars(select(Permit).where(Permit.id.in_(ids), Permit.status == P_PENDING, Permit.payment == "آجل").order_by(Permit.id)))
+        ps = list(s.scalars(select(Permit).where(db.many(Permit.id, ids), Permit.status == P_PENDING, Permit.payment == "آجل").order_by(Permit.id)))
         for p in ps:
             ci = customer_balance(p.customer_id)
             if not ci["limit"]: continue
@@ -141,7 +143,7 @@ def approve_permits(ids, user_name="", override=False):
                          + "\n".join(f"• {o['number']} — {o['customer']}: الحد {o['limit']:,.2f} والرصيد هيبقى {o['after']:,.2f}" for o in over))
     n = 0
     with db.session() as s:
-        for p in s.scalars(select(Permit).where(Permit.id.in_(ids))):
+        for p in s.scalars(select(Permit).where(db.many(Permit.id, ids))):
             if p.status == P_PENDING:
                 p.status = P_APPROVED; p.approved_by = user_name; p.approved_at = dt.datetime.now(); n += 1
         s.commit()
@@ -197,7 +199,7 @@ def direct_to_warehouse(permit_ids, user_name=""):
     المخزن مايشوفش التصريح في «صرف وتسليم المبيعات» غير بعد التوجيه ده. (من غير أي خصم — الخصم بيفضل عند صرف المخزن)."""
     n = 0
     with db.session() as s:
-        for p in s.scalars(select(Permit).where(Permit.id.in_(permit_ids))):
+        for p in s.scalars(select(Permit).where(db.many(Permit.id, permit_ids))):
             if p.status in (P_APPROVED, P_PARTIAL) and not p.wh_released:
                 p.wh_released = True; p.released_by = user_name; p.released_at = dt.datetime.now(); n += 1
         s.commit()
@@ -305,7 +307,7 @@ def create_cps(permit_ids: list, user_name="", car="", trailer="", driver="", dr
     """التصدير: إذن مخزن تصدير موحد (CPS) لكذا تصريح — كل تصريح بيتصرف بالكامل في إذن تسليم خاص بيه، وكلهم تحت نفس رقم CPS"""
     if not permit_ids: raise ValueError("اختار تصريح تصدير واحد على الأقل")
     with db.session() as s:
-        ps = list(s.scalars(select(Permit).where(Permit.id.in_(permit_ids))))
+        ps = list(s.scalars(select(Permit).where(db.many(Permit.id, permit_ids))))
         bad = [p.number for p in ps if p.channel != "export" or p.status not in (P_APPROVED, P_PARTIAL)]
         if bad: raise ValueError("التصاريح دي مش تصدير معتمد جاهز للصرف: " + "، ".join(bad))
         cps = _cps_counter(s); s.commit()
@@ -422,7 +424,7 @@ def gate_exit(ids, user_name=""):
     """الأمن: المطابقة وخروج العربية. المحلي/النقدي → المراجعة في المالية. التصدير → بيخلص على طول (مبيروحش مراجعة)."""
     n = 0
     with db.session() as s:
-        for d in s.scalars(select(Delivery).options(selectinload(Delivery.permit)).where(Delivery.id.in_(ids))):
+        for d in s.scalars(select(Delivery).options(selectinload(Delivery.permit)).where(db.many(Delivery.id, ids))):
             if d.status == D_WAIT:
                 d.exit_by = user_name; d.exit_at = dt.datetime.now(); n += 1
                 if d.permit and d.permit.channel == "export": _finish(s, d, user_name)
@@ -446,7 +448,7 @@ def review_approve(ids, user_name="", notes=""):
     """المراجعة بتعتمد الإذن بس (معتمد للفوترة) — الفاتورة النهائية بقت خطوة منفصلة بعد المراجعة."""
     n = 0
     with db.session() as s:
-        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+        for d in s.scalars(select(Delivery).where(db.many(Delivery.id, ids))):
             if d.status == D_OUT:
                 d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
                 if notes: d.review_notes = notes
@@ -461,7 +463,7 @@ def review_return(ids, reason, user_name=""):
     if not (reason or "").strip(): raise ValueError("اكتب سبب الرجوع (إيه اللي مش مطابق)")
     n = 0
     with db.session() as s:
-        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+        for d in s.scalars(select(Delivery).where(db.many(Delivery.id, ids))):
             if d.status == D_OUT:
                 d.status = D_FIX; d.review_notes = reason.strip(); d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now(); n += 1
         s.commit()
@@ -471,7 +473,7 @@ def review_return(ids, reason, user_name=""):
 def review_undo(ids):
     n = 0
     with db.session() as s:
-        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+        for d in s.scalars(select(Delivery).where(db.many(Delivery.id, ids))):
             if d.status == D_APPROVED:
                 d.status = D_OUT; d.reviewed_by = ""; d.reviewed_at = None; n += 1
         s.commit()
@@ -485,7 +487,7 @@ def sales_issue(ids, user_name=""):
     out = []
     with db.session() as s:
         for d in s.scalars(select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit))
-                           .where(Delivery.id.in_(ids)).order_by(Delivery.id)):
+                           .where(db.many(Delivery.id, ids)).order_by(Delivery.id)):
             if d.status == D_ISSUED:
                 if not d.invoice_id: out.append(_make_invoice(s, d, user_name, "مسودة"))
                 d.status = D_OUT if d.exit_at else D_WAIT       # فاتورة جديدة بدل ملغاة بعد الخروج ← على المراجعة على طول
@@ -531,7 +533,7 @@ def issue_invoices(ids=None, user_name=""):
     out = []
     with db.session() as s:
         st = select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit)).where(Delivery.status == D_APPROVED)
-        if ids is not None: st = st.where(Delivery.id.in_(ids))
+        if ids is not None: st = st.where(db.many(Delivery.id, ids))
         for d in s.scalars(st.order_by(Delivery.id)):
             if d.invoice_id:
                 _finish(s, d, user_name)                 # الفاتورة المسودة تبقى نهائية بتاريخ اليوم
@@ -928,7 +930,7 @@ def alerts(visible_pages=None):
 # ====================================================================== مراجعة التصدير اللاحقة (المالية — بعد الخروج ومن غير ما توقف الشحنة)
 def _export_done(s, ids):
     q = (select(Delivery).join(Permit, Delivery.permit_id == Permit.id)
-         .where(Delivery.id.in_(ids), Permit.channel == "export", Delivery.status == D_INVOICED))
+         .where(db.many(Delivery.id, ids), Permit.channel == "export", Delivery.status == D_INVOICED))
     return list(s.scalars(q))
 
 

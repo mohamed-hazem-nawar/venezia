@@ -108,9 +108,9 @@ class ExportAgentsPage(QWidget):
                     if it: it.setForeground(Qt.gray)
             if "مراجعة" in (row["notes"] or ""):
                 self.t.item(r, 8).setBackground(Qt.yellow)
-            self.t.setCellWidget(r, 9, self._actions(row["id"]))
+        cw.add_actions(self.t, self.rows, lambda r: [("view", lambda: self.view(r["id"])), ("edit", (lambda: self.edit(r["id"])) if self.can_edit else None)])
 
-    def _actions(self, aid):
+    def _actions_old(self, aid):
         w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(4, 2, 4, 2); h.setSpacing(4)
         for ic, col, tip, fn in (("eye", "#0284C7", "معاينة", lambda: self.view(aid)), ("edit", "#D97706", "تعديل", lambda: self.edit(aid))):
             if ic == "edit" and not self.can_edit: continue

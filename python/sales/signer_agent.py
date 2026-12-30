@@ -57,9 +57,9 @@ def send_queued(s, pin, log=print) -> int:
     from eta.engine import check_env, _prep, sign_doc, _sig_error
     from eta.api import EtaApi
     from eta.token import TokenSigner, PinError
+    check_env(s)                              # قبل الحجز: لو الحساب ناقص، الفواتير تفضل «في الانتظار» وماتتعلّقش
     invs = _claim()
     if not invs: return 0
-    check_env(s)
     mode = eta_bridge.apply_date_mode()
     log("التاريخ: " + ("بتاريخ اليوم (وقت الإرسال)" if mode == "today" else "بتاريخ الفاتورة"))
     log(f"لقيت {len(invs)} مستند في الانتظار")
@@ -82,6 +82,8 @@ def send_queued(s, pin, log=print) -> int:
                 with TokenSigner(s.pkcs11_dll, pin, s.cert_thumbprint) as sg:
                     signed = {n: sign_doc(d, sg, s.sig_profile) for n, d in docs.items()}
                     out = api.submit(list(signed.values()))
+                    for r in out:                 # نثبّت الرد الأول قبل أي إعادة — لو النت قطع، اللي اتقبل مايتبعتش تاني
+                        if by_num.get(r["id"]): results[by_num[r["id"]].id] = r
                     bad = [r for r in out if r["status"] == "Rejected" and _sig_error(r["err"])]
                     if bad and getattr(s, "sig_fallback", True):
                         alt = "G" if s.sig_profile != "G" else "F"

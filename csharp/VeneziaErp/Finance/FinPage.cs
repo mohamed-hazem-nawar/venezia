@@ -1,0 +1,70 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using VeneziaErp.Data;
+
+namespace VeneziaErp;
+
+/// <summary>هيكل شاشة مالية: بانر + كروت + (نموذج إدخال) + فلاتر + أدوات + جدول — نفس ترتيب cw.page_layout.</summary>
+public sealed class FinPage : UserControl
+{
+    public sealed record Col(string Title, double Width, Func<Row, string> Get, string Kind = "");
+    public static Col M(string t, double w, string k) => new(t, w, r => Ui.Money(r.D(k)), "m"); public static Col N(string t, double w, string k) => new(t, w, r => Ui.Qty(r.D(k)), "m");
+    public static Col S(string t, double w, string k, string kind = "") => new(t, w, r => r.S(k), kind); public static Col F(string t, double w, Func<Row, string> f, string kind = "") => new(t, w, f, kind);
+
+    public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0) }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);
+    public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; }
+    public readonly List<Tbl> Tables = new(); TabControl? _tabs; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
+
+    public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
+    {
+        _w = w; ExportTitle = exportTitle; Warn.IsVisible = false; Root.Children.Add(Ui.Banner(title, sub, color, btns)); Root.Children.Add(Warn); Root.Children.Add(Kpi); Content = new ScrollViewer { Content = Root, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false };
+        // الجدول بياخد أغلب ارتفاع الشاشة مهما كان مقاسها، والباقي بالسكرول
+        SizeChanged += (_, e) => { double h = e.NewSize.Height; if (h > 60) foreach (var b in Tables) b.T.Height = Math.Clamp(h * .74, 300, 900); };
+        _t.Tick += (_, _) => { _t.Stop(); Reload(); };
+    }
+    public string Query => (Q?.Text ?? "").Trim(); public DateOnly? D1 => Dr?.D1; public DateOnly? D2 => Dr?.D2;
+    public FinPage Search(string ph) { Q = new TextBox { Watermark = "🔍 " + ph, Width = 330, Margin = new Thickness(0, 0, 10, 7) }; Q.TextChanged += (_, _) => { _t.Stop(); _t.Start(); }; Filter.Children.Add(Q); return this; }
+    public FinPage Dates(int back, bool all = false) { Dr = new DateRange(back, all, () => Reload()); Dr.Margin = new Thickness(0, 0, 0, 7); Filter.Children.Add(Dr); return this; }
+    public T AddFilter<T>(string label, T c) where T : Control { if (label != "") { var l = Ui.Text(label + " ", bold: true); l.Margin = new Thickness(0, 0, 4, 7); Filter.Children.Add(l); } c.Margin = new Thickness(0, 0, 10, 7); Filter.Children.Add(c); return c; }
+    public FinPage FilterRow() { Root.Children.Add(Filter); return this; }
+
+    FilterTable Make(Col[] cols, bool actions, List<(string, string, string, Action<Row>)>? acts, Tbl b)
+    {
+        var fc = cols.Select(c => new FilterTable.Col(c.Title, c.Width)).ToList(); if (actions) fc.Add(new("إجراءات", 60 + 34 * (acts!.Count - 1) + 30));
+        var t = new FilterTable(fc, true) { Height = 430, StatusColumn = Array.FindIndex(cols, c => c.Kind == "s"), ShowSearch = false }; for (int i = 0; i < cols.Length; i++) if (cols[i].Kind is "m" or "c") t.NumericColumns.Add(i);
+        if (actions) { t.ActionsColumn = cols.Length; t.RowButtons = acts!.Select(a => (a.Item1, a.Item2, a.Item3, (Action<string[]>)(c => { if (b.Map.TryGetValue(c, out var r)) a.Item4(r); }))).ToList(); t.ClearFilters(); } return t;
+    }
+    public Tbl Table(Col[] cols, List<(string, string, string, Action<Row>)>? acts = null, Func<Row, (string?, string?, bool)>? style = null, string? tab = null, Action<Row>? open = null)
+    {
+        var b = new Tbl { Cols = cols }; var t = b.T = Make(cols, acts != null, acts, b); if (style != null) t.RowStyle = c => b.Map.TryGetValue(c, out var r) ? style(r) : (null, null, false); if (open != null) t.RowActivated += c => { if (b.Map.TryGetValue(c, out var r)) open(r); };
+        t.CountChanged += () => _cnt.Text = Active.T.CountText; var sv = new Border { Child = t }; b.Host = sv; Tables.Add(b);
+        if (tab == null) Root.Children.Add(sv); else { if (_tabs == null) { _tabs = new TabControl { Padding = new Thickness(0) }; _tabs.SelectionChanged += (_, _) => { if (Tables.Count > 0) _cnt.Text = Active.T.CountText; }; Root.Children.Add(_tabs); } _tabs.Items.Add(new TabItem { Header = tab, FontSize = 14, Content = sv }); } return b;
+    }
+    public void Fill(Tbl b, IEnumerable<Row> rows)
+    { b.Map.Clear(); var data = new List<string[]>(); foreach (var r in rows) { var c = b.Cols.Select(x => x.Get(r)).ToArray(); if (b.T.ActionsColumn >= 0) c = c.Append("").ToArray(); b.Map[c] = r; data.Add(c); } b.T.SetData(data); }
+    public Row? Cur => Active.T.SelectedRow is { } c && Active.Map.TryGetValue(c, out var r) ? r : null;
+    readonly TextBlock _cnt = Ui.Text("", 12.5, "#64748B");
+
+    /// <summary>cw.view_tools: بحث F2 + تحديد الكل + إلغاء التصفية (+ باقي الأدوات + تصدير).</summary>
+    public FinPage View(params Button[] extra)
+    {
+        Tools.Children.Add(Ui.Btn("🔍 بحث (F2)", "blue", PickRows)); Tools.Children.Add(Ui.Btn("☑ تحديد الكل", "", () => Active.T.ToggleAllChecks())); Tools.Children.Add(Ui.Btn("🧹 إلغاء التصفية", "", () => { foreach (var t in Tables) t.T.ClearFilters(); if (Q != null) Q.Text = ""; }));
+        foreach (var b in extra) Tools.Children.Add(b); Tools.Children.Add(Ui.Btn("تصدير Excel", "excel", Export)); foreach (var x in new[] { Sum, _cnt }) { x.Margin = new Thickness(8, 0, 4, 7); Tools.Children.Add(x); } Root.Children.Add(Tools); return this;
+    }
+    public void Print(string sub) { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub, Heads(), rows)); }
+    public Button PrintBtn(string text = "طباعة", Func<string>? sub = null) => Ui.Btn(text, "", () => { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub?.Invoke() ?? "", Heads(), rows)); });
+    string[] Heads() => Active.Cols.Select(c => c.Title).ToArray();
+    /// <summary>الظاهر بس بعد التصفية، من غير علامات الاتجاه وعمود الإجراءات.</summary>
+    public List<string[]> Clean() => Active.T.VisibleRows.Select(r => r.Take(Active.Cols.Length).Select(c => c.Replace("\u200E", "")).ToArray()).ToList();
+    void Export() => _w.ExportTable(ExportTitle, Heads(), Clean(), Active.Cols.Select(c => c.Kind == "m").ToArray());
+    public async void PickRows()
+    {
+        var t = Active.T; var rows = t.VisibleRows; if (rows.Count == 0) { _w.Say("مفيش بيانات تختار منها"); return; } var on = t.CheckedRows.ToHashSet(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); var p = new Picker("بحث واختيار", rows.Select(r => (string.Join(" | ", r.Where(c => c != "")), on.Contains(r))).ToList(), true); bool done = false; p.Done += _ => done = true; await p.ShowDialog(_w);
+        if (!done) return; var set = new HashSet<string[]>(p.Chosen.Select(i => rows[i]), ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); t.CheckRows(set); if (set.Count == 1) t.Select(set.First());
+    }
+}

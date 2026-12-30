@@ -1,0 +1,206 @@
+"""العرض على أي مقاس شاشة: سكرول لكل صفحة ونافذة، جداول كبيرة، وأعمدة متناسقة بتملا العرض.
+
+- `page(w)`   بيحط الصفحة جوه سكرول (رأسي وأفقي) فمفيش زرار ولا خانة بتستخبى ولا النافذة بتكبر عن الشاشة.
+- `install(app)` بيراقب البرنامج كله: أي جدول أعمدته تتظبط على قد كلامها وتتوزع بالتساوي على العرض،
+  وأي نافذة أكبر من الشاشة بيطلع لها سكرول وأزرار الحفظ تفضل ظاهرة تحت.
+"""
+from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, SIGNAL, SLOT
+from PySide6.QtWidgets import (QApplication, QScrollArea, QFrame, QWidget, QTableView, QHeaderView, QDialog, QVBoxLayout,
+                               QHBoxLayout, QComboBox, QAbstractSpinBox, QDialogButtonBox, QPushButton, QMessageBox, QFileDialog,
+                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QAbstractItemView)
+
+MIN_COL, MAX_COL, SAMPLE = 64, 340, 60
+
+
+# ------------------------------------------------------------------ الأعمدة
+def fit_columns(t):
+    """كل عمود على قد أطول كلمة فيه (عنوان أو بيانات)، والمساحة الزيادة بتتوزع بالتساوي — فالجدول يملا العرض من غير فراغ.
+    لو المجموع أكبر من العرض بيفضل المقاس مقروء ويطلع سكرول أفقي. المستخدم لو سحب عمود بإيده مقاسه بيتساب زي ما هو."""
+    m = t.model()
+    if m is None or getattr(t, "_user_sized", False) or t.property("no_fit"): return
+    hh = t.horizontalHeader(); n = hh.count(); vw = t.viewport().width()
+    cols = [c for c in range(n) if not hh.isSectionHidden(c)]
+    if not cols or vw < 60: return
+    hh.setResizeContentsPrecision(SAMPLE)
+    act = getattr(t, "_act_col", -1); base, fixed = {}, set()
+    rows = min(m.rowCount(), 8)
+    for c in cols:
+        has_w = any(t.indexWidget(m.index(r, c)) is not None for r in range(rows))
+        head = hh.sectionSizeHint(c) + 2
+        if hh.sectionResizeMode(c) == QHeaderView.Fixed or c == act:
+            fixed.add(c); base[c] = max(hh.sectionSize(c), head if c != act else 0)
+            if c == act:                                        # الزراير ماتركبش على بعض — على قد أكتر صف فيه زراير
+                W = [t.indexWidget(m.index(r, c)) for r in range(min(m.rowCount(), 80))]
+                base[c] = max([base[c]] + [x.minimumSizeHint().width() + 6 for x in W if x is not None])
+            continue
+        w = max(head, t.sizeHintForColumn(c) + 8, MIN_COL)
+        if has_w: w = max(w, *(x.sizeHint().width() + 8 for x in (t.indexWidget(m.index(r, c)) for r in range(rows)) if x is not None))
+        base[c] = min(w, max(MAX_COL, head))
+    free = [c for c in cols if c not in fixed] or cols
+    extra = vw - sum(base.values())
+    if extra > 0:                                               # نرفع الأعمدة الأصغر الأول لحد ما يتساووا، وبعدها الكل سوا
+        lv = sorted(free, key=lambda c: base[c]); k = 0
+        while extra > 0 and k < len(lv):
+            nxt = base[lv[k + 1]] if k + 1 < len(lv) else None
+            need = (nxt - base[lv[k]]) * (k + 1) if nxt is not None else extra
+            step = min(extra, need) // (k + 1)
+            for c in lv[:k + 1]: base[c] += step
+            extra -= step * (k + 1)
+            if nxt is None or step == 0 and need > 0: break
+            k += 1
+        base[lv[-1]] += max(extra, 0)
+    t._fitting = True
+    try:
+        hh.setStretchLastSection(False); hh.setCascadingSectionResizes(False)
+        for c in cols:
+            if hh.sectionResizeMode(c) not in (QHeaderView.Interactive, QHeaderView.Fixed): hh.setSectionResizeMode(c, QHeaderView.Interactive)
+            if hh.sectionSize(c) != base[c]: hh.resizeSection(c, base[c])
+    finally:
+        t._fitting = False
+
+
+def _later(t):
+    if getattr(t, "_fit_wait", False): return
+    t._fit_wait = True
+    def run():
+        try:
+            t._fit_wait = False
+            if t.isVisible(): fit_columns(t)
+        except RuntimeError: pass                              # الجدول اتقفل
+    QTimer.singleShot(0, run)
+
+
+def _watch(t):
+    """أول ما الجدول يظهر: نتابع بياناته وحجمه."""
+    t._fit_on = True
+    t.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel); t.setWordWrap(False)
+    def dragged(*_):
+        if not getattr(t, "_fitting", False) and QApplication.mouseButtons() & Qt.LeftButton: t._user_sized = True
+    t.horizontalHeader().sectionResized.connect(dragged)
+    m = t.model()
+    if m is not None:
+        for sig in (m.modelReset, m.rowsInserted, m.columnsInserted, m.columnsRemoved): sig.connect(lambda *_, t=t: _later(t))
+        tm = QTimer(t); tm.setSingleShot(True); tm.setInterval(150); tm.timeout.connect(lambda t=t: _later(t)); t._fit_timer = tm
+        QObject.connect(m, SIGNAL("dataChanged(QModelIndex,QModelIndex,QList<int>)"), tm, SLOT("start()"))   # C++ على طول — مايبطّأش ملء الجداول الكبيرة
+
+
+# ------------------------------------------------------------------ الصفحات
+class PageScroll(QScrollArea):
+    """سكرول حوالين الصفحة. الجداول الرئيسية بتاخد أغلب ارتفاع الشاشة حتى لو الشاشة صغيرة، والباقي بالسكرول."""
+    def __init__(self, w):
+        super().__init__(); self.setObjectName("pagescroll"); self.setFrameShape(QFrame.NoFrame); self.setWidgetResizable(True)
+        self.setStyleSheet("QScrollArea#pagescroll{background:transparent;border:none}"); self.viewport().setAutoFillBackground(False)
+        self.viewport().setStyleSheet("background:transparent")
+        self.setWidget(w); w.setAutoFillBackground(False); self.page = w
+
+    def minimumSizeHint(self): return QSize(200, 160)
+    def sizeHint(self): return QSize(900, 600)
+    def resizeEvent(self, e): super().resizeEvent(e); self.grow()
+    def showEvent(self, e): super().showEvent(e); QTimer.singleShot(0, self.grow)
+
+    def grow(self):
+        try:
+            wrap_rows(self.page, self.viewport().width()); grow_tables(self.page, self.viewport().height())
+        except RuntimeError: pass
+
+
+def grow_tables(page, h):
+    ts = [t for t in page.findChildren(QTableView) if t.isVisibleTo(page) and not isinstance(t.window(), QDialog)]
+    seen = {}
+    for t in ts: seen.setdefault(t.parentWidget(), []).append(t)
+    for t in ts:
+        if t.maximumHeight() < 16777215 and not getattr(t, "_grown", False): continue        # ارتفاع متحدد بالقصد
+        if not hasattr(t, "_min0"): t._min0 = t.minimumHeight()
+        alone = len(ts) == 1
+        t.setMinimumHeight(max(t._min0, int(h * (0.62 if alone else 0.45)), 240)); t._grown = True
+
+
+def wrap_rows(page, width):
+    """صف أزرار/فلاتر أعرض من الشاشة بينقسم على صفين (أو أكتر) بدل ما يتقطع."""
+    for q in page.findChildren(QLineEdit):
+        if "بحث" in (q.placeholderText() or "") and q.minimumWidth() < 190 and q.maximumWidth() > 190: q.setMinimumWidth(190)
+    for v in [x for x in page.findChildren(QVBoxLayout)]:
+        i = 0
+        while i < v.count():
+            h = v.itemAt(i).layout(); i += 1
+            if not isinstance(h, QHBoxLayout) or h.count() < 3: continue
+            own = v.parentWidget(); lost = 0                    # الهوامش اللي بين الصفحة والصف ده
+            while own is not None:
+                l = own.layout(); m = l.contentsMargins() if l else None
+                lost += (m.left() + m.right()) if m else 0
+                if own is page: break
+                own = own.parentWidget()
+            room = width - lost - 8
+            if h.minimumSize().width() <= room: continue
+            sp = max(h.spacing(), 0); used = 0; cut = None
+            for k in range(h.count()):
+                w = h.itemAt(k).minimumSize().width()
+                if w and used and used + sp + w > room: cut = k; break
+                used += (sp if used and w else 0) + w
+            if not cut or any(isinstance(h.itemAt(k).widget(), QLabel) and k == cut - 1 for k in range(h.count())) and cut > 1: cut = (cut or 1) - 1 or cut
+            if not cut: continue
+            nh = QHBoxLayout(); nh.setSpacing(h.spacing())
+            while h.count() > cut:
+                st = h.stretch(cut); it = h.takeAt(cut)
+                if it.widget() is not None: nh.addWidget(it.widget(), st)
+                elif it.layout() is not None: nh.addLayout(it.layout(), st)
+                else: nh.addStretch(max(st, 1)) if it.expandingDirections() & Qt.Horizontal else nh.addSpacing(it.sizeHint().width())
+            nh.addStretch(1); v.insertLayout(i, nh)             # والصف الجديد نفسه بيتراجع في اللفة الجاية
+
+
+def page(w): return PageScroll(w)
+
+
+# ------------------------------------------------------------------ النوافذ المنبثقة
+def fit_dialog(d):
+    if getattr(d, "_fit_done", False) or isinstance(d, (QMessageBox, QFileDialog, QInputDialog, QProgressDialog)): return
+    d._fit_done = True; lay = d.layout(); scr = d.screen() or QApplication.primaryScreen()
+    if lay is None or scr is None or d.windowState() & Qt.WindowFullScreen: return
+    av = scr.availableGeometry(); mh, mw = av.height() - 44, av.width() - 16
+    hint, mn = lay.sizeHint(), lay.totalMinimumSize()
+    want = QSize(max(d.width(), min(hint.width(), mw)), max(d.height(), min(hint.height(), mh)))
+    small = [t for t in d.findChildren(QTableView) if t.minimumHeight() < 220 and t.maximumHeight() == 16777215]
+    for t in small: t.setMinimumHeight(220)                     # جدول البنود جوه النافذة مايبقاش شريط صغير
+    lay.invalidate(); lay.activate(); mn = lay.totalMinimumSize()
+    if mn.height() > mh or mn.width() > mw or hint.height() > mh:
+        foot = None
+        if isinstance(lay, QVBoxLayout) and lay.count() > 1:    # صف الأزرار الأخير يفضل ثابت تحت
+            it = lay.itemAt(lay.count() - 1); x, l = it.widget(), it.layout()
+            if isinstance(x, QDialogButtonBox) or (isinstance(l, QHBoxLayout) and any(isinstance(l.itemAt(i).widget(), QPushButton) for i in range(l.count()))):
+                foot = x or l; lay.takeAt(lay.count() - 1)
+        inner = QWidget(); inner.setObjectName("dlginner"); m = lay.contentsMargins()
+        inner.setLayout(lay)                                    # بينقل كل العناصر معاه
+        sc = QScrollArea(); sc.setObjectName("dlgscroll"); sc.setFrameShape(QFrame.NoFrame); sc.setWidgetResizable(True); sc.setWidget(inner)
+        out = QVBoxLayout(d); out.setContentsMargins(0, 0, 0, 0); out.setSpacing(0); out.addWidget(sc, 1)
+        if foot is not None:
+            f = QHBoxLayout(); f.setContentsMargins(m.left(), 8, m.right(), 10); out.addLayout(f)
+            f.addWidget(foot) if isinstance(foot, QWidget) else f.addLayout(foot)
+        d._fit_scroll = sc
+        if d.maximumHeight() < 16777215: d.setMaximumHeight(max(d.maximumHeight(), 200))
+        d.setMinimumSize(min(d.minimumWidth(), mw), min(d.minimumHeight(), mh))
+    d.setMinimumSize(min(d.minimumWidth(), mw), min(d.minimumHeight(), mh))
+    d.resize(min(want.width(), mw), min(want.height(), mh))
+    g = d.frameGeometry()
+    if not av.contains(g): d.move(max(av.left() + 4, min(d.x(), av.right() - d.width() - 4)), max(av.top() + 4, min(d.y(), av.bottom() - d.height() - 36)))
+
+
+# ------------------------------------------------------------------ المراقب العام
+class _Watcher(QObject):
+    def eventFilter(self, o, ev):
+        k = ev.type()
+        if k == QEvent.Type.Show:
+            if isinstance(o, QTableView):
+                if not getattr(o, "_fit_on", False): _watch(o)
+                _later(o)
+            elif isinstance(o, QDialog):
+                try: fit_dialog(o)
+                except Exception: pass
+        elif k == QEvent.Type.Resize:
+            if isinstance(o, QTableView) and getattr(o, "_fit_on", False): _later(o)
+        elif k == QEvent.Type.Wheel:                             # العجلة فوق قايمة/رقم/تاريخ تحرّك الصفحة، ماتغيّرش القيمة بالغلط
+            if isinstance(o, (QComboBox, QAbstractSpinBox, QSlider)): ev.ignore(); return True
+        return False
+
+
+def install(app):
+    app._fit = _Watcher(app); app.installEventFilter(app._fit)

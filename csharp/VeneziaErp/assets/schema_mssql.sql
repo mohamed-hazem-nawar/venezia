@@ -478,6 +478,7 @@ CREATE TABLE routing_lines (
 	discount FLOAT NOT NULL, 
 	net FLOAT NOT NULL, 
 	notes NVARCHAR(200) NOT NULL, 
+	est_notes NVARCHAR(200) NOT NULL, 
 	sort INTEGER NOT NULL, 
 	PRIMARY KEY (id)
 );
@@ -1383,4 +1384,25 @@ CREATE TABLE delivery_lines (
 	FOREIGN KEY(delivery_id) REFERENCES deliveries (id), 
 	FOREIGN KEY(permit_line_id) REFERENCES permit_lines (id), 
 	FOREIGN KEY(item_id) REFERENCES items (id)
+);
+
+--GO--
+
+IF OBJECT_ID(N'trash', N'U') IS NULL
+CREATE TABLE trash (
+	id INTEGER NOT NULL IDENTITY, 
+	at DATETIME NOT NULL, 
+	username NVARCHAR(60) NOT NULL, 
+	mode NVARCHAR(10) NOT NULL, 
+	section NVARCHAR(80) NOT NULL, 
+	kind NVARCHAR(60) NOT NULL, 
+	title NVARCHAR(300) NOT NULL, 
+	reason NVARCHAR(300) NOT NULL, 
+	table_name NVARCHAR(60) NOT NULL, 
+	row_id INTEGER NOT NULL, 
+	payload NTEXT NOT NULL, 
+	old BIT NOT NULL, 
+	restored_at DATETIME NULL, 
+	restored_by NVARCHAR(60) NOT NULL, 
+	PRIMARY KEY (id)
 );

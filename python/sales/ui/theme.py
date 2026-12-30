@@ -31,6 +31,21 @@ def _check_svg():
 
 CHECK_SVG = _check_svg()
 
+
+def _arrow_svg():
+    """سهم القوايم المنسدلة — من غيره القايمة بتبان خانة كتابة عادية"""
+    import os, tempfile
+    p = os.path.join(tempfile.gettempdir(), "venezia_arrow.svg")
+    try:
+        if not os.path.exists(p):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="#7A1026" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    except OSError: pass
+    return p.replace("\\", "/")
+
+
+ARROW_SVG = _arrow_svg()
+
 QSS = f"""
 QCheckBox {{ spacing: 8px; }}
 QCheckBox::indicator {{ width: 18px; height: 18px; border: 2px solid #94A3B8; border-radius: 5px; background: white; }}
@@ -53,10 +68,11 @@ QComboBox QAbstractItemView {{ background: white; color: #0F172A; border: 1px so
 QWidget {{ background: {BG}; color: #0F172A; }}
 QDialog, QMainWindow {{ background: {BG}; }}
 QLineEdit, QComboBox, QDateEdit, QDoubleSpinBox, QSpinBox, QTextEdit, QPlainTextEdit {{
-    background: white; border: 1px solid #CBD5E1; border-radius: 9px; padding: 6px 10px; min-height: 24px; }}
+    background: white; border: 1px solid #CBD5E1; border-radius: 8px; padding: 4px 8px; min-height: 23px; }}
 QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QTextEdit:focus, QDoubleSpinBox:focus {{ border: 1px solid {PRIMARY}; }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
-QPushButton {{ background: white; border: 1px solid {BORDER}; border-radius: 10px; padding: 8px 16px; color: #334155; font-weight: 600; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox::down-arrow {{ image: url({ARROW_SVG}); width: 15px; height: 15px; }}
+QPushButton {{ background: white; border: 1px solid {BORDER}; border-radius: 9px; padding: 5px 11px; color: #334155; font-weight: 600; }}
 QPushButton:hover {{ background: #F1F5F9; }}
 QPushButton:disabled {{ color: #94A3B8; background: #F8FAFC; }}
 QPushButton#primary {{ background: {PRIMARY}; color: white; border: none; }}
@@ -73,7 +89,17 @@ QFrame#segbox {{ background: #F1F5F9; border-radius: 10px; }}
 QTableView, QTableWidget {{ background: white; alternate-background-color: #FAFBFC; gridline-color: #CBD5E1;
     border: 1px solid {BORDER}; border-radius: 14px; selection-background-color: #FCE7EC; selection-color: #0F172A; }}
 QTableView::item, QTableWidget::item {{ border-right: 1px solid #E2E8F0; padding: 2px 6px; }}
-QHeaderView::section {{ background: #EEF2F7; color: #334155; padding: 9px 8px; border: none; border-right: 1px solid {BORDER}; border-bottom: 1px solid {BORDER}; font-weight: 700; }}
+QHeaderView::section {{ background: #EEF2F7; color: #334155; padding: 7px 5px; border: none; border-right: 1px solid {BORDER}; border-bottom: 1px solid {BORDER}; font-weight: 700; }}
+QScrollBar:vertical {{ background: #E8EDF3; width: 13px; margin: 0; border-radius: 6px; }}
+QScrollBar:horizontal {{ background: #E8EDF3; height: 13px; margin: 0; border-radius: 6px; }}
+QScrollBar::handle {{ background: #94A3B8; border-radius: 5px; margin: 2px; }}
+QScrollBar::handle:vertical {{ min-height: 36px; }}
+QScrollBar::handle:horizontal {{ min-width: 36px; }}
+QScrollBar::handle:hover {{ background: {PRIMARY}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
+QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar::right-arrow {{ width: 0; height: 0; border: none; background: none; }}
+QAbstractScrollArea::corner {{ background: transparent; border: none; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QGroupBox {{ background: white; border: 1px solid {BORDER}; border-radius: 14px; margin-top: 16px; padding: 14px; font-weight: bold; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top right; margin-right: 16px; padding: 0 6px; color: #0F172A; background: {BG}; }}
 QGroupBox QLabel, QGroupBox QCheckBox, QGroupBox QRadioButton {{ background: transparent; }}

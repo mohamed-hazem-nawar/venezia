@@ -197,7 +197,7 @@ class PurchaseInvoiceDialog(QDialog):
         self.tf = QLabel(""); _tafqeet_row(self.tf); v.addWidget(self.tf)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("💾 حفظ الإذن", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
-        self.recalc()
+        self._on_deal_changed()                             # نسبة النوع المختار من الأول — غير كده الإذن بيتسجل بخصم 0% ومايظهرش في نموذج 41
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_F2:
@@ -313,7 +313,7 @@ class PurchaseJournalPage(QWidget):
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
         title = f"يومية مشتريات {KINDS.get(self.KIND, self.KIND)}"
         v.addWidget(cw.banner(title, "تسجيل ومتابعة فواتير المشتريات واحتساب ض.ق.م والخصم أ.ت.ص (نموذج 41)",
-                              [theme.btn("➕ تسجيل فاتورة جديدة", "primary", self.new)], color=COLOR))
+                              [theme.btn("➕ إذن إضافة جديد", "primary", self.new)], color=COLOR))
         self.k = cw.Kpis(5); v.addWidget(self.k)
         self.dr = cw.DateRange(all_dates=True, on_change=self.reload); v.addWidget(self.dr)
         b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("🚫 إلغاء فاتورة", "", self.cancel))

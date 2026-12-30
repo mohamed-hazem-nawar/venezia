@@ -44,6 +44,8 @@ Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 [Icons]
 Name: "{commondesktop}\{#AppName}"; Filename: "{app}\VeneziaErp.exe"
 Name: "{group}\{#AppName}"; Filename: "{app}\VeneziaErp.exe"
+; وسيط التوقيع (جهاز التوكن بس)
+Name: "{group}\وسيط التوقيع (الضرائب)"; Filename: "{app}\VeneziaErp.exe"; Parameters: "--agent"
 
 [Run]
 Filename: "{app}\VeneziaErp.exe"; Description: "تشغيل البرنامج الآن"; Flags: nowait postinstall skipifsilent

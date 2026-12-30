@@ -21,6 +21,7 @@ public class ItemDialog : Window
     readonly bool _gs1Only;
     readonly Dictionary<string, TextBox> _text = new();
     readonly Dictionary<string, TextBox> _num = new();
+    readonly Dictionary<string, TextBox> _cft = new(); readonly Dictionary<string, ComboBox> _cfl = new();   // الحقول الإضافية
     readonly CheckBox _active = new() { Content = "نشط", IsChecked = true };
     readonly TextBlock _err = new() { Foreground = Brushes.Crimson, Margin = new Thickness(0, 4, 0, 0) };
     public bool Saved { get; private set; }
@@ -83,6 +84,8 @@ public class ItemDialog : Window
         N("meters_per_box", "📦  المتر المربع في الكرتونة"); N("price", "💵  سعر المتر (ج.م)");
         T("pricing_spec", "📋  مواصفات التسعير"); T("gs1", "🔖  باركود GS1");
 
+        foreach (var d in Data.Fin.CfDefs("item")) { if (d.IsList) { var c = new ComboBox { ItemsSource = d.Choices.Prepend("").ToList(), SelectedIndex = 0, MinHeight = 38, HorizontalAlignment = HorizontalAlignment.Stretch }; _cfl[d.Label] = c; AddRow(d.Label, c); } else { var tb = MkInput(); _cft[d.Label] = tb; AddRow(d.Label, tb); } }
+
         // صف «نشط» (خانة في العمود الشمال، العمود اليمين فاضي)
         form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         Grid.SetRow(_active, r); Grid.SetColumn(_active, 1);
@@ -120,7 +123,7 @@ public class ItemDialog : Window
         {
             foreach (var (k, w) in _text) if (k != "gs1") w.IsEnabled = false;
             foreach (var w in _num.Values) w.IsEnabled = false;
-            _active.IsEnabled = false;
+            _active.IsEnabled = false; foreach (var w in _cft.Values) w.IsEnabled = false; foreach (var w in _cfl.Values) w.IsEnabled = false;
             _text["gs1"].Focus();
         }
 
@@ -128,38 +131,25 @@ public class ItemDialog : Window
         {
             foreach (var w in _text.Values) w.IsEnabled = false;
             foreach (var w in _num.Values) w.IsEnabled = false;
-            _active.IsEnabled = false;
+            _active.IsEnabled = false; foreach (var w in _cft.Values) w.IsEnabled = false; foreach (var w in _cfl.Values) w.IsEnabled = false;
         }
     }
 
     void LoadItem(long id)
     {
-        var it = Data.Db.ItemFullById(id);
-        if (it == null) return;
-        _text["code"].Text = it.Code; _text["gs1"].Text = it.Gs1; _text["name"].Text = it.Name; _text["size"].Text = it.Size;
-        _text["kind"].Text = it.Kind; _text["sorting"].Text = it.Sorting;
-        _text["pricing_spec"].Text = it.PricingSpec; _text["color"].Text = it.Color;
-        _num["meters_per_box"].Text = it.MetersPerBox.ToString("0.###");
-        _num["price"].Text = it.Price.ToString("0.##");
-        _active.IsChecked = it.Active;
+        var it = Data.Fin.Sa.Item(id); foreach (var (k, c) in new[] { ("code", "code"), ("gs1", "gs1"), ("name", "name"), ("size", "size"), ("kind", "kind"), ("sorting", "sorting"), ("pricing_spec", "spec"), ("color", "color") }) _text[k].Text = it.S(c);
+        var inv = System.Globalization.CultureInfo.InvariantCulture; _num["meters_per_box"].Text = it.D("mpb").ToString("0.###", inv); _num["price"].Text = it.D("price").ToString("0.##", inv); _active.IsChecked = it.B("active"); var x = Data.Fin.Sa.Extra(it.S("extra")); string V(string l) => x.TryGetValue("item:" + l, out var v) ? v : x.GetValueOrDefault(l, "");
+        foreach (var (l, w) in _cft) w.Text = V(l); foreach (var (l, w) in _cfl) { var o = ((List<string>)w.ItemsSource!); if (V(l) != "" && !o.Contains(V(l))) w.ItemsSource = o = o.Append(V(l)).ToList(); w.SelectedItem = V(l); }
     }
-
-    static double Num(string? s) => double.TryParse((s ?? "").Trim(), out var v) ? v : 0;
-
     void Save()
     {
-        var it = new Data.Db.ItemFull
+        try
         {
-            Id = _itemId,
-            Code = (_text["code"].Text ?? "").Trim(), Gs1 = (_text["gs1"].Text ?? "").Trim(), Name = (_text["name"].Text ?? "").Trim(),
-            Size = (_text["size"].Text ?? "").Trim(), Kind = (_text["kind"].Text ?? "").Trim(),
-            Sorting = (_text["sorting"].Text ?? "").Trim(), PricingSpec = (_text["pricing_spec"].Text ?? "").Trim(), Color = (_text["color"].Text ?? "").Trim(),
-            MetersPerBox = Num(_num["meters_per_box"].Text), Price = Num(_num["price"].Text),
-            Active = _active.IsChecked == true,
-        };
-        string? err = Data.Db.SaveItem(it);
-        if (err != null) { _err.Text = err; return; }
-        Saved = true; Close();
+            var v = _text.ToDictionary(k => k.Key, k => (object?)(k.Value.Text ?? "")); foreach (var (k, w) in _num) { double d = Data.Fin.ToNumber(w.Text); if (d < 0) throw new Data.FinError("الأرقام ماينفعش بالسالب"); v[k] = d; } v["active"] = _active.IsChecked == true;
+            var cf = _cft.ToDictionary(k => "item:" + k.Key, k => (k.Value.Text ?? "").Trim()); foreach (var (l, w) in _cfl) cf["item:" + l] = w.SelectedItem as string ?? ""; Data.Fin.Sa.SaveItem(_itemId, v, cf, Session.Name); Saved = true; Close();
+        }
+        catch (Data.FinError e) { _err.Text = e.Message; }
+        catch (Exception e) { _err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; }
     }
 
     static void Style(Button b, bool primary)

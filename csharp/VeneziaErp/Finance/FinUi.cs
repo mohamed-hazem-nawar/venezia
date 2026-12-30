@@ -1,0 +1,193 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using VeneziaErp.Data;
+
+namespace VeneziaErp;
+
+/// <summary>عناصر واجهة المالية: أزرار/بانر/كروت/فترة/حقول/شبكة بنود/نوافذ — نظير cycle_widgets + theme.</summary>
+public static class Ui
+{
+    public static IBrush C(string hex) => new SolidColorBrush(Color.Parse(hex));
+    /// <summary>الأرقام السالبة لازم علامة اتجاه عشان الناقص يبان على الشمال وسط النص العربي.</summary>
+    public static string Money(double v) => v < 0 ? "\u200E" + Fin.M(v) : Fin.M(v);
+    public static string Qty(double v) => v == 0 ? "0" : v.ToString("#,##0.##", CultureInfo.InvariantCulture);
+
+    public static Button Btn(string text, string kind, Action run)
+    {
+        var (bg, fg, br) = kind switch { "primary" => ("#2B6CFF", "#FFFFFF", "#2B6CFF"), "green" => ("#15803D", "#FFFFFF", "#15803D"), "blue" => ("#1D4ED8", "#FFFFFF", "#1D4ED8"), "danger" => ("#C0392B", "#FFFFFF", "#C0392B"), "amber" => ("#B45309", "#FFFFFF", "#B45309"), "excel" => ("#F0FDF4", "#166534", "#BBF7D0"), _ => ("#FFFFFF", "#334155", "#CBD5E1") };
+        var b = new Button { Content = text, Background = C(bg), Foreground = C(fg), BorderBrush = C(br), BorderThickness = new Thickness(1), Padding = new Thickness(13, 8), CornerRadius = new CornerRadius(8), FontWeight = FontWeight.SemiBold, FontSize = 13, Margin = new Thickness(0, 0, 7, 7) };
+        b.Click += (_, _) => run(); return b;
+    }
+    public static TextBlock Text(string t, double size = 13, string color = "#1C2635", bool bold = false) => new() { Text = t, FontSize = size, Foreground = C(color), FontWeight = bold ? FontWeight.Bold : FontWeight.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    public static TextBlock Hint(string t) => Text(t, 12.5, "#475569");
+
+    public static Control Banner(string title, string sub, string color, IEnumerable<Button> btns)
+    {
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var bar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 900 }; foreach (var b in btns) { b.Margin = new Thickness(7, 3, 0, 3); bar.Children.Add(b); }
+        g.Children.Add(new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { Text(title, 17, "#FFFFFF", true), Text(sub, 12.5, "#E2E8F0") } }); Grid.SetColumn(bar, 1); g.Children.Add(bar);
+        return new Border { Background = C(color), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 7), Child = g };
+    }
+    public static void Kpis(Grid host, params (string Label, string Value, string Color)[] items)
+    {
+        host.Children.Clear(); host.ColumnDefinitions.Clear(); int i = 0;
+        foreach (var (l, v, c) in items)
+        {
+            host.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            var b = new Border { Background = Brushes.White, BorderBrush = C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Margin = new Thickness(i == 0 ? 0 : 5, 0, i == items.Length - 1 ? 0 : 5, 0), ClipToBounds = true,
+                Child = new DockPanel { Children = { new Border { Width = 5, Background = C(c), [DockPanel.DockProperty] = Dock.Left }, new StackPanel { Margin = new Thickness(11, 4), Children = { Text(v, 16.5, c, true), Text(l, 12.5, "#64748B") } } } } };
+            Grid.SetColumn(b, i++); host.Children.Add(b);
+        }
+    }
+
+    /// <summary>خانة تكتب فيها أو تختار (QComboBox editable): اقتراحات + زرار قايمة ببحث.</summary>
+    public sealed class Combo : Grid
+    {
+        public readonly AutoCompleteBox Box; readonly Button _b; Func<IEnumerable<string>> _items; public event Action? Changed;
+        public Combo(Func<IEnumerable<string>> items, string value = "", string watermark = "اختار من القايمة أو اكتب", string title = "اختيار")
+        {
+            _items = items; ColumnDefinitions = new ColumnDefinitions("*,Auto"); Box = new AutoCompleteBox { Text = value, Watermark = watermark, FilterMode = AutoCompleteFilterMode.Contains, MinimumPrefixLength = 1, ItemsSource = items().ToList(), MinWidth = 60, HorizontalAlignment = HorizontalAlignment.Stretch };
+            Box.TextChanged += (_, _) => Changed?.Invoke(); _b = new Button { Content = "▾", Padding = new Thickness(9, 6), Margin = new Thickness(4, 0, 0, 0), Background = C("#EEF2FB"), VerticalAlignment = VerticalAlignment.Stretch }; ToolTip.SetTip(_b, "القايمة (F2)"); _b.Click += (_, _) => Open(title);
+            KeyDown += (_, e) => { if (e.Key == Key.F2 && _b.IsEnabled) { e.Handled = true; Open(title); } }; Children.Add(Box); SetColumn(_b, 1); Children.Add(_b);
+        }
+        public string Value { get => (Box.Text ?? "").Trim(); set => Box.Text = value; }
+        public void SetItems(Func<IEnumerable<string>> f) { _items = f; Box.ItemsSource = f().ToList(); }
+        void Open(string title) { if (TopLevel.GetTopLevel(this) is Window w) { var p = new Picker(title, _items().Where(x => x != "").Distinct().Select(x => (x, false)).ToList(), false); p.Done += r => { if (r.Count > 0) Box.Text = r[0]; }; _ = p.ShowDialog(w); } }
+    }
+
+    public static CalendarDatePicker DateBox(DateOnly? v) => new() { SelectedDate = (v ?? Fin.Today).ToDateTime(TimeOnly.MinValue), SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "yyyy-MM-dd", FirstDayOfWeek = DayOfWeek.Saturday, MinWidth = 135, HorizontalAlignment = HorizontalAlignment.Stretch };
+    public static DateOnly Val(this CalendarDatePicker d) => d.SelectedDate is DateTime t ? DateOnly.FromDateTime(t) : Fin.Today;
+    public static NumericUpDown Num(double v = 0, double min = 0, double max = 1e12, string fmt = "N2") => new() { Value = (decimal)v, Minimum = (decimal)min, Maximum = (decimal)max, FormatString = fmt, NumberFormat = CultureInfo.InvariantCulture.NumberFormat, ShowButtonSpinner = false, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 70 };
+    public static double Val(this NumericUpDown n) => (double)(n.Value ?? 0);
+}
+
+/// <summary>cw.DateRange: من/إلى + كل التواريخ + السابق/أول أمس/أمس/التالي.</summary>
+public sealed class DateRange : WrapPanel
+{
+    readonly CalendarDatePicker _a, _b; readonly CheckBox _all; bool _mute; readonly Action _go;
+    public DateRange(int back, bool all, Action onChange)
+    {
+        _go = () => { if (!_mute) onChange(); }; _a = Ui.DateBox(Fin.Today.AddDays(-back)); _b = Ui.DateBox(Fin.Today); _all = new CheckBox { Content = "كل التواريخ", IsChecked = all, Margin = new Thickness(8, 0) };
+        void Sync() => _a.IsEnabled = _b.IsEnabled = _all.IsChecked != true; Sync();
+        foreach (var c in new Control[] { Ui.Text("من ", bold: true), _a, Ui.Text("  إلى ", bold: true), _b, _all }) { c.VerticalAlignment = VerticalAlignment.Center; Children.Add(c); }
+        void B(string t, Action f) { var b = Ui.Btn(t, "", f); b.Padding = new Thickness(9, 6); b.FontSize = 12; b.Margin = new Thickness(0, 0, 5, 0); Children.Add(b); }
+        B("◀ السابق", () => Shift(-1)); B("أول أمس", () => Day(-2)); B("أمس", () => Day(-1)); B("التالي ▶", () => Shift(1));
+        _a.SelectedDateChanged += (_, _) => _go(); _b.SelectedDateChanged += (_, _) => _go(); _all.IsCheckedChanged += (_, _) => { Sync(); _go(); };
+    }
+    public DateOnly? D1 => _all.IsChecked == true ? null : _a.Val(); public DateOnly? D2 => _all.IsChecked == true ? null : _b.Val();
+    void Set(DateOnly a, DateOnly b) { _mute = true; _all.IsChecked = false; _a.SelectedDate = a.ToDateTime(TimeOnly.MinValue); _b.SelectedDate = b.ToDateTime(TimeOnly.MinValue); _mute = false; _go(); }
+    public void Day(int off) { var d = Fin.Today.AddDays(off); Set(d, d); }
+    public void All() => _all.IsChecked = true;
+    void Shift(int dir) { if (_all.IsChecked == true) { _all.IsChecked = false; return; } int n = Math.Max(1, _b.Val().DayNumber - _a.Val().DayNumber + 1) * dir; Set(_a.Val().AddDays(n), _b.Val().AddDays(n)); }
+}
+
+/// <summary>TablePicker / PickFromList — بحث واختيار (F2)، واحد أو أكتر.</summary>
+public sealed class Picker : Window
+{
+    public event Action<List<string>>? Done; readonly TextBox _q = new() { Watermark = "🔍 ابحث بأي حاجة…" }; readonly StackPanel _list = new() { Spacing = 1 }; readonly List<(string T, bool On)> _items; readonly HashSet<int> _on = new(); readonly bool _multi;
+    public Picker(string title, List<(string, bool)> items, bool multi)
+    {
+        _items = items; _multi = multi; for (int i = 0; i < items.Count; i++) if (items[i].Item2) _on.Add(i); Title = title; Width = 640; Height = 560; FlowDirection = FlowDirection.RightToLeft; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var all = new CheckBox { Content = "(تحديد الكل)", IsVisible = multi }; all.IsCheckedChanged += (_, _) => { foreach (int i in Hits()) if (all.IsChecked == true) _on.Add(i); else _on.Remove(i); Draw(); }; _q.TextChanged += (_, _) => Draw(); _q.KeyDown += (_, e) => { if (e.Key == Key.Enter) Ok(); };
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) }; if (multi) bar.Children.Add(Ui.Btn("موافق", "primary", Ok)); bar.Children.Add(Ui.Btn("إلغاء", "", Close));
+        var d = new DockPanel { Margin = new Thickness(16) }; var top = new StackPanel { Spacing = 6, Children = { Ui.Text(title, 16, bold: true), _q, all } }; DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bar, Dock.Bottom); d.Children.Add(top); d.Children.Add(bar); d.Children.Add(new ScrollViewer { Content = _list, Margin = new Thickness(0, 8, 0, 0) }); Content = d; Draw(); Opened += (_, _) => _q.Focus(); KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+    }
+    IEnumerable<int> Hits() { string w = (_q.Text ?? "").Trim(); return Enumerable.Range(0, _items.Count).Where(i => _items[i].T.Contains(w, StringComparison.OrdinalIgnoreCase)); }
+    void Draw()
+    {
+        _list.Children.Clear(); var h = Hits().ToList();
+        foreach (int i in h.Take(600))
+            if (_multi) { var c = new CheckBox { Content = _items[i].T, IsChecked = _on.Contains(i) }; c.IsCheckedChanged += (_, _) => { if (c.IsChecked == true) _on.Add(i); else _on.Remove(i); }; _list.Children.Add(c); }
+            else { var b = new Button { Content = _items[i].T, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.White, Padding = new Thickness(10, 7) }; b.Click += (_, _) => Finish(new() { i }); _list.Children.Add(b); }
+        if (h.Count > 600) _list.Children.Add(Ui.Hint($"ظاهر أول 600 من {h.Count} — اكتب في البحث عشان تضيّق."));
+    }
+    public List<int> Chosen { get; private set; } = new();
+    void Ok() { if (_multi) Finish(_on.OrderBy(x => x).ToList()); else { var h = Hits().Take(1).ToList(); if (h.Count > 0) Finish(h); } }
+    void Finish(List<int> ix) { Chosen = ix; Done?.Invoke(ix.Select(i => _items[i].T).ToList()); Close(); }
+}
+
+/// <summary>مجموعة حقول بعمودين — QFormLayout.</summary>
+public sealed class Fields : Grid
+{
+    readonly Dictionary<string, Func<object?>> _get = new(); public readonly Dictionary<string, Control> Ctl = new(); int _n; readonly int _cols;
+    public Fields(int cols = 2) { _cols = cols; for (int i = 0; i < cols; i++) ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star)); }
+    public T Add<T>(string key, string label, T c, Func<object?> get, bool wide = false) where T : Control
+    {
+        if (wide && _n % _cols != 0) _n += _cols - _n % _cols; int r = _n / _cols, k = _n % _cols; while (RowDefinitions.Count <= r) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var sp = new StackPanel { Spacing = 3, Margin = new Thickness(k == 0 ? 0 : 7, 0, k == _cols - 1 || wide ? 0 : 7, 9) }; if (label != "") sp.Children.Add(Ui.Text(label, 12.5, "#334155", true)); sp.Children.Add(c); SetRow(sp, r); SetColumn(sp, k); if (wide) SetColumnSpan(sp, _cols); Children.Add(sp); _n += wide ? _cols : 1; Ctl[key] = c; _get[key] = get; return c;
+    }
+    public TextBox Text(string key, string label, string v = "", string ph = "", bool pass = false, bool wide = false) { var t = new TextBox { Text = v, Watermark = ph }; if (pass) t.PasswordChar = '●'; return Add(key, label, t, () => (t.Text ?? "").Trim(), wide); }
+    public NumericUpDown Money(string key, string label, double v = 0, double min = 0, double max = 1e12, string fmt = "N2") { var n = Ui.Num(v, min, max, fmt); return Add(key, label, n, () => n.Val()); }
+    public CalendarDatePicker Date(string key, string label, DateOnly? v = null) { var d = Ui.DateBox(v); return Add(key, label, d, () => d.Val()); }
+    public ComboBox Select(string key, string label, IEnumerable<string> opts, string? v = null) { var l = opts.ToList(); if (!string.IsNullOrEmpty(v) && !l.Contains(v)) l.Add(v); var c = new ComboBox { ItemsSource = l, SelectedItem = v ?? l.FirstOrDefault(), HorizontalAlignment = HorizontalAlignment.Stretch }; return Add(key, label, c, () => c.SelectedItem as string ?? ""); }
+    public Ui.Combo Combo(string key, string label, Func<IEnumerable<string>> items, string v = "", string ph = "اختار من القايمة أو اكتب") { var c = new Ui.Combo(items, v, ph, label); return Add(key, label, c, () => c.Value); }
+    public CheckBox Check(string key, string label, bool v) { var c = new CheckBox { Content = label, IsChecked = v }; return Add(key, "", c, () => c.IsChecked == true); }
+    public string S(string k) => _get[k]() as string ?? ""; public double N(string k) => (double)(_get[k]() ?? 0.0); public DateOnly D(string k) => (DateOnly)_get[k]()!; public bool B(string k) => (bool)_get[k]()!;
+    public void AddCustom(string entity, Dictionary<string, string>? vals = null) { foreach (var d in Fin.CfDefs(entity)) { string v = vals?.GetValueOrDefault(d.Label) ?? ""; if (d.IsList) Select("cf:" + d.Label, d.Label, d.Choices.Prepend(""), v); else Text("cf:" + d.Label, d.Label, v); } }
+    public Dictionary<string, string> Custom() => _get.Where(x => x.Key.StartsWith("cf:")).ToDictionary(x => x.Key[3..], x => x.Value() as string ?? "");
+}
+
+/// <summary>نافذة إدخال: عناصر + رسالة خطأ جواها (الداتا ماتضيعش) + حفظ/إلغاء.</summary>
+public sealed class Form : Window
+{
+    public readonly StackPanel Body = new() { Spacing = 9 }; readonly TextBlock _err = Ui.Text("", 13, "#B91C1C", true); public bool Ok { get; private set; } public Button? SaveBtn { get; }
+    public Form(string title, double width, string save, Func<Task>? onSave, string cancel = "إلغاء")
+    {
+        Title = title; Width = width; SizeToContent = SizeToContent.Height; MaxHeight = 820; FlowDirection = FlowDirection.RightToLeft; WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Ui.C("#F8F9FC"); FontFamily = new FontFamily("Cairo, Tahoma, Segoe UI"); var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        if (onSave != null) { SaveBtn = Ui.Btn(save, "primary", async () => { _err.Text = ""; SaveBtn!.IsEnabled = false; try { await onSave(); Ok = true; Close(); } catch (FinError e) { _err.Text = e.Message; } catch (Exception e) { _err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; } finally { SaveBtn.IsEnabled = true; } }); bar.Children.Add(SaveBtn); }
+        bar.Children.Add(Ui.Btn(onSave == null ? "إغلاق" : cancel, "", Close)); Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 9, Children = { Ui.Text(title, 17, bold: true), Body, _err, bar } } }; KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+    }
+    public string Error => _err.Text ?? ""; public async Task<bool> Ask(Window owner) { await ShowDialog(owner); return Ok; }
+}
+
+/// <summary>شبكة بنود قابلة للإدخال — VoucherGrid / RoutingGrid / JournalGrid / بنود المشتريات.</summary>
+public sealed class LinesGrid : StackPanel
+{
+    public sealed record Col(string Key, string Title, string Type, double W);   // text / num / main / ledger / sub / code / net
+    sealed class RowUi { public Grid G = null!; public Dictionary<string, Func<object>> Get = new(); public Dictionary<string, Action<object>> Set = new(); public TextBlock? Net; public Ui.Combo? Sub; public string Main = ""; }
+    readonly Col[] _cols; readonly List<RowUi> _rows = new(); readonly StackPanel _body = new(); readonly bool _clamp; readonly int _min; bool _busy; RowUi? _last; readonly Dictionary<string, List<string>> _acc; public Action? Changed;
+    public LinesGrid(Col[] cols, bool clamp = false, int min = 0, bool readOnly = false)
+    {
+        _cols = cols; _clamp = clamp; _min = min; IsEnabled = !readOnly; _acc = Db.AccountTree().GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.SelectMany(x => x.Subs).Select(x => x.Name).ToList()); var h = Row(); h.Background = Ui.C("#334155"); for (int i = 0; i < cols.Length; i++) { var t = Ui.Text(cols[i].Title, 12.5, "#FFFFFF", true); t.Margin = new Thickness(6, 7); t.TextAlignment = TextAlignment.Center; Grid.SetColumn(t, i); h.Children.Add(t); }
+        Children.Add(new Border { BorderBrush = Ui.C("#CBD5E1"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Background = Brushes.White, ClipToBounds = true, Child = new StackPanel { Children = { h, _body } } });
+    }
+    Grid Row() { var g = new Grid(); foreach (var c in _cols) g.ColumnDefinitions.Add(new ColumnDefinition(c.W, GridUnitType.Star)); g.ColumnDefinitions.Add(new ColumnDefinition(38, GridUnitType.Pixel)); return g; }
+    public int Count => _rows.Count;
+    public void AddLine(Dictionary<string, object>? d = null)
+    {
+        var r = new RowUi { G = Row() }; r.G.Margin = new Thickness(0, 1);
+        for (int i = 0; i < _cols.Length; i++)
+        {
+            var c = _cols[i]; Control x; object? v = d?.GetValueOrDefault(c.Key);
+            if (c.Type == "num") { var n = Ui.Num(Convert.ToDouble(v ?? 0.0)); n.ValueChanged += (_, _) => Calc(); r.Get[c.Key] = () => n.Val(); r.Set[c.Key] = o => n.Value = Convert.ToDecimal(o); x = n; }
+            else if (c.Type == "net") { r.Net = Ui.Text("0.00", bold: true); r.Net.TextAlignment = TextAlignment.Center; x = r.Net; }
+            else if (c.Type is "main" or "sub" or "ledger")
+            {
+                Func<IEnumerable<string>> src = c.Type == "main" ? () => _acc.Keys : c.Type == "ledger" ? Fin.LedgerAccountNames : () => _acc.GetValueOrDefault(r.Main) ?? new(); var k = new Ui.Combo(src, v as string ?? "", "", c.Title);
+                if (c.Type == "sub") r.Sub = k; else k.Changed += () => { r.Main = k.Value; r.Sub?.SetItems(() => _acc.GetValueOrDefault(r.Main) ?? new()); Calc(); }; if (c.Type != "sub") r.Main = v as string ?? ""; r.Get[c.Key] = () => k.Value; r.Set[c.Key] = o => k.Value = (string)o; x = k;
+            }
+            else { var t = new TextBox { Text = v as string ?? "" }; t.TextChanged += (_, _) => Calc(); t.GotFocus += (_, _) => _last = r; r.Get[c.Key] = () => (t.Text ?? "").Trim(); r.Set[c.Key] = o => t.Text = (string)o; x = t; }
+            x.Margin = new Thickness(2, 1); Grid.SetColumn(x, i); r.G.Children.Add(x);
+        }
+        var del = new Button { Content = "✕", Padding = new Thickness(8, 5), Background = Brushes.Transparent }; ToolTip.SetTip(del, "حذف السطر"); del.Click += (_, _) => Remove(r); Grid.SetColumn(del, _cols.Length); r.G.Children.Add(del); _rows.Add(r); _body.Children.Add(r.G); Calc();
+    }
+    void Remove(RowUi r) { if (_rows.Count <= _min) return; _rows.Remove(r); _body.Children.Remove(r.G); Calc(); }
+    public void RemoveLast() { if (_rows.Count > 0) Remove(_rows[^1]); }
+    public void Reset(int blanks, IEnumerable<Dictionary<string, object>>? data = null) { _busy = true; _rows.Clear(); _body.Children.Clear(); foreach (var d in data ?? Array.Empty<Dictionary<string, object>>()) AddLine(d); while (_rows.Count < blanks) AddLine(); _busy = false; Calc(); }
+    public void Put(int row, string key, object v) => _rows[row].Set[key](v);
+    public void PutCode(string code) { var r = _last != null && _rows.Contains(_last) && S(_last, "code") == "" ? _last : _rows.FirstOrDefault(x => S(x, "code") == ""); if (r == null) { AddLine(); r = _rows[^1]; } r.Set["code"](code); _last = null; }
+    static string S(RowUi r, string k) => r.Get.TryGetValue(k, out var f) ? f() as string ?? "" : ""; static double N(RowUi r, string k) => r.Get.TryGetValue(k, out var f) ? (double)f() : 0;
+    public List<(Func<string, string> S, Func<string, double> N)> Lines() => _rows.Select(r => ((Func<string, string>)(k => S(r, k)), (Func<string, double>)(k => N(r, k)))).ToList();
+    public double Sum(string key) => Fin.R(_rows.Sum(r => N(r, key))); public double NetOf(double a, double d) => _clamp ? Math.Max(0, Fin.R(a - d)) : Fin.R(a - d); public double Net => Fin.R(_rows.Sum(r => NetOf(N(r, "amount"), N(r, "discount"))));
+    void Calc() { if (_busy) return; foreach (var r in _rows) if (r.Net != null) r.Net.Text = Ui.Money(NetOf(N(r, "amount"), N(r, "discount"))); Changed?.Invoke(); }
+
+    public static LinesGrid Voucher() => new(new Col[] { new("notes", "البيان", "text", 1.7), new("amount", "المبلغ", "num", 1), new("est_bayan", "بيان الاستقطاعات", "text", 1.4), new("discount", "قيمة الاستقطاع", "num", 1), new("main", "ح رئيسي", "main", 1.6), new("sub", "ح فرعي", "sub", 1.4), new("net", "الصافي", "net", .9) });
+    public static LinesGrid Routing(bool ro = false) => new(new Col[] { new("main", "الحساب الرئيسي", "main", 1.7), new("sub", "الحساب الفرعي / مركز التكلفة", "sub", 1.7), new("amount", "المبلغ", "num", 1), new("discount", "خصم / استقطاع", "num", 1), new("net", "الصافي", "net", .9) }, true, 0, ro);
+    public static LinesGrid Journal() => new(new Col[] { new("account", "الحساب", "ledger", 1.7), new("sub", "حساب فرعي / مركز تكلفة", "sub", 1.5), new("debit", "مدين", "num", 1), new("credit", "دائن", "num", 1), new("notes", "بيان", "text", 1.6) }, false, 2);
+    public static LinesGrid Purchase() => new(new Col[] { new("code", "كود الصنف (F2 أو فاضي)", "text", 1.4), new("name", "البيان", "text", 1.8), new("qty", "الكمية", "num", 1), new("unit_cost", "سعر الوحدة", "num", 1) });
+    public List<Fin.Route> Routes() => Lines().Where(l => l.S("main") != "" || l.S("sub") != "" || l.N("amount") != 0).Select(l => new Fin.Route(l.S("main"), l.S("sub"), l.N("amount"), l.N("discount"), NetOf(l.N("amount"), l.N("discount")))).ToList();
+}

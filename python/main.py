@@ -30,6 +30,9 @@ def open_database() -> bool:
 
 
 def main():
+    if "--selftest" in sys.argv:                      # فحص الـ EXE على جهاز افتراضي (قاعدة ci_ بس) — sales/selftest.py
+        from sales import selftest
+        return selftest.run(sys.argv[sys.argv.index("--selftest") + 1])
     # تحديث تلقائي من فولدر السيرفر المحلي — قبل بناء الواجهة.
     # لو فيه نسخة جديدة بيسطّبها ويقفل البرنامج؛ غير كده بيكمّل عادي.
     try:
@@ -41,45 +44,8 @@ def main():
     if sys.platform.startswith("win") and "-platform" not in sys.argv:
         sys.argv += ["-platform", "windows:darkmode=1"]
     app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft)
-    # نجبر الوضع الفاتح كمان على مستوى الـ styleHints — من Qt 6.8 البرنامج بياخد وضع ويندوز الداكن أوتوماتيك
-    try:
-        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-    except Exception:
-        pass
-    app.setStyle("Fusion")   # عشان خلفيات الأزرار (العنابي..) ترسم صح على كل ويندوز — من غيره ستايل ويندوز بيتجاهلها فيطلع زرار أبيض على أبيض
-    # نفرض ألوان فاتحة ثابتة — من غيرها Fusion بياخد ألوان ويندوز، ولو ويندوز على الوضع الداكن البرنامج بيطلع غامق (شاشات سمرة)
-    from PySide6.QtGui import QPalette, QColor
-    pal = QPalette()
-    pal.setColor(QPalette.Window, QColor("#F8FAFC")); pal.setColor(QPalette.WindowText, QColor("#0F172A"))
-    pal.setColor(QPalette.Base, QColor("#FFFFFF")); pal.setColor(QPalette.AlternateBase, QColor("#F1F5F9"))
-    pal.setColor(QPalette.ToolTipBase, QColor("#FFFFFF")); pal.setColor(QPalette.ToolTipText, QColor("#0F172A"))
-    pal.setColor(QPalette.Text, QColor("#0F172A")); pal.setColor(QPalette.PlaceholderText, QColor("#94A3B8"))
-    pal.setColor(QPalette.Button, QColor("#F1F5F9")); pal.setColor(QPalette.ButtonText, QColor("#0F172A"))
-    pal.setColor(QPalette.Highlight, QColor("#2563EB")); pal.setColor(QPalette.HighlightedText, QColor("#FFFFFF"))
-    pal.setColor(QPalette.Link, QColor("#2563EB"))
-    pal.setColor(QPalette.Disabled, QPalette.Text, QColor("#94A3B8")); pal.setColor(QPalette.Disabled, QPalette.ButtonText, QColor("#94A3B8"))
-    pal.setColor(QPalette.Disabled, QPalette.WindowText, QColor("#94A3B8"))
-    app.setPalette(pal)
-    app.setStyleSheet(theme.QSS)
-
-    # ضمان: على بعض الأجهزة الـ QSS الأساسي مابيوصلش للنوافذ المنبثقة (ديالوجات) فبتطلع سودا.
-    # نجبر الستايل الفاتح + خلفية معتمة على كل ديالوج أول ما يتفتح — ده بيتحط على النافذة نفسها فمضمون.
-    from PySide6.QtCore import QObject, QEvent
-    from PySide6.QtWidgets import QDialog
-
-    class _ForceLightDialogs(QObject):
-        def eventFilter(self, obj, ev):
-            try:
-                if ev.type() == QEvent.Type.Show and isinstance(obj, QDialog):
-                    obj.setAttribute(Qt.WA_TranslucentBackground, False)
-                    if not obj.styleSheet():
-                        obj.setStyleSheet(theme.QSS)
-            except Exception:
-                pass
-            return False
-
-    app._force_light = _ForceLightDialogs()
-    app.installEventFilter(app._force_light)
+    from sales.ui import light; light.install(app)      # ألوان فاتحة ثابتة على كل الشاشات والنوافذ — مهما كان وضع ويندوز
+    from sales.ui import fit; fit.install(app)          # سكرول + أعمدة متناسقة + نوافذ على قد الشاشة في البرنامج كله
 
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
@@ -87,7 +53,7 @@ def main():
     if "--kiosk" in sys.argv:                       # كيسة محطة الحضور — تفتح لوحدها في وضع الكارت
         from sales.services import get_setting
         from sales.ui.hr_pages import _KioskWindow
-        station = get_setting("kiosk_station", "") or None
+        station = next((a[10:] for a in sys.argv if a.startswith("--station=")), "") or get_setting("kiosk_station", "") or None
         app.setQuitOnLastWindowClosed(True)
         w = _KioskWindow(None, station)             # user=None → الخروج بأي حساب معتمد
         w.showFullScreen()

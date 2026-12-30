@@ -1,0 +1,9 @@
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>{{ title }}</title><style>
+@page{size:A4 portrait;margin:10mm}body{font-family:Tahoma,"Segoe UI",sans-serif;font-size:11pt;color:#111;max-width:200mm;margin:0 auto;padding:12px}
+.tb{display:flex;gap:8px;margin-bottom:14px}.tb button{padding:9px 20px;font:bold 11pt Tahoma;border:1px solid #CBD5E1;border-radius:8px;background:#fff;cursor:pointer}.tb button:first-child{background:#7A1026;color:#fff}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.bar{text-align:center;color:#fff;padding:5px;margin:7px 0;font-weight:bold}.cut{text-align:center;color:#64748B;font-size:9pt;border-top:2px dashed #475569;margin:10px 0 8px;padding-top:3px}
+.g{border-collapse:collapse}.g td{border:1px solid #94A3B8;padding:7px}
+.rc{border:2px solid #0F766E;border-radius:12px;padding:16px 22px;margin:0 0 16px}.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0F766E;padding-bottom:8px;margin-bottom:12px}.co{font-size:17pt;font-weight:bold;color:#0F766E}.ti{font-size:13pt;font-weight:bold}.lbl{background:#0F766E;color:#fff;padding:4px 14px;border-radius:7px;font-weight:bold}
+.rw{margin:10px 0;font-size:11.5pt}.rw span{color:#555;margin-left:8px}.rw b{margin-left:26px}.amt b{font-size:15pt;color:#0F766E}.sg{display:flex;justify-content:space-between;margin-top:30px;font-weight:bold}
+.f41{border-collapse:collapse;font-size:9.5pt}.f41 td,.f41 th{border:1px solid #333;padding:4px;text-align:center}.f41 th{background:#E5E7EB}.f41 .r{text-align:right}.f41 .l{text-align:left}.f41 .tot{background:#F3F4F6;font-weight:bold}
+@media print{.tb{display:none}body{padding:0}}</style></head><body><div class="tb"><button onclick="window.print()">🖨 طباعة / PDF</button><button onclick="window.close();history.back()">إغلاق</button></div>{{ body|safe }}</body></html>

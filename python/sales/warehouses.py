@@ -265,8 +265,9 @@ def set_opening(item_id, wid, boxes=0.0, qty=0.0, date=None, user_name=""):
 def import_opening(wid):
     """استيراد أرصدة أول المدة من Excel: أعمدة كود الصنف / الكمية / م² / التاريخ.
     يرجّع importer(path, apply) المتوافق مع import_dialog.run."""
-    from .services import _rows, _t, _f, _date
+    from .services import _rows, _t, _f, _date, _counts_only
     def importer(path, apply=True):
+        only = _counts_only(wid)                             # مخزن بالعدد: الكمية = العدد
         new = 0; errors = []; preview = []
         with db.session() as s:
             for n, row in enumerate(_rows(path, ("كود الصنف",)), start=2):
@@ -282,6 +283,7 @@ def import_opening(wid):
                 d = _date(_pick(row, "التاريخ")) or dt.date(dt.date.today().year, 1, 1)
                 if not boxes and not qty:
                     errors.append(f"سطر {n}: مفيش كمية"); continue
+                if only: qty = qty or boxes; boxes = boxes or qty
                 preview.append(dict(code=code, boxes=boxes, qty=qty, date=str(d))); new += 1   # يتحسب في المعاينة كمان (عشان نافذة الاستيراد تعرض العدد الصح)
                 if apply:
                     s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
@@ -294,8 +296,9 @@ def import_opening(wid):
 def import_moves(wid):
     """استيراد حركات مخزنية (وارد/منصرف) للمخزن: كود الصنف / نوع الحركة / الكمية / م² / التاريخ / البيان.
     نوع الحركة لو فيه «صرف/منصرف/خصم» → منصرف (−)، غير كده وارد (+)."""
-    from .services import _rows, _t, _f, _date
+    from .services import _rows, _t, _f, _date, _counts_only
     def importer(path, apply=True):
+        only = _counts_only(wid)                             # مخزن بالعدد: الكمية = العدد
         new = 0; errors = []; preview = []
         with db.session() as s:
             for n, row in enumerate(_rows(path, ("كود الصنف",)), start=2):
@@ -314,6 +317,7 @@ def import_moves(wid):
                 note = _t(_pick(row, "البيان", "ملاحظة", "الجهة")) or ""
                 if not boxes and not qty:
                     errors.append(f"سطر {n}: مفيش كمية"); continue
+                if only: qty = qty or boxes; boxes = boxes or qty
                 preview.append(dict(code=code, kind=kind, boxes=boxes, qty=qty, date=str(d))); new += 1   # يتحسب في المعاينة كمان
                 if apply:
                     s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,

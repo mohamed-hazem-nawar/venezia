@@ -345,7 +345,7 @@ def bulk_update_prices(field, mode, amount, category="", ids=None, user=""):
     with db.session() as s:
         q = s.query(Item).filter(Item.active == True)  # noqa: E712
         if ids:
-            q = q.filter(Item.id.in_(list(ids)))
+            q = q.filter(db.many(Item.id, list(ids)))
         elif category:
             q = q.filter(Item.category == category)
         for it in q.all():
@@ -474,6 +474,8 @@ def delete_draft(invoice_id):
     with db.session() as s:
         inv = s.get(Invoice, invoice_id)
         if inv.status != "مسودة": raise ValueError("الحذف للمسودات بس — الفاتورة النهائية بتتلغي")
+        from .models import Delivery
+        if s.scalar(select(func.count(Delivery.id)).where(Delivery.invoice_id == inv.id)): raise ValueError("المسودة دي تبع إذن تسليم — ألغيها من المراجعة أو ألغي الإذن")
         s.delete(inv); s.commit()
 
 
@@ -611,7 +613,7 @@ def invoices_export_data(invoice_ids):
     """بيرجّع شيتين: الفواتير + بنودها (لتصدير فاتورة واحدة أو أكتر)"""
     from sqlalchemy.orm import selectinload
     with db.session() as s:
-        invs = list(s.scalars(select(Invoice).where(Invoice.id.in_(list(invoice_ids)))
+        invs = list(s.scalars(select(Invoice).where(db.many(Invoice.id, list(invoice_ids)))
                               .options(selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.warehouse))
                               .order_by(Invoice.date, Invoice.id)))
         heads = [[i.number, i.date.isoformat(), i.customer.name, i.customer.tax_id, i.warehouse.name if i.warehouse else "",
@@ -640,12 +642,18 @@ def _post_stock(s, inv, user_name="", reverse=False):
                         kind=kind, invoice_id=inv.id, notes=inv.number, created_by=user_name))
 
 
+def _counts_only(warehouse_id):
+    """المخزن بيتحسب بالعدد/الوزن بس (كل المخازن ما عدا الإنتاج التام اللي ليه كرتونة ومتر)."""
+    with db.session() as s: w = s.get(Warehouse, int(warehouse_id)); return bool(w and w.kind and w.kind != "finished")
+
+
 def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=None, notes="", user_name="",
                    supplier="", ref_no="", unit_cost=0.0):
     """إضافة رصيد يدوي: «رصيد افتتاحي» / «وارد» / «تسوية» (التسوية ممكن تكون بالسالب).
     supplier/ref_no/unit_cost = بيانات إذن المخازن اللي بتتورّد من موردين."""
     if not item_id or not warehouse_id: raise ValueError("اختار الصنف والمخزن")
     if not _f(qty) and not _f(boxes): raise ValueError("اكتب الكمية")
+    if not _f(qty) and _counts_only(warehouse_id): qty = boxes       # مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
     with db.session() as s:
         s.add(StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
                         kind=kind, notes=notes, created_by=user_name,
@@ -694,6 +702,8 @@ def transfer_stock(item_code, from_wh, to_wh, qty, boxes=0.0, user_name="", date
 def stocktake_rows(warehouse_id, q=""):
     """صفوف الجرد: كل صنف له رصيد في المخزن + الرصيد الدفتري الحالي (عشان يكتب الفعلي جنبه)."""
     rows = stock_balances(warehouse_id=warehouse_id, q=q, only_nonzero=False)
+    if warehouse_id and _counts_only(warehouse_id):                  # مخزن بالعدد: الدفتري هو نفس الرصيد اللي ظاهر في «أرصدة المخزن»
+        return [dict(item_id=r[0], code=r[1], name=r[2], size=r[3], sorting=r[4], system_qty=r2(r[7] or r[6])) for r in rows]
     return [dict(item_id=r[0], code=r[1], name=r[2], size=r[3], sorting=r[4], system_qty=r2(r[6])) for r in rows]
 
 
@@ -701,10 +711,16 @@ def post_stocktake(warehouse_id, counts, user_name="", date=None):
     """ترحيل الجرد: counts = {item_id: counted_qty}. بيعمل حركة تسوية بفرق (الفعلي − الدفتري) لكل صنف اختلف.
     بيرجّع عدد الأصناف اللي اتسوّت وإجمالي الفرق."""
     if not warehouse_id: raise ValueError("اختار المخزن")
-    d = date or dt.date.today(); n = 0; total_diff = 0.0
+    d = date or dt.date.today(); n = 0; total_diff = 0.0; only = _counts_only(warehouse_id)
     with db.session() as s:
         for iid, counted in (counts or {}).items():
             counted = _f(counted)
+            if only:                                                # العدد والكمية يتظبطوا سوا على الفعلي
+                bq, bb = (r2(x) for x in s.execute(select(func.coalesce(func.sum(StockMove.qty), 0), func.coalesce(func.sum(StockMove.boxes), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))).one())
+                book = bb or bq; diff = r2(counted - book)
+                if abs(diff) < 0.0001: continue
+                s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=r2(counted - bq), boxes=r2(counted - bb), kind="تسوية جرد", notes=f"جرد: الفعلي {counted:,.2f} − الدفتري {book:,.2f}", created_by=user_name))
+                n += 1; total_diff += diff; continue
             book = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))))
             diff = r2(counted - book)
             if abs(diff) < 0.0001: continue
@@ -855,6 +871,7 @@ def create_return(invoice_id, qtys: dict, user_name="", date=None, notes="", sta
             ret = Invoice(number=number, created_by=user_name, kind="return", ref_invoice_id=invoice_id); s.add(ret)
             cnt.value = str(n + 1)
         ret.date = date or dt.date.today(); ret.customer_id = info["customer_id"]; ret.warehouse_id = info["warehouse_id"]
+        src = s.get(Invoice, invoice_id); ret.channel, ret.currency, ret.rate = src.channel, src.currency, src.rate      # مرتجع الدولار دولار
         ret.payment = info["payment"]; ret.notes = notes or f"مرتجع من الفاتورة {info['number']}"; ret.status = status
         calc = []
         for i, l in enumerate(clean, 1):
@@ -1038,10 +1055,11 @@ def single_warehouse() -> bool:
 
 
 def customer_balance(customer_id):
-    """رصيد العميل = فواتير الآجل النهائية − مرتجعات الآجل − التحصيل"""
+    """رصيد العميل = كل فواتيره النهائية (آجل ونقدي) − المرتجعات − التحصيل.
+    النقدي داخل لأن فلوسه بتتسجل في وارد الصندوق باسمه — غير كده بيبان كأن له فلوس."""
     with db.session() as s:
         q = lambda kind: s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(
-            Invoice.customer_id == customer_id, Invoice.kind == kind, Invoice.status == "نهائية", Invoice.payment == "آجل")) or 0
+            Invoice.customer_id == customer_id, Invoice.kind == kind, Invoice.status == "نهائية")) or 0
         c = s.get(Customer, customer_id)
         first = s.scalar(select(func.min(Invoice.date)).where(Invoice.customer_id == customer_id))
         from .models import Payment
@@ -1052,20 +1070,20 @@ def customer_balance(customer_id):
 
 
 def all_customer_balances(q="", active_only=True):
-    """كل العملاء بأرصدتهم: مدين (فواتير آجل نهائية − مرتجعات) / دائن (تحصيلات) / صافي / الموقف.
+    """كل العملاء بأرصدتهم: مدين (فواتير نهائية − مرتجعات) / دائن (تحصيلات) / صافي / الموقف.
     بترجّع (rows, totals) — للنظرة الشاملة في «حسابات العملاء وكشف الحركات»."""
     from .models import Payment
     with db.session() as s:
         def _by_cust(kind):
             return dict(s.execute(
                 select(Invoice.customer_id, func.coalesce(func.sum(Invoice.total), 0))
-                .where(Invoice.status == "نهائية", Invoice.payment == "آجل", Invoice.kind == kind)
+                .where(Invoice.status == "نهائية", Invoice.kind == kind)
                 .group_by(Invoice.customer_id)).all())
         sales, rets = _by_cust("sale"), _by_cust("return")
         pays = dict(s.execute(
             select(Payment.customer_id, func.coalesce(func.sum(Payment.amount), 0))
             .where(Payment.status == "مسجل").group_by(Payment.customer_id)).all())
-        custs = s.scalars(select(Customer).where(Customer.active == True) if active_only else select(Customer)).all()  # noqa
+        custs = s.scalars(select(Customer)).all()
     ql = (q or "").strip().lower()
     rows = []
     for c in custs:
@@ -1074,9 +1092,11 @@ def all_customer_balances(q="", active_only=True):
         net = r2(debit - credit)
         if debit == 0 and credit == 0:
             continue
+        if active_only and not c.active and net == 0:      # الموقوف اللي عليه/له رصيد يفضل ظاهر
+            continue
         if ql and ql not in (c.name or "").lower() and ql not in str(c.old_code or "").lower() and ql not in str(c.tax_id or "").lower():
             continue
-        rows.append(dict(id=c.id, name=c.name, code=c.old_code or "", debit=debit, credit=credit, net=net,
+        rows.append(dict(id=c.id, name=c.name + ("" if c.active else " (موقوف)"), code=c.old_code or "", debit=debit, credit=credit, net=net,
                          status=("مدين عليه" if net > 0 else ("دائن له" if net < 0 else "مسدّد"))))
     rows.sort(key=lambda r: -r["net"])
     tot_debit = r2(sum(r["debit"] for r in rows)); tot_credit = r2(sum(r["credit"] for r in rows))

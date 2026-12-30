@@ -15,7 +15,7 @@ from .collections_page import CollectionsPage
 from .cashin_page import CashInPage as CashInVoucherPage
 from .cashout_page import CashOutPage as CashOutVoucherPage
 from .sales_account_page import SalesAccountPage
-from .finance_control import AuditPage, RoutingReviewPage, ExpenseApprovalPage
+from .finance_control import AuditPage as FinAuditPage, RoutingReviewPage, ExpenseApprovalPage
 from .finance_ledger import GeneralLedgerPage, TrialBalancePage, SupplierStatementPage
 from .finance_journal import JournalEntryPage
 from .finance_statements import IncomeStatementPage, BalanceSheetPage
@@ -34,6 +34,7 @@ from .profile_page import ProfilePage
 from .purchases_pages import (SuppliersRegisterPage, SuppliersAccountsPage, RawPurchasesPage, SparePurchasesPage,
                               OilPurchasesPage, PackPurchasesPage, MaintenancePurchasesPage, WritingPurchasesPage,
                               MonthlyPurchasesPage, Form41Page)
+from .trash_page import TrashPage
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage, CustomFieldsPage
 from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKioskPage, EmployeeEffectsPage,
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
@@ -359,7 +360,7 @@ NAV = [
     ("العيادة والخدمات الطبية", [("العيادة والخدمات الطبية", "plus")]),
     ("مكتب الأمن", [("بيان دخول الموظفين (حضور)", "users2"), ("ضبط ماكينة الحضور والانصراف", "settings"), ("اعتماد خروج الشحنات", "gate"), ("بيان منصرف مكتب أمن البوابة", "truck"), ("سيارات التصدير بالدول (خروج)", "globe")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
-    ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("الحقول الإضافية", "settings"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
+    ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("الحقول الإضافية", "settings"), ("المحذوفات", "archive"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
 ]
 
 
@@ -392,20 +393,20 @@ class MainWindow(QMainWindow):
             _hr.normalize_all_mobiles()   # يرجّع الصفر الأول للأرقام القديمة (استيراد إكسل بيشيله)
         except Exception:
             pass
-        self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
+        self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self._open_size()
         root = QWidget(); self.setCentralWidget(root); h = QHBoxLayout(root); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
-        side = QFrame(); side.setObjectName("side"); side.setFixedWidth(330); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
+        side = self.side = QFrame(); side.setObjectName("side"); side.setFixedWidth(330); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
         h.addWidget(side)
         from .topbar import TopBar
         content = QWidget(); cv = QVBoxLayout(content); cv.setContentsMargins(0, 0, 0, 0); cv.setSpacing(0)
-        self.topbar = TopBar(); cv.addWidget(self.topbar)
-        self.stack = WatermarkStack(); cv.addWidget(self.stack, 1)
+        self.topbar = TopBar(); self.topbar.menu.clicked.connect(self.toggle_side); cv.addWidget(self.topbar)
+        self.scrolls = {}; self.stack = WatermarkStack(); cv.addWidget(self.stack, 1)
         QShortcut(QKeySequence("F2"), self, self._focus_search)     # F2 = بحث سريع في أي صفحة
         QShortcut(QKeySequence("F3"), self, self._add_column)        # F3 = إضافة عمود/حقل إضافي للصفحة الحالية
         h.addWidget(content, 1)
 
         brand = QVBoxLayout(); brand.setSpacing(2)
-        lg = QLabel(); pm = QPixmap(db.resource("assets", "logo_white.png"))
+        lg = self._logo = QLabel(); pm = self._logo_pm = QPixmap(db.resource("assets", "logo_white.png"))
         if not pm.isNull(): lg.setPixmap(pm.scaledToWidth(200, Qt.SmoothTransformation))
         lg.setAlignment(Qt.AlignCenter); brand.addWidget(lg)
         nm = QLabel("سيراميكا فينيسيا"); nm.setAlignment(Qt.AlignCenter)
@@ -467,12 +468,12 @@ class MainWindow(QMainWindow):
                    "مراسلات الموظفين (QR)": c("hr", "settings"), "عهد تكنولوجيا المعلومات": c("hr", "settings"),
                    "العيادة والخدمات الطبية": c("hr", "settings"), "الاستحقاقات": c("settings"), "الجزاءات والتلفيات": c("settings"), "التميز الشهري": c("settings"),
                    "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "الملف الشخصي": True, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
-                   "المستخدمين والصلاحيات": sv.can(user, "users"), "الحقول الإضافية": sv.can(user, "settings"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
+                   "المستخدمين والصلاحيات": sv.can(user, "users"), "الحقول الإضافية": sv.can(user, "settings"), "المحذوفات": c("trash_view", "trash_restore"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "توجيه إذن الصرف للمخزن": SalesDirectPage, "توجيه إذن الصرف للمخزن (نقدي)": CashSalesDirectPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "بيان المبيعات": SalesStatementPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
-                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CashInVoucherPage, "صادر الصندوق": CashOutVoucherPage, "توجيهات صادر الصندوق": RoutingReviewPage, "الموافقة على تصاريح الصرف": ExpenseApprovalPage, "الرقابة والتدقيق": AuditPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
+                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CashInVoucherPage, "صادر الصندوق": CashOutVoucherPage, "توجيهات صادر الصندوق": RoutingReviewPage, "الموافقة على تصاريح الصرف": ExpenseApprovalPage, "الرقابة والتدقيق": FinAuditPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
                    "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "الإيداعات البنكية (خزنة ← بنك)": BankDepositsPage, "حسابات العملاء وكشف الحركات": CustomerBalancesPage, "كشف حساب العملاء": CustomerStatementPage, "كشف حساب الموردين": SupplierStatementPage, "حساب المبيعات": SalesAccountPage, "الأستاذ العام": GeneralLedgerPage, "ميزان المراجعة": TrialBalancePage, "قائمة الدخل": IncomeStatementPage, "المركز المالي": BalanceSheetPage, "الأصول الثابتة والإهلاك": FixedAssetsPage, "قيود اليومية": JournalEntryPage,
                    "تسعير أذونات الإضافة (قطع غيار)": SparePricingPage, "بيان تكلفة منصرف قطع الغيار": CostIssuesPage, "كارتة الصنف المالية (قطع غيار)": SparePartsItemsPage, "الأرصدة والتكاليف الافتتاحية": SparePartsItemsPage, "دليل وتسعير الخامات": CostItemsPage, "كارتة صنف الخامات": CostItemsPage, "حاسبة تكلفة المتر المربع": MeterCostPage, "بطاقات الخلطات والمعايير": RecipesPage, "سجل بطاقات التكلفة المحفوظة": DesignCardsPage, "تسعير أذونات الخامات": CostPricingPage, "تسعير أذونات إضافة الكرتون": CartonPricingPage, "تسعير إضافة الأدوات والمطبوعات": CartonPricingPage, "تسعير منصرف الكرتون والمهمات": CartonIssuesPage, "دليل وأرصدة أصناف الكرتون": CartonItemsPage, "سجل أذونات وتوريدات المخزن": CostReceiptsPage, "كارتة صنف المهمات والتعبئة": CartonItemsPage, "معايير تكلفة التعبئة للمتر": MeterCostPage, "دليل وتقييم أصناف الزيوت": OilItemsPage, "سجل أذون الإضافة والصرف (زيوت)": OilReceiptsPage, "كارتة الصنف بالمتوسط": OilItemsPage, "مجمع تكاليف الأقسام": DeptCostPoolPage, "تسعير أذونات الزيوت": OilPricingPage, "لوحة حصر الإنتاج التام": ProductionCensusPage, "حصر الرقابة الفنية": ProductionCensusPage, "تسجيل خلط المبخور": RecipesPage, "مطابقة إضافات المخزن (CPS)": CpsReconcilePage, "كارتة تكلفة المتر المربع": ProductMeterCostPage, "استيراد شيت إكسيل الإنتاج": ProductionCensusPage, "أذونات منصرف التكاليف": CostIssuesPage, "سجل رقابة وتدقيق التكاليف": CostAuditPage,
                    "حساب مسحوبات العملاء": CustomerWithdrawalsPage, "وارد الصندوق - عملاء آجل": CreditCashPage,
@@ -485,7 +486,7 @@ class MainWindow(QMainWindow):
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "دليل أصناف التصدير": ExportItemsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "المخازن (كل المخازن)": AllWarehousesPage,
                    "اعتماد خروج الشحنات": SecurityPage, "بيان دخول الموظفين (حضور)": GateAttendancePage, "ضبط ماكينة الحضور والانصراف": GateMachinePage, "بيان منصرف مكتب أمن البوابة": SecurityDispatchPage, "سيارات التصدير بالدول (خروج)": ExportCarsPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
-                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
+                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "المحذوفات": TrashPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "سجل الإنذارات والجزاءات": WarningsPage, "الشهادات والمستخرجات": CertificatesPage, "كشوف وبطاقات": SheetsBadgesPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
                    "تسجيل كروت الموظفين": CardRegistrationPage,
                    "محطة الحضور (الكارت)": AttendanceKioskPage, "نسيان ضرب الكارت": CardMissPage, "من بالداخل الآن": LivePresencePage,
@@ -585,6 +586,7 @@ class MainWindow(QMainWindow):
                     continue
                 add_item(e, box)
         nl.addStretch()
+        for b in navw.findChildren(QPushButton): b.setMinimumWidth(40); b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed); b.setToolTip(b.toolTip() or b.text().strip())
         # أسماء قديمة (البحث من الرئيسية وغيره)
         for old_name, new_name in (("العملاء", "الوكلاء محلي (العملاء)"), ("الأصناف", "دليل أصناف المبيعات"), ("الوكلاء والعملاء", "الوكلاء محلي (العملاء)"),
                                    ("دليل الأصناف", "دليل أصناف المبيعات"), ("فواتير المبيعات", "فواتير المبيعات المحلية"), ("تصاريح البيع", "تصاريح مبيعات آجل"),
@@ -595,9 +597,9 @@ class MainWindow(QMainWindow):
             self.buttons.setdefault("المخازن", self.buttons.get("المخازن (كل المخازن)"))
 
         # ---- كارت الضرائب
-        ec = QFrame(); ec.setObjectName("sidecard"); el = QVBoxLayout(ec); el.setContentsMargins(14, 12, 14, 12); el.setSpacing(4)
+        ec = QFrame(); ec.setObjectName("sidecard"); el = QVBoxLayout(ec); el.setContentsMargins(12, 6, 12, 6); el.setSpacing(2)
         a = QLabel("الربط مع مصلحة الضرائب"); a.setStyleSheet("color:white;font-weight:bold"); el.addWidget(a)
-        self.eta_lbl = QLabel(""); self.eta_lbl.setStyleSheet("color:#94A3B8;font-size:9pt"); el.addWidget(self.eta_lbl)
+        self.eta_lbl = QLabel("");  self.eta_lbl.setStyleSheet("color:#94A3B8;font-size:9pt"); el.addWidget(self.eta_lbl)
         self.eta_dot = QLabel(""); self.eta_dot.setStyleSheet("color:#5EEAD4;font-size:9pt"); el.addWidget(self.eta_dot)
         sl.addWidget(ec); sl.addSpacing(10)
 
@@ -621,6 +623,7 @@ class MainWindow(QMainWindow):
         from .. import COPYRIGHT
         cp = QLabel(COPYRIGHT); cp.setAlignment(Qt.AlignCenter); cp.setWordWrap(True)
         cp.setStyleSheet("color:#475569;font-size:8pt;margin-top:4px"); sl.addWidget(cp)
+        self._side_extra = [cp, sub, a]
 
         self._alert_total = None
         self.go("الرئيسية")   # يبني ويعرض أول شاشة (الرئيسية) — باقي الشاشات تتبني أول ما تتفتح (تحميل كسول)
@@ -756,19 +759,49 @@ class MainWindow(QMainWindow):
         "إذن خروج وعودة": "exit",
     }
 
+    def _open_size(self):
+        """يفتح على قد الشاشة: الشاشة الصغيرة بياخدها كلها."""
+        from PySide6.QtGui import QGuiApplication
+        g = QGuiApplication.primaryScreen().availableGeometry() if QGuiApplication.primaryScreen() else None
+        self.resize(min(1440, g.width()) if g else 1440, min(860, g.height() - 30) if g else 860)
+        self.setMinimumSize(760, 460)
+        if g and (g.width() < 1620 or g.height() < 930): self.setWindowState(self.windowState() | Qt.WindowMaximized)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e); w = self.width()
+        side = getattr(self, "side", None)
+        if side is not None: side.setFixedWidth(330 if w >= 1650 else 292)   # القايمة تصغر فالبيانات تكبر
+        self._side_small(w < 1650 or self.height() < 900)
+        if side is not None and getattr(self, "_side_auto", None) != (w < 1180):          # شاشة صغيرة جداً: القايمة بتتقفل و☰ بيفتحها
+            self._side_auto = w < 1180; side.setVisible(not self._side_auto)
+        tb = getattr(self, "topbar", None)
+        if tb is not None: tb.compact(self.height() < 900 or w < 1500)
+
+    def _side_small(self, on):
+        """الشاشة الصغيرة: اللوجو والكروت اللي في القايمة تصغر عشان أسماء الشاشات تاخد المكان."""
+        if getattr(self, "_side_is_small", None) == on or not hasattr(self, "_side_extra"): return
+        self._side_is_small = on
+        self.side.layout().setContentsMargins(*((10, 10, 10, 8) if on else (16, 22, 16, 16)))
+        if not self._logo_pm.isNull(): self._logo.setPixmap(self._logo_pm.scaledToWidth(120 if on else 200, Qt.SmoothTransformation))
+        for x in self._side_extra: x.setVisible(not on)
+
+    def toggle_side(self):
+        """☰ يخفي/يظهر القايمة الجانبية — الجدول ياخد عرض الشاشة كله."""
+        self.side.setVisible(not self.side.isVisible())
+
     def _add_column(self):
         """F3: إضافة عمود/حقل إضافي للشاشة الحالية (أي شاشة ليها كيان حقول إضافية)."""
         from . import theme
         cur = None
         for name, w in self.pages.items():
-            if w is self.stack.currentWidget(): cur = name; break
+            if w is self.current_page(): cur = name; break
         entity = self.PAGE_CF_ENTITY.get(cur)
         if not entity:
             theme.info(self, "الشاشة دي مالهاش حقول إضافية. افتح شاشة فيها بيانات (عملاء/أصناف/موظفين/مالية…) واضغط F3، أو استخدم «الحقول الإضافية» في الإدارة.")
             return
         from . import cf_widgets as _cfw
         if _cfw.quick_add_column(entity, self):
-            w = self.stack.currentWidget()
+            w = self.current_page()
             for m in ("reload", "refresh"):
                 fn = getattr(w, m, None)
                 if callable(fn):
@@ -780,7 +813,7 @@ class MainWindow(QMainWindow):
         """F2: بيفتح نافذة اختيار كاملة (بحث + تشيك بوكس + Enter) لسجلات الصفحة المفتوحة،
         وإلا بيوقّف على أول خانة بحث في الصفحة — بيدوّر في كل عناصر الصفحة (مش بس المستوى الأول)."""
         from PySide6.QtWidgets import QLineEdit, QTableWidget
-        w = self.stack.currentWidget()
+        w = self.current_page()
         if w is None: return
         # دليل الأصناف (view بموديل)
         if hasattr(w, "model") and hasattr(w, "proxy") and hasattr(w, "table"):
@@ -821,6 +854,10 @@ class MainWindow(QMainWindow):
         finally:
             self._navigating = False
 
+    def current_page(self):
+        sc = self.stack.currentWidget()
+        return getattr(sc, "page", sc)
+
     def _ensure_page(self, name):
         """تحميل كسول: بيبني الشاشة أول مرة تتفتح بس (مش كلها وقت بدء التشغيل)."""
         w = self.pages.get(name)
@@ -832,11 +869,24 @@ class MainWindow(QMainWindow):
             return w
         cls = self._factory.get(name)
         if cls is None: return None
-        w = cls(self.user); w.setStyleSheet("background:transparent"); self.stack.addWidget(w)
+        w = cls(self.user); w.setStyleSheet("background:transparent")
+        from .fit import page as _page
+        self.scrolls[w] = _page(w); self.stack.addWidget(self.scrolls[w])        # كل شاشة جوه سكرول
         if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout():
-            w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
-        self.pages[name] = w
+            w.layout().setContentsMargins(16, 12, 16, 12); w.layout().setSpacing(9)
+        self.pages[name] = w; w.screen_name = name
+        self._attach_actions(w, name)
+        from PySide6.QtWidgets import QTabWidget
+        for tb in w.findChildren(QTabWidget): tb.currentChanged.connect(lambda *_, w=w, n=name: QTimer.singleShot(0, lambda: self._attach_actions(w, n)))   # تابات بتتبني أول ما تتفتح
         return w
+
+    def _attach_actions(self, w, name):
+        """معاينة / تعديل / مسح فوق كل جدول (بصلاحية الشاشة)."""
+        if name in ("الرئيسية", "المحذوفات", "الرسائل والمحادثات", "الملف الشخصي", "لوحة المدير", "الحقول الإضافية"): return
+        try:
+            from . import record_ui; record_ui.attach(w, name, self.user); record_ui.gate_buttons(w, name, self.user)
+        except Exception:
+            import traceback; traceback.print_exc()
 
     def _go(self, name, search=None, alias=None):
         w = self.pages.get(name) or self._ensure_page(name)
@@ -845,7 +895,7 @@ class MainWindow(QMainWindow):
         if b: b.setChecked(True)
         g = self.page_group.get(alias or name)
         if g and not self.groups[g][1].isVisible(): self.open_group(g, True)
-        self.stack.setCurrentWidget(w)
+        self.stack.setCurrentWidget(self.scrolls[w])
         if search is not None and hasattr(w, "q"): w.q.setText(search)
         if hasattr(w, "refresh"): w.refresh()
         elif hasattr(w, "reload"): w.reload()
@@ -868,7 +918,7 @@ class MainWindow(QMainWindow):
                     if il: il.invalidate(); il.activate()
                     inner.updateGeometry(); inner.adjustSize()
             if w.layout(): w.layout().activate()
-            w.updateGeometry(); w.adjustSize()
+            w.updateGeometry()
         except Exception:
             pass
 

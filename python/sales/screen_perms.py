@@ -247,6 +247,7 @@ SCREEN_SPECIAL = {
     'حسابات الضرائب': ('settings',),
     'المستخدمين والصلاحيات': ('users',),
     'الحقول الإضافية': ('settings',),
+    'المحذوفات': ('trash_view', 'trash_restore'),
     'الإعدادات': ('settings',),
 }
 

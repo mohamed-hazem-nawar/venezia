@@ -120,9 +120,9 @@ function rtgAddRow(btn){
     <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
     <tbody>
       {% for row in rows %}
-      <tr class="{{ row.cls or '' }}">
+      <tr class="{{ row.cls or '' }}"{% if row.rid %} data-rid="{{ row.rid }}"{% endif %}>
         {% for cell in row.cells %}
-          <td>{% if cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>
+          <td>{% if cell.img %}<img src="{{ cell.img }}" width="56" height="56" alt="{{ cell.text }}" loading="lazy">{% elif cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>
         {% endfor %}
       </tr>
       {% endfor %}
@@ -138,7 +138,7 @@ function rtgAddRow(btn){
   <table class="tbl">
     <thead><tr>{% for h in headers2 %}<th>{{ h }}</th>{% endfor %}</tr></thead>
     <tbody>
-      {% for row in rows2 %}<tr class="{{ row.cls or '' }}">{% for cell in row.cells %}<td>{% if cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+      {% for row in rows2 %}<tr class="{{ row.cls or '' }}"{% if row.rid %} data-rid="{{ row.rid }}"{% endif %}>{% for cell in row.cells %}<td>{% if cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
       {% if not rows2 %}<tr><td colspan="{{ headers2|length }}" class="muted" style="text-align:center;padding:26px">لا توجد بيانات</td></tr>{% endif %}
     </tbody>
   </table>

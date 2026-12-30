@@ -66,13 +66,72 @@ public class FilterTable : Border
     static readonly IBrush SepBrush = new SolidColorBrush(Color.Parse("#A3AEBE"));          // خطوط الفواصل (شبكة زي الإكسل)
     static readonly IBrush ZebraOdd = new SolidColorBrush(Color.Parse("#FAFBFD"));          // تظليل الصف الفردي
     static readonly FuncValueConverter<bool, IBrush> ZebraBg = new(even => even ? Brushes.White : ZebraOdd);
+    /// <summary>أزرار صف مخصّصة (بدل معاينة/تعديل/حذف): الرمز، اللون، التلميح، الفعل.</summary>
+    public List<(string Glyph, string Color, string Tip, Action<string[]> Run)>? RowButtons;
+    /// <summary>لون/سُمك خاص لصفوف معيّنة (ملغاة بالأحمر، إجماليات...).</summary>
+    public Func<string[], (string? Fg, string? Bg, bool Bold)>? RowStyle;
+    public bool ShowSearch { set => _top.IsVisible = value; }
+    public string CountText => _count.Text ?? "";
+    public event Action? CountChanged;
+    public List<string[]> VisibleRows => VisibleRaw().ToList();
+    public IReadOnlyList<string> Titles => _cols.Select(c => c.Title).ToList();
+    public List<string[]> CheckedRows => (_list.ItemsSource as IEnumerable<RowVM>)?.Where(r => r.Checked).Select(r => r.Cells).ToList() ?? new();
+    public void CheckRows(HashSet<string[]> rows) { if (_list.ItemsSource is IEnumerable<RowVM> items) foreach (var r in items) r.Checked = rows.Contains(r.Cells); }
+    public void Select(string[] cells) { if (_list.ItemsSource is IEnumerable<RowVM> items && items.FirstOrDefault(r => ReferenceEquals(r.Cells, cells)) is { } vm) { _list.SelectedItem = vm; _list.ScrollIntoView(vm); } }
+    public void ToggleAllChecks() => _allChk.IsChecked = _allChk.IsChecked != true;
+    public void ClearFilters() { _colAllow.Clear(); _search.Text = ""; BuildHeader(); Rebuild(); }
+    // ---- أعمدة متناسقة: كل عمود على قد أطول كلمة فيه، والمساحة الزيادة بترفع الأعمدة الأصغر لحد ما يتساووا؛ أقل من كده يبقى سكرول أفقي
+    bool _userSized; double _avail; const double Side = 13;
+    static double Measure(string s, bool bold = false)
+    {
+        if (string.IsNullOrEmpty(s)) return 0; if (s.Length > 90) s = s[..90];
+        return new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.RightToLeft, new Typeface("Cairo, Tahoma, Segoe UI", FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal), 14, Brushes.Black).WidthIncludingTrailingWhitespace;
+    }
+    double[] Natural()
+    {
+        var w = new double[_cols.Count];
+        for (int i = 0; i < w.Length; i++)
+        {
+            double head = Measure((_colAllow.ContainsKey(i) ? "🔽 " : "") + _cols[i].Title + " ▾", true) + 34;
+            if (i == ActionsColumn) { w[i] = Math.Max(head, RowButtons != null ? RowButtons.Count * 35 + 20 : 125); continue; }
+            double m = 0; foreach (var r in _rows.Take(80)) if (i < r.Length) m = Math.Max(m, Measure(r[i] ?? "")); if (i == StatusColumn || i == KindColumn || i == SortColumn) m += 24; else if (i == TagColumn) m += 16;
+            w[i] = Math.Max(Math.Max(head, 62), Math.Min(m + 20, 360));
+        }
+        return w;
+    }
+    void FitColumns()
+    {
+        double room = _avail - (_checkable ? 46 : 0) - 14; if (_avail < 60) return;
+        if (!_userSized)
+        {
+            var w = Natural(); double extra = room - w.Sum(); var ix = Enumerable.Range(0, w.Length).Where(i => i != ActionsColumn).OrderBy(i => w[i]).ToList();
+            for (int k = 0; k < ix.Count && extra > .5; k++)
+            {
+                double step = k + 1 < ix.Count ? Math.Min(w[ix[k + 1]] - w[ix[k]], extra / (k + 1)) : extra / (k + 1);
+                for (int n = 0; n <= k; n++) w[ix[n]] += step; extra -= step * (k + 1);
+            }
+            for (int i = 0; i < w.Length; i++) _colW[i].Value = w[i];
+        }
+        _body.Width = Math.Max(_avail, _colW.Sum(c => c.Value) + (_checkable ? 46 : 0) + 14);
+    }
+    readonly DockPanel _body = new() { LastChildFill = true };
+    readonly ScrollBar _vbar = new() { Orientation = Orientation.Vertical, AllowAutoHide = false, Width = Side, Visibility = ScrollBarVisibility.Visible };
+    /// <summary>سكرول رأسي ظاهر دايماً على طرف الجدول حتى لو الأعمدة أعرض من الشاشة.</summary>
+    void HookBar()
+    {
+        bool busy = false; ScrollViewer? sv = null;
+        void Sync() { if (sv == null || busy) return; busy = true; double max = Math.Max(0, sv.Extent.Height - sv.Viewport.Height); _vbar.Maximum = max; _vbar.ViewportSize = sv.Viewport.Height; _vbar.LargeChange = sv.Viewport.Height; _vbar.SmallChange = 40; _vbar.Value = Math.Min(sv.Offset.Y, max); _vbar.IsVisible = max > 1; busy = false; }
+        _list.TemplateApplied += (_, e) => { sv = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer"); if (sv == null) return; sv.ScrollChanged += (_, _) => Sync(); sv.LayoutUpdated += (_, _) => Sync(); };
+        _vbar.ValueChanged += (_, _) => { if (sv == null || busy) return; busy = true; sv.Offset = new Vector(sv.Offset.X, _vbar.Value); busy = false; };
+    }
+    readonly Grid _top = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(12, 12, 12, 8) };
     public string[]? SelectedRow { get; private set; }
     public event Action<string[]?>? SelectionChanged;
 
     public IReadOnlyList<string> CheckedIds => (_list.ItemsSource as IEnumerable<RowVM>)?.Where(r => r.Checked).Select(r => r.Id).ToList() ?? new();
     public string? SelectedId => SelectedRow is { Length: > 0 } ? SelectedRow[0] : null;
 
-    public void FocusSearch() => _search.Focus();
+    public void FocusSearch() => _search.Focus(); public void Find(string text) => _search.Text = text;
 
     public FilterTable(IEnumerable<Col> cols, bool checkable = false)
     {
@@ -83,7 +142,7 @@ public class FilterTable : Border
 
         var root = new DockPanel { LastChildFill = true };
 
-        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(12, 12, 12, 8) };
+        var top = _top;
         _search.Watermark = "بحث… (كود/اسم/أي عمود)";
         _search.GetObservable(TextBox.TextProperty).Subscribe(new Obs(_ => Rebuild()));
         Grid.SetColumn(_search, 0); top.Children.Add(_search);
@@ -98,14 +157,21 @@ public class FilterTable : Border
         if (_checkable) { _allChk.IsCheckedChanged += (_, _) => ToggleAll(_allChk.IsChecked == true); hrow.Children.Add(_allChk); }
         hrow.Children.Add(_headerCells);
         headerWrap.Child = hrow;
-        DockPanel.SetDock(headerWrap, Dock.Top); root.Children.Add(headerWrap);
+        DockPanel.SetDock(headerWrap, Dock.Top); _body.Children.Add(headerWrap);
 
         _list.SelectionMode = SelectionMode.Single;
         _list.ItemTemplate = new FuncDataTemplate<RowVM>((_, _) => BuildRow(), true);
         _list.SelectionChanged += (_, _) => { SelectedRow = (_list.SelectedItem as RowVM)?.Cells; SelectionChanged?.Invoke(SelectedRow); };
         _list.DoubleTapped += (_, _) => { if (_list.SelectedItem is RowVM r) RowActivated?.Invoke(r.Cells); };
         _list.Padding = new Thickness(0);
-        root.Children.Add(_list);
+        // من غير حشو حوالين الصف: الصفوف تلزق في بعض زي الإكسل والأعمدة تيجي تحت عناوينها بالظبط
+        _list.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.OfType<ListBoxItem>(x)) { Setters = { new Avalonia.Styling.Setter(ListBoxItem.PaddingProperty, new Thickness(6, 0)), new Avalonia.Styling.Setter(ListBoxItem.MinHeightProperty, 0.0) } });
+        _list.Background = Brushes.White;
+        ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Hidden); ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        _body.Children.Add(_list);
+        var hsv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false, Content = _body };
+        hsv.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - _avail) < 1) return; _avail = e.NewSize.Width; FitColumns(); };
+        HookBar(); DockPanel.SetDock(_vbar, Dock.Right); root.Children.Add(_vbar); root.Children.Add(hsv); MinHeight = 200;
 
         Child = root;
         BuildHeader();
@@ -131,7 +197,7 @@ public class FilterTable : Border
             var grip = new Border { Width = 7, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Stretch };
             double startW = 0, startX = 0; bool dragging = false;
             grip.PointerPressed += (_, e) => { dragging = true; startW = _colW[col].Value; startX = e.GetPosition(this).X; e.Pointer.Capture(grip); e.Handled = true; };
-            grip.PointerMoved += (_, e) => { if (dragging) _colW[col].Value = Math.Clamp(startW + (startX - e.GetPosition(this).X), 45, 650); };
+            grip.PointerMoved += (_, e) => { if (dragging) { _userSized = true; _colW[col].Value = Math.Clamp(startW + (startX - e.GetPosition(this).X), 45, 650); FitColumns(); } };
             grip.PointerReleased += (_, e) => { if (dragging) { dragging = false; e.Pointer.Capture(null); e.Handled = true; } };
 
             var cellG = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -169,9 +235,11 @@ public class FilterTable : Border
             else if (i == ActionsColumn)
             {
                 var ops = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                if (RowButtons != null) foreach (var b in RowButtons) { var ob = OpButton(b.Glyph, b.Color, b.Run); ToolTip.SetTip(ob, b.Tip); ops.Children.Add(ob); }
+                else {
                 ops.Children.Add(OpButton("👁", "#0EA5A4", c => RowPreview?.Invoke(c)));
                 ops.Children.Add(OpButton("✎", "#2B6CFF", c => RowEdit?.Invoke(c)));
-                ops.Children.Add(OpButton("🗑", "#EF4444", c => RowDelete?.Invoke(c)));
+                ops.Children.Add(OpButton("🗑", "#EF4444", c => RowDelete?.Invoke(c))); }
                 inner = ops;
             }
             else if (i == TagColumn)
@@ -197,6 +265,15 @@ public class FilterTable : Border
         }
         var outer = new Border { Child = row };   // الخلفية للتظليل المتبادل؛ الخطوط من إطار كل خلية
         outer.Bind(Border.BackgroundProperty, new Binding(nameof(RowVM.Even)) { Converter = ZebraBg });
+        if (RowStyle is { } rs)
+        {
+            outer.Bind(Border.BackgroundProperty, new Binding(nameof(RowVM.Cells)) { Converter = new FuncValueConverter<string[]?, IBrush>(c => c != null && rs(c).Bg is string g ? new SolidColorBrush(Color.Parse(g)) : Brushes.White) });
+            foreach (var tb in row.Children.OfType<Border>().Select(b => b.Child).OfType<TextBlock>())
+            {
+                tb.Bind(TextBlock.ForegroundProperty, new Binding(nameof(RowVM.Cells)) { Converter = new FuncValueConverter<string[]?, IBrush>(c => c != null && rs(c).Fg is string g ? new SolidColorBrush(Color.Parse(g)) : B("InkBrush")) });
+                tb.Bind(TextBlock.FontWeightProperty, new Binding(nameof(RowVM.Cells)) { Converter = new FuncValueConverter<string[]?, FontWeight>(c => c != null && rs(c).Bold ? FontWeight.Bold : FontWeight.Normal) });
+            }
+        }
         return outer;
     }
 
@@ -210,9 +287,10 @@ public class FilterTable : Border
         return b;
     }
 
-    static bool IsGreen(object? v) => v is string s && s is "نهائية" or "معتمد" or "خرجت" or "معتمد للفوترة" or "تمت الفوترة" or "مصروف بالكامل" or "نشط";
-    static readonly FuncValueConverter<object?, IBrush> StatusBg = new(v => v is string { Length: > 0 } ? (IsGreen(v) ? new SolidColorBrush(Color.Parse("#E6F7EC")) : new SolidColorBrush(Color.Parse("#FFF4E6"))) : Brushes.Transparent);
-    static readonly FuncValueConverter<object?, IBrush> StatusFg = new(v => IsGreen(v) ? new SolidColorBrush(Color.Parse("#1F9D55")) : new SolidColorBrush(Color.Parse("#C77700")));
+    static bool IsGreen(object? v) => v is string s && s is "نهائية" or "Valid" or "معتمد" or "خرجت" or "معتمد للفوترة" or "تمت الفوترة" or "مصروف بالكامل" or "نشط" or "معتمد ✓" or "موجّه ✓" or "محصّل" or "مسجلة" or "مفعّل" or "مسدّد" or "دائن له" or "على رأس العمل" or "بالداخل" or "حضور" or "✓ خرج" or "مرتجعة" or "بدون تأخير";
+    static bool IsRed(object? v) => v is "Invalid" or "Rejected" or "Error" or "مرفوض" or "مرتد" or "ملغي" or "ملغاة" or "موقوف" or "مدين عليه";
+    static readonly FuncValueConverter<object?, IBrush> StatusBg = new(v => v is string { Length: > 0 } ? (IsRed(v) ? new SolidColorBrush(Color.Parse("#FEE2E2")) : IsGreen(v) ? new SolidColorBrush(Color.Parse("#E6F7EC")) : new SolidColorBrush(Color.Parse("#FFF4E6"))) : Brushes.Transparent);
+    static readonly FuncValueConverter<object?, IBrush> StatusFg = new(v => IsRed(v) ? new SolidColorBrush(Color.Parse("#B91C1C")) : IsGreen(v) ? new SolidColorBrush(Color.Parse("#1F9D55")) : new SolidColorBrush(Color.Parse("#C77700")));
 
     // ألوان شارات النوع/الفرز — منقولة من _KIND_BADGE/_SORT_BADGE في بايثون (خلفية فاتحة، لون خط)
     static readonly Dictionary<string, (string bg, string fg)> KindTable = new()
@@ -292,8 +370,8 @@ public class FilterTable : Border
     void Rebuild()
     {
         var vis = VisibleRaw().Select((r, idx) => new RowVM(r) { Even = idx % 2 == 0 }).ToList();
-        _list.ItemsSource = vis;
-        _count.Text = $"{vis.Count:N0} صف";
+        _list.ItemsSource = vis; FitColumns();
+        _count.Text = vis.Count == _rows.Count ? $"{vis.Count:N0} صف" : $"{vis.Count:N0} من {_rows.Count:N0} صف"; CountChanged?.Invoke();
     }
 
     void ToggleAll(bool on)

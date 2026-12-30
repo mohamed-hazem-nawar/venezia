@@ -36,6 +36,8 @@ PERMS = {
     "credit_override": "اعتماد تصريح بيعدّي حد ائتمان العميل",
     "users": "إدارة المستخدمين",
     "settings": "الإعدادات والنسخ الاحتياطي",
+    "trash_view": "المحذوفات: عرض ومعاينة",
+    "trash_restore": "المحذوفات: استرجاع أي حاجة اتمسحت أو اتلغت أو اتوقفت",
     "edit_records": "تعديل السجلات الموجودة (التعديل فوق أي سجل متحفوظ)",
 }
 
@@ -50,7 +52,7 @@ PERM_GROUPS = [
     ("التكاليف الصناعية", ["cost_edit"]),
     ("الأمن والبوابة", ["security_gate"]),
     ("الفواتير الإلكترونية والضرائب", ["invoice_issue", "eta_send_local", "eta_send_export", "eta_live", "excel_import", "price_bulk"]),
-    ("إدارة النظام", ["users", "settings", "edit_records"]),
+    ("إدارة النظام", ["users", "settings", "edit_records", "trash_view", "trash_restore"]),
 ]
 
 # الأدوار الوظيفية الجاهزة — تختار الدور فتتعلّم صلاحياته أوتوماتيك (وتقدر تعدّل بعدها)

@@ -61,7 +61,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --console
           --name Venezia_Web --icon assets\app.ico
           --add-data "web\templates;web\templates" --add-data "web\static;web\static" --add-data "assets;assets"
-          --paths web --hidden-import app --hidden-import pages_full
+          --paths web --hidden-import app --hidden-import pages_full --hidden-import fin_web --hidden-import rec_web --hidden-import cost_web --hidden-import wh_web --hidden-import pay_web --hidden-import hr_web --hidden-import ent_web --hidden-import emp_web
           --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc --hidden-import sqlalchemy.dialects.sqlite.pysqlite
           --collect-submodules pdfplumber --collect-submodules pdfminer --hidden-import bidi.algorithm
           --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt --hidden-import msoffcrypto --collect-submodules msoffcrypto

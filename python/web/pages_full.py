@@ -83,7 +83,7 @@ def _cf_cols(cf_entity, ids):
     if model is None:
         return defs, {}
     with db.session() as s:
-        objs = s.query(model).filter(model.id.in_(ids)).all()
+        objs = s.query(model).filter(db.many(model.id, ids)).all()
         return defs, {o.id: [cf.read(o).get(d, "") for d in defs] for o in objs}
 
 
@@ -106,7 +106,7 @@ def auto(data, extra_hide=(), cf_entity=None):
             else:
                 cells.append(_fmt(v))
         cells += cf_vals.get(r.get("id"), [""] * len(cf_defs))
-        rows.append(_tbl(cells))
+        rows.append(dict(_tbl(cells), rid=r.get("effect_id") or r.get("sd_id") or r.get("id")))
     return headers, rows
 
 
@@ -324,11 +324,11 @@ def warehouse_transfer(a):
         rows = []
         for m in recent:
             it = s.get(_It, m.item_id); wh = s.get(_Wh, m.warehouse_id)
-            rows.append(_tbl([str(m.date), f"{it.code if it else ''} — {it.name if it else ''}", wh.name if wh else "",
+            rows.append(_tbl([str(m.date), it.code if it else "", it.name if it else "", wh.name if wh else "",
                               m.kind, f"{abs(m.qty):,.2f}", f"{abs(m.boxes):,.2f}", m.created_by or ""]))
     return dict(heading="تحويل بين المخازن", hdr_class="#D97706", wh_names=names,
                 subtitle="حوّل كمية صنف من مخزن لمخزن تاني (البرنامج بيتأكد إن رصيد المصدر يكفي).",
-                headers=["التاريخ", "الصنف", "المخزن", "الاتجاه", "م²", "كراتين", "بواسطة"], rows=rows)
+                headers=["التاريخ", "كود الصنف", "الصنف", "المخزن", "الاتجاه", "م²", "كراتين", "بواسطة"], rows=rows)
 
 
 def bank_deposits(a):
@@ -552,7 +552,7 @@ def effects_month(a):
              .order_by(EmployeeEffect.date.desc()).limit(300).all())
         rows = [_tbl([e.emp_code if hasattr(e, "emp_code") else emp.code, emp.name,
                       {"text": e.effect, "pill": "bad" if e.effect == "غياب" else ""}, str(e.date),
-                      e.shift or "—"]) for e, emp in q]
+                      e.shift or "—"]) | {"rid": e.id} for e, emp in q]
     return dict(heading="مؤثرات العاملين", subtitle="كل مؤثرات العاملين.",
                 headers=["الكود", "الاسم", "المؤثر", "التاريخ", "الوردية"], rows=rows)
 
@@ -669,6 +669,7 @@ PAGES_FULL = {
 }
 
 # ====== القائمة الكاملة مطابقة للـEXE (المجموعة، الأيقونة، اللون، [(مفتاح، اسم)]) ======
+from fin_web import NAV_ITEMS as _FIN_NAV
 FULL_NAV = [
     ("المبيعات المحلية", "📄", "#2563EB", [
         ("items", "دليل أصناف المبيعات"), ("price_edit", "تعديل أسعار الأصناف"),
@@ -692,20 +693,7 @@ FULL_NAV = [
         ("export_prices", "قائمة أسعار التصدير")]),
     ("المخازن", "📦", "#D97706", [
         ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("warehouse_transfer", "تحويل بين المخازن"), ("warehouse_stocktake", "جرد المخزن"), ("spare_parts", "مخزون قطع الغيار"), ("cost_profit", "تكلفة وربحية الأصناف")]),
-    ("الإدارة المالية والحسابات", "🏦", "#CA8A04", [
-        ("account_tree", "شجرة التوجيه الحسابي"),
-        ("fin_cash_in", "وارد الصندوق"), ("fin_cash_out", "صادر الصندوق"), ("fin_cashbox", "يومية حركة الخزينة"),
-        ("fin_checks", "وارد الشيكات (أوراق القبض)"), ("fin_bank", "المقبوضات البنكية"),
-        ("bank_deposits", "الإيداعات البنكية (خزنة ← بنك)"),
-        ("fin_statement", "كشف حساب العملاء"), ("fin_withdrawals", "حساب مسحوبات العملاء"),
-        ("fin_credit_cash", "وارد الصندوق - عملاء آجل"),
-        ("::sub", "يومية المشتريات والموردين", [
-            ("sup_register", "سجل الموردين الموحّد"), ("sup_accounts", "دليل وحسابات الموردين"),
-            ("purch_raw", "مشتريات المواد الخام"), ("purch_spare", "مشتريات قطع الغيار"),
-            ("purch_oil", "مشتريات الزيوت والمحروقات"), ("purch_pack", "مشتريات التعبئة والتغليف"),
-            ("purch_maintenance", "مشتريات الصيانة والإصلاح"), ("purch_writing", "مشتريات الكتابة والطباعة"),
-            ("purch_monthly", "اليومية الشهرية للمشتريات"), ("form41", "إقرار الخصم (نموذج 41)")]),
-        ("manager", "لوحة المدير")]),
+    ("الإدارة المالية والحسابات", "🏦", "#CA8A04", _FIN_NAV + [("manager", "لوحة المدير")]),
     ("الشؤون الإدارية", "👥", "#0E7490", [
         ("hr_directory", "دليل شؤون الموظفين"), ("hr_alerts", "لوحة التنبيهات"),
         ("hr_tasqeen", "تحليل التسكين (داش بورد)"), ("hr_cards", "تسجيل كروت الموظفين"),
@@ -733,6 +721,6 @@ FULL_NAV = [
     ("الإدارة", "⚙", "#7C3AED", [
         ("manager", "لوحة المدير"), ("chat", "الرسائل والمحادثات"), ("profile", "الملف الشخصي"),
         ("reports", "التقارير"), ("admin_users", "المستخدمين والصلاحيات"),
-        ("custom_fields", "الحقول الإضافية"), ("audit_full", "سجل الحركات"), ("settings", "الإعدادات"),
+        ("custom_fields", "الحقول الإضافية"), ("trash", "المحذوفات"), ("audit_full", "سجل الحركات"), ("settings", "الإعدادات"),
         ("web_conn", "إعدادات الاتصال بقاعدة البيانات"), ("data_migrate", "نقل / دمج بيانات من قاعدة محلية")]),
 ]

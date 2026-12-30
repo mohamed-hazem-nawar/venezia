@@ -98,7 +98,7 @@ def run(name, d1, d2, warehouse_id=None, code=""):
             invs = list(s.scalars(select(Invoice).where(Invoice.customer_id == c.id, Invoice.status == "نهائية").order_by(Invoice.date, Invoice.id)))
             pays = list(s.scalars(select(Payment).where(Payment.customer_id == c.id, Payment.status == "مسجل").order_by(Payment.date, Payment.id)))
             bal = 0.0; out = []
-            opening = sum((i.total if i.kind == "sale" else -i.total) for i in invs if i.date < d1 and (i.payment == "آجل" or usd)) \
+            opening = sum((i.total if i.kind == "sale" else -i.total) for i in invs if i.date < d1) \
                 - sum(p.amount for p in pays if p.date < d1)
             bal = opening
             evs = [(i.date, 0, i.id, i) for i in invs if d1 <= i.date <= d2] + [(p.date, 1, p.id, p) for p in pays if d1 <= p.date <= d2]
@@ -110,8 +110,6 @@ def run(name, d1, d2, warehouse_id=None, code=""):
                     out.append([f"{i.date:%Y-%m-%d}", i.number, lbl, 0.0, _r(i.amount), _r(bal - i.amount)]); bal -= i.amount; continue
                 if i.kind == "sale":
                     out.append([f"{i.date:%Y-%m-%d}", i.number, f"فاتورة {i.payment}", _r(i.total), 0.0, _r(bal + i.total)]); bal += i.total
-                    if i.payment == "نقدي" and not usd:
-                        out.append([f"{i.date:%Y-%m-%d}", i.number, "سداد نقدي", 0.0, _r(i.total), _r(bal - i.total)]); bal -= i.total
                 else:
                     out.append([f"{i.date:%Y-%m-%d}", i.number, "مرتجع / إشعار خصم", 0.0, _r(i.total), _r(bal - i.total)]); bal -= i.total
             head = ["التاريخ", "المستند", f"البيان — {c.name} ({cur})", f"مدين ({cur})", f"دائن ({cur})", f"الرصيد ({cur})"]

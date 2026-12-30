@@ -53,8 +53,11 @@ def _backup_once():
             m = _re.search(r"/([^/?]+)(?:\?|$)", url)
             dbname = m.group(1) if m else "VeneziaSales"
             bak = os.path.join(root, "database", f"{dbname}_{ts}.bak").replace("\\", "/")
-            with _db._engine.connect() as cn:
-                cn.exec_driver_sql(f"BACKUP DATABASE [{dbname}] TO DISK=N'{bak}' WITH INIT")
+            # AUTOCOMMIT: SQL Server بيرفض النسخ الاحتياطي جوه معاملة + لازم نستنى كل رسايله عشان النسخة تكمل
+            with _db._engine.connect().execution_options(isolation_level="AUTOCOMMIT") as cn:
+                cur = cn.connection.cursor(); cur.execute(f"BACKUP DATABASE [{dbname}] TO DISK=N'{bak}' WITH INIT")
+                while cur.nextset(): pass
+                cur.close()
         elif url.lower().startswith("sqlite"):
             path = url.split("sqlite:///")[-1].lstrip("/")
             if os.name != "nt":
@@ -192,7 +195,64 @@ def _read_db_url():
     return ""  # مفيش اتصال — البرنامج هيوقف ويطلب تظبيط SQL Server
 
 
+def sql_check(report):
+    """فحص الويب على SQL Server حقيقي: Venezia_Web --check-sql report.txt (بيانات الدخول من متغيرات البيئة VSQL_*).
+    بيشتغل على قاعدة تجربة اسمها ci_web بس — عمره ما يلمس قاعدة الشركة ولا web_config.txt."""
+    import re, traceback, datetime as dt
+    from urllib.parse import quote_plus
+    out, bad = [], [0]
+    def step(name, fn):
+        try: r = fn(); out.append(f"OK    {name}" + (f" — {r}" if r else ""))
+        except Exception as e: bad[0] += 1; out.append(f"FAIL  {name} — {type(e).__name__}: {str(e)[:400]} @ {traceback.format_exc().strip().splitlines()[-3].strip()[:200]}")
+        print(out[-1], flush=True)
+    from sales import db, dbconfig as dc, services as sv, cycle as cy
+    lite = os.environ.get("VSQL_SQLITE", ""); user = os.environ.get("VSQL_USER", "")
+    cfg = dict(dc.DEFAULT, backend="mssql", server=os.environ.get("VSQL_SERVER", r".\SQLEXPRESS"), database="ci_web", auth="sql" if user else "windows", username=user, password_enc=dc.protect(os.environ.get("VSQL_PW", "")) if user else "")
+    def create():
+        if lite: return "SQLite (اختبار داخلي)"
+        import pyodbc
+        con = pyodbc.connect(dc.odbc_string(cfg, database="master"), autocommit=True, timeout=10); cur = con.cursor()
+        ver = cur.execute("SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(40))").fetchone()[0]
+        cur.execute("IF DB_ID('ci_web') IS NOT NULL BEGIN ALTER DATABASE [ci_web] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [ci_web]; END"); con.close(); dc.ensure_database(cfg); return f"إصدار {ver} — {dc.pick_driver()}"
+    step("الاتصال وعمل قاعدة التجربة ci_web", create)
+    if not bad[0]:
+        url = "sqlite:///" + lite if lite else dc.url(cfg, ""); os.environ["VENEZIA_DB"] = url
+        step("إنشاء الجداول", lambda: db.init(url) and None); step("التشغيل التاني مابيكسرش حاجة", lambda: db.init(url) and None)
+        step("الكتالوج والعملاء", lambda: f"{sv.seed_items_if_empty()} صنف، {sv.seed_customers_if_empty()} عميل، {sv.seed_export_agents_if_empty()} وكيل")
+    if not bad[0]:
+        def ar(): sv.set_settings({"ci_ar": "سيراميكا فينيسيا — م²"}); assert sv.get_setting("ci_ar") == "سيراميكا فينيسيا — م²", sv.get_setting("ci_ar")
+        step("العربي", ar); step("أول مدير", lambda: sv.create_user("admin", "admin1234", full_name="تجربة", is_admin=True) and None)
+        def flow():
+            from sqlalchemy import select
+            from sales.models import Item, Customer, Invoice, Delivery
+            with db.session() as s:
+                it = next(i for i in s.scalars(select(Item).order_by(Item.code).limit(500)) if i.meters_per_box and sv.canon_sorting(i.sorting) == "أول"); c = s.scalars(select(Customer).where(Customer.kind != "export").order_by(Customer.id)).first().id; line = lambda b: [dict(item_id=it.id, code=it.code, m_per_box=it.meters_per_box, boxes=b, qty=0, unit_price=100, discount_pct=2.5, vat_rate=14, tone="")]
+            p = cy.save_permit(dict(date=dt.date.today(), customer_id=c, payment="آجل", channel="local"), line(10), "admin", None, True); cy.approve_permits([p], "admin", override=True); cy.direct_to_warehouse([p], "admin")
+            d = cy.create_delivery(p, {l["id"]: 10 for l in cy.permit_remaining(p)[1]}, "admin"); cy.sales_issue([d], "admin"); cy.gate_exit([d], "admin"); cy.review_approve([d], "admin"); cy.issue_invoices([d], "admin")
+            with db.session() as s: inv = s.get(Invoice, s.get(Delivery, d).invoice_id); assert inv.status == "نهائية", inv.status; r = f"{inv.number} بإجمالي {inv.total:,.2f}"; iid = inv.id
+            rl = sv.returnable_lines(iid)["lines"]; sv.create_return(iid, {rl[0]["line_id"]: 1}, "admin", dt.date.today(), "تجربة", "نهائية"); return r
+        step("دورة بيع كاملة ومرتجع", flow)
+        import app as webapp
+        webapp._DB_READY = True; cl = webapp.app.test_client()
+        def login(): r = cl.post("/login", data=dict(username="admin", password="admin1234"), follow_redirects=True); assert r.status_code == 200 and "logout" in r.get_data(as_text=True), r.status_code
+        step("الدخول من المتصفح", login); seen = set(); ok = 0
+        q = re.findall(r'href="(/[^"#]*)"', cl.get("/").get_data(as_text=True))
+        while q and len(seen) < 400:
+            x = q.pop(0).replace("&amp;", "&")
+            if x in seen or any(k in x for k in ("logout", "static", "setup", "export", "xlsx", "backup", "delete")): continue
+            seen.add(x); b0 = bad[0]
+            def page():
+                r = cl.get(x); assert r.status_code < 500, f"HTTP {r.status_code}"
+                if "text/html" in (r.content_type or "") and len(seen) < 200: q.extend(re.findall(r'href="(/[^"#]*)"', r.get_data(as_text=True))[:150])
+            webapp.app.config["PROPAGATE_EXCEPTIONS"] = True; step(f"صفحة {x}", page); ok += bad[0] == b0
+        out.append(f"الصفحات اللي فتحت: {ok}/{len(seen)}")
+    out.append(f"النتيجة: {'كله سليم' if not bad[0] else str(bad[0]) + ' مشكلة'}"); print(out[-1])
+    with open(report, "w", encoding="utf-8-sig") as f: f.write("\n".join(out))
+    return 1 if bad[0] else 0
+
+
 def main():
+    if "--check-sql" in sys.argv: sys.exit(sql_check(sys.argv[sys.argv.index("--check-sql") + 1]))
     _check_update()   # تحديث تلقائي من فولدر السيرفر المحلي قبل رفع السيرفر
     port = int(os.environ.get("PORT", "8000"))
     cfg = os.path.join(HERE, "web_config.txt")
@@ -254,6 +314,9 @@ def main():
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):      # لو اشتغل من غير شاشة (في الخلفية/خدمة) الحروف العربي ماتوقّعوش
+        try: _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception: pass
     try:
         main()
     except Exception as e:

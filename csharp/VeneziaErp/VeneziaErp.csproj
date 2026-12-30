@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <InvariantGlobalization>false</InvariantGlobalization>
     <AssemblyName>VeneziaErp</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -17,8 +17,10 @@
     <PackageReference Include="Avalonia.Headless" Version="11.2.3" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+    <PackageReference Include="Pkcs11Interop" Version="5.3.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="ClosedXML" Version="0.104.1" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- داتا أول تشغيل: كتالوج الأصناف (12,933 صنف + GS1) والعملاء (116) الحقيقيين من بايثون.
@@ -30,5 +32,11 @@
     <EmbeddedResource Include="assets\customers_seed.csv" />
     <!-- جداول SQL Server — مولّدة من models.py (نفس سكيمة الويب بالظبط) عشان السي شارب يعملها بنفسه -->
     <EmbeddedResource Include="assets\schema_mssql.sql" />
+    <EmbeddedResource Include="assets\gs1_products.tsv" LogicalName="gs1_products.tsv" />
+    <EmbeddedResource Include="assets\records.json" />
+    <EmbeddedResource Include="assets\perms.json" LogicalName="perms.json" />
+    <!-- مستندات الشؤون (مولّدة من قوالب البايثون) -->
+    <EmbeddedResource Include="assets\hr\*.html" LogicalName="hr.%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup><AvaloniaResource Include="assets\app.ico" /></ItemGroup>
 </Project>

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% macro button(b) -%}
+{% if b.href %}<a class="fb {{ b.cls }}" href="{{ b.href }}" {% if b.tab %}target="_blank" rel="noopener"{% endif %} title="{{ b.tip or '' }}">{{ b.text }}</a>
+{% else %}<button type="button" class="fb {{ b.cls }}" data-b='{{ dict(modal=b.modal or none, action=b.action or none, js=b.js or none, row=b.row or none, need=b.need or none, confirm=b.confirm or none, prompt=b.prompt or none, prompt_opt=b.prompt_opt or none, noprint=b.noprint or none)|tojson }}' title="{{ b.tip or '' }}">{{ b.text }}</button>{% endif %}
+{%- endmacro %}
+{% macro opts(options, value) -%}
+{% for o in options %}{% if o is string %}<option value="{{ o }}" {{ 'selected' if o|string == value|string }}>{{ o }}</option>{% else %}<option value="{{ o[0] }}" {{ 'selected' if o[0]|string == value|string }}>{{ o[1] }}</option>{% endif %}{% endfor %}
+{%- endmacro %}
+{% macro field(f) -%}
+{% set id = 'f' ~ range(100000, 999999)|random %}
+<div class="ff {{ 'chk' if f.type == 'check' }}">
+  <label for="{{ id }}">{{ f.label }}{% if f.required %} <i>*</i>{% endif %}</label>
+  {% if f.type == 'select' %}<select id="{{ id }}" name="{{ f.name }}" data-bind="{{ f.bind or '' }}">{{ opts(f.options, f.value) }}</select>{% if f.hidden %}<input type="hidden" name="h_{{ f.name }}" value="{{ f.hidden }}">{% endif %}
+  {% elif f.type == 'combo' %}<div class="cmb"><input id="{{ id }}" name="{{ f.name }}" list="dl-{{ f.list }}" value="{{ f.value or '' }}" placeholder="{{ f.ph or 'اختار من القايمة أو اكتب' }}" autocomplete="off" {{ 'required' if f.required }}>{% if f.pick %}<button type="button" class="fb blue" data-pick="{{ f.list }}">🔍 F2</button>{% endif %}</div>
+  {% elif f.type == 'static' %}<div class="static">{{ f.value }}</div>
+  {% elif f.type == 'check' %}<input id="{{ id }}" type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if f.value }} data-bind="{{ f.bind or '' }}">
+  {% elif f.type in ('money', 'signed') %}<input id="{{ id }}" name="{{ f.name }}" type="number" step="0.01" {% if f.type == 'money' %}min="0"{% endif %} value="{{ f.value or '' }}" placeholder="0.00" {{ 'required' if f.required }} data-bind="{{ f.bind or '' }}" {% if f.words %}data-words="1"{% endif %} {% if f.routed %}data-routed="1"{% endif %}>
+  {% else %}<input id="{{ id }}" name="{{ f.name }}" type="{{ f.type or 'text' }}" value="{{ f.value if f.value is not none and f.value is defined else '' }}" placeholder="{{ f.ph or '' }}" {% if f.min is defined %}min="{{ f.min }}" max="{{ f.max }}"{% endif %} {{ 'required' if f.required }} data-bind="{{ f.bind or '' }}" {% if f.type == 'file' %}accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.txt,.html"{% elif f.type == 'password' %}autocomplete="new-password"{% endif %}>{% endif %}
+</div>
+{%- endmacro %}
+{% macro grid(t) -%}
+<div class="tw"><table class="tbl fin" id="{{ t.id }}" {% if t.plain %}data-plain="1"{% endif %}{% if t.edit %} data-edit='{{ t.edit|tojson }}'{% endif %}>
+  <thead><tr>{% if not t.plain %}<th class="ck"><input type="checkbox" title="تحديد الكل"></th>{% endif %}{% for h in t.heads %}<th data-c="{{ loop.index0 }}"><span>{{ h }}</span>{% if not t.plain %}<b class="flt">▾</b>{% endif %}</th>{% endfor %}{% if t.has_acts %}<th class="ac">إجراءات</th>{% endif %}</tr></thead>
+  <tbody>{% for r in t.rows %}<tr class="{{ r.cls }}" data-id="{{ r.id }}" data-r='{{ r.data|tojson }}'>{% if not t.plain %}<td class="ck"><input type="checkbox"></td>{% endif %}{% for c in r.cells %}<td class="k-{{ c.k or '' }}">{% if c.pill %}<span class="pill {{ c.pill }}">{{ c.text }}</span>{% else %}{{ c.text }}{% endif %}</td>{% endfor %}{% if t.has_acts %}<td class="ac">{% for b in r.acts %}{{ button(b) }}{% endfor %}</td>{% endif %}</tr>
+  {% endfor %}</tbody></table>
+  {% if not t.rows %}<div class="empty">مفيش بيانات في الفترة / البحث ده</div>{% endif %}</div>
+{%- endmacro %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='fin.css') }}?v=5">
+<div class="fin" id="fin" data-key="{{ key }}" data-title="{{ export_title or heading }}" style="--bc:{{ color }}">
+<div class="fhdr"><div><h1>{{ heading }}</h1><p>{{ subtitle }}</p></div><div class="fbtns">{% for b in banner or [] %}{{ button(b) }}{% endfor %}</div></div>
+{% if warn %}<div class="fwarn">{{ warn }}</div>{% endif %}
+{% if kpis %}<div class="kpis">{% for l, v, c in kpis %}<div class="kpi" style="--c:{{ c }}"><div class="v" style="color:{{ c }}">{{ v }}</div><div class="l">{{ l }}</div></div>{% endfor %}</div>{% endif %}
+{% for row in navs or [] %}<div class="fnav {{ 'big' if loop.first }}">{% for t in row %}<a href="{{ t[1] }}" class="{{ 'on' if t[2] }}">{{ t[0] }}</a>{% endfor %}</div>{% endfor %}
+{% if hint %}<div class="fhint">{{ hint }}</div>{% endif %}
+
+{% if partial == 'cashin' %}
+<form class="card fform" id="topform" data-action="new" data-key="fin_cash_in"><div class="cashin">
+  <fieldset><legend>نوع الحساب</legend>{% for k in kinds %}<label><input type="radio" name="kind" value="{{ loop.index0 }}" {{ 'checked' if loop.first }}> {{ k }}</label>{% endfor %}</fieldset>
+  <div class="fgrid">
+    {{ field(dict(name='date', label='التاريخ', type='date', value=today)) }}{{ field(dict(name='amount', label='المبلغ', type='money', required=true)) }}
+    {{ field(dict(name='customer', label='اسم العميل', type='combo', list='customers', pick=true, ph='اكتب اسم العميل أو كوده…')) }}{{ field(dict(name='currency', label='العملة', type='select', options=['جنيه مصري', 'دولار'])) }}
+    {{ field(dict(name='phone', label='تليفون العميل')) }}{{ field(dict(name='natid', label='رقم العميل / الرقم القومي')) }}
+    <div class="ff"><label>ت ح رئيسي</label><div class="cmb"><input name="main" list="dl-mains" placeholder="اختر أو اكتب الحساب الرئيسي" autocomplete="off"><button type="button" class="fb green" data-acc="main" title="حساب رئيسي جديد">➕</button></div></div>
+    <div class="ff"><label>ت ح فرعي</label><div class="cmb"><input name="sub" list="dl-cashin-subs" placeholder="اختر أو اكتب الحساب الفرعي" autocomplete="off"><button type="button" class="fb blue" data-acc="sub" title="حساب فرعي جديد">➕</button><datalist id="dl-cashin-subs"></datalist></div></div>
+    <div class="wide">{{ field(dict(name='notes', label='البيان', ph='البيان / ملاحظات')) }}</div>
+  </div></div>
+  <div class="ferr"></div><div class="fbtns"><button class="fb primary">💾 حفظ</button><button type="button" class="fb" data-clear>↻ تفريغ</button></div>
+</form>
+{% elif partial == 'cashout' %}
+<form class="card fform" id="topform" data-action="new" data-key="fin_cash_out" data-confirm="حفظ سند صرف لـ «{payee}» بصافي {net}؟">
+  <div class="fgrid three"><div class="ff"><label>رقم السند</label><div class="static red">(تلقائي عند الحفظ)</div></div>{{ field(dict(name='date', label='التاريخ', type='date', value=today)) }}{{ field(dict(name='payee', label='اسم المستفيد', required=true)) }}</div>
+  <div class="lines" data-spec="voucher"></div>
+  <div class="ferr"></div><div class="fbtns"><button class="fb primary">💾 حفظ السند (بانتظار الاعتماد)</button><button type="button" class="fb" data-clear>↻ سند جديد</button></div>
+</form>
+{% elif partial == 'journal' %}
+<form class="card fform" id="topform" data-action="new" data-key="fin_journal">
+  <div class="fgrid jr">{{ field(dict(name='date', label='التاريخ', type='date', value=today)) }}{{ field(dict(name='description', label='البيان', ph='بيان القيد (مثلاً: تسوية رصيد / إثبات مصروف…)')) }}</div>
+  <div class="lines" data-spec="journal"></div>
+  <div class="ferr"></div><div class="fbtns"><button class="fb primary">💾 حفظ القيد</button></div>
+</form>
+{% endif %}
+{% if caption %}<h3 class="cap">{{ caption }}</h3>{% endif %}
+
+{% if search or dr or filters %}
+<form class="fbar" id="filters" method="get">
+  {% for k, v in (hidden or {}).items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  {% if search %}<input class="fq" type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="🔍 {{ search }}">{% endif %}
+  {% for f in filters or [] %}{% if f.type == 'check' %}<label class="cklbl"><input type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if f.value }}> {{ f.label }}</label>
+    {% else %}{% if f.label %}<label class="lb">{{ f.label }}</label>{% endif %}
+      {% if f.type == 'select' %}<select name="{{ f.name }}">{{ opts(f.options, f.value) }}</select>
+      {% elif f.type == 'combo' %}<div class="cmb fl"><input name="{{ f.name }}" list="dl-{{ f.list or f.name }}" value="{{ f.value }}" placeholder="{{ f.ph or '' }}" autocomplete="off" data-hold="1">{% if f.pick %}<button type="button" class="fb blue" data-pick="{{ f.list }}">🔍 F2</button>{% endif %}</div>{% if f.options %}<datalist id="dl-{{ f.name }}">{% for o in f.options %}<option value="{{ o }}">{% endfor %}</datalist>{% endif %}
+      {% else %}<input type="{{ f.type }}" name="{{ f.name }}" value="{{ f.value }}" {% if f.min is defined %}min="{{ f.min }}" max="{{ f.max }}"{% endif %}>{% endif %}{% endif %}{% endfor %}
+  {% if dr %}<span class="dr" data-today="{{ dr.today }}"><label class="lb">من</label><input type="date" name="d1" value="{{ dr.d1 }}" {{ 'disabled' if dr.all }}><label class="lb">إلى</label><input type="date" name="d2" value="{{ dr.d2 }}" {{ 'disabled' if dr.all }}>
+    <label class="cklbl"><input type="checkbox" id="alld" {{ 'checked' if dr.all }}> كل التواريخ</label><input type="hidden" name="all" value="{{ 1 if dr.all else 0 }}">
+    <button type="button" class="fb sm" data-day="prev" title="اللي قبله بنفس المدة">◀ السابق</button><button type="button" class="fb sm" data-day="-2">أول أمس</button><button type="button" class="fb sm" data-day="-1">أمس</button><button type="button" class="fb sm" data-day="next" title="اللي بعده بنفس المدة">التالي ▶</button></span>{% endif %}
+</form>{% endif %}
+
+{% if tools or view %}<div class="ftools">
+  {% if view %}<button type="button" class="fb blue" data-b='{"js":"pickRows"}'>🔍 بحث (F2)</button><button type="button" class="fb" data-b='{"js":"toggleAll"}'>☑ تحديد الكل</button><button type="button" class="fb" data-b='{"js":"clearFilters"}'>🧹 إلغاء التصفية</button>{% endif %}
+  {% for b in tools or [] %}{{ button(b) }}{% endfor %}
+  {% if view_export and not (tools or [])|selectattr('js', 'equalto', 'exportXlsx')|list %}<button type="button" class="fb excel" data-b='{"js":"exportXlsx"}'>⬇ تصدير Excel</button>{% endif %}
+  <span class="fsum">{{ sumline or '' }}</span><span class="fcount" id="cnt"></span>
+</div>{% endif %}
+
+{% if tables|length > 1 %}<div class="ftabs">{% for t in tables %}<button type="button" data-tab="{{ t.id }}" class="{{ 'on' if loop.first }}">{{ t.title }}</button>{% endfor %}</div>{% endif %}
+{% for t in tables %}<div class="card tcard" data-pane="{{ t.id }}" {% if not loop.first %}hidden{% endif %}>{{ grid(t) }}</div>{% endfor %}
+{% if raw %}{{ raw|safe }}{% endif %}
+{% if foot %}<div class="ffoot">{{ foot }}</div>{% endif %}
+
+{% for d in modals or [] %}
+<dialog id="m-{{ d.id }}" class="fdlg {{ 'wide' if d.wide }}" data-row="{{ 1 if d.row else '' }}">
+  <form class="fform" data-action="{{ d.action or '' }}" data-key="{{ key }}" {% if d.importer %}data-import="{{ d.importer }}"{% endif %} {% if d.dep %}data-dep="1"{% endif %} {% if d.cust_info %}data-cust="1"{% endif %} {% if d.purchase %}data-purchase="1"{% endif %} novalidate>
+    <header><h2>{{ d.title }}</h2><button type="button" class="x" data-close aria-label="إغلاق">✕</button></header>
+    <div class="body">
+      {% if d.rowtext %}<div class="rowtext" data-t="{{ d.rowtext }}"></div>{% endif %}
+      {% if d.hint and not d.importer %}<div class="fhint">{{ d.hint }}</div>{% endif %}
+      {% if d.fields %}<div class="fgrid">{% for f in d.fields %}{% if f.type == 'hidden' %}<input type="hidden" name="{{ f.name }}" value="{{ f.value or '' }}">{% else %}{{ field(f) }}{% endif %}{% endfor %}</div>{% endif %}
+      {% if d.cust_info %}<div class="cinfo"><b>الرصيد الحالي:</b> <span data-bal>—</span></div>{% endif %}
+      <div class="words" data-wordsout hidden></div>
+      {% if d.dep %}<div class="cinfo" data-depout></div>{% endif %}
+      {% if d.routing %}<div class="lines" data-spec="routing" {% if d.readonly %}data-ro="1"{% endif %}></div>{% endif %}
+      {% if d.purchase %}<div class="lines" data-spec="purchase"></div>
+      <div class="fhint">كود الصنف: دوس F2 تختار من أصناف المخزن، أو اكتب كود جديد (هيتضاف تلقائي)، أو سيبه فاضي / 0 = بند بدون صنف.</div>
+      <div class="fgrid"><div class="ff"><label>ض.ق.م %</label><input name="vat" type="number" step="0.01" min="0" max="100" value="14"></div><div class="ff"><label>خصم أ.ت.ص (نموذج 41) %</label><input name="wht" type="number" step="0.01" min="0" max="100" value="0"></div></div>
+      <div class="cinfo" data-ptot></div>{% endif %}
+      {% if d.table %}{{ grid(d.table) }}{% endif %}
+      {% if d.importer %}<div class="fhint">{{ d.hint }}</div><div class="ipv" hidden></div>{% endif %}
+      <div class="ferr"></div>
+    </div>
+    <footer>{% if d.action or d.importer %}{% if not d.readonly %}<button class="fb primary">{{ d.submit or 'حفظ' }}</button>{% endif %}{% endif %}<button type="button" class="fb" data-close>{{ 'إلغاء' if d.action or d.importer else 'إغلاق' }}</button></footer>
+  </form>
+</dialog>{% endfor %}
+<dialog id="ask" class="fdlg small"><form method="dialog"><div class="body"><p></p><input type="text"></div><footer><button class="fb primary" value="ok">نعم</button><button class="fb" value="no">إلغاء</button></footer></form></dialog>
+<dialog id="picker" class="fdlg"><header><h2>بحث واختيار</h2><button type="button" class="x" data-close aria-label="إغلاق">✕</button></header><div class="body"><input type="search" placeholder="🔍 ابحث بأي حاجة…"><label class="cklbl all"><input type="checkbox"> (تحديد الكل)</label><div class="plist"></div></div><footer><button type="button" class="fb primary" data-ok>موافق</button><button type="button" class="fb" data-close>إلغاء</button></footer></dialog>
+<datalist id="dl-customers">{% for c in customers or [] %}<option value="{{ c.label }}">{% endfor %}</datalist>
+{% for k, v in (lists or {}).items() %}<datalist id="dl-{{ k }}">{% for x in v %}<option value="{{ x }}">{% endfor %}</datalist>{% endfor %}
+<datalist id="dl-banks">{% for b in banks or [] %}<option value="{{ b }}">{% endfor %}</datalist>
+<datalist id="dl-suppliers">{% for b in suppliers or [] %}<option value="{{ b }}">{% endfor %}</datalist>
+<datalist id="dl-deals">{% for b in (rates or {}) %}<option value="{{ b }}">{% endfor %}</datalist>
+<datalist id="dl-mains">{% for a in accounts or {} %}<option value="{{ a }}">{% endfor %}</datalist>
+<datalist id="dl-ledger">{% for a in ledger_names or [] %}<option value="{{ a }}">{% endfor %}</datalist>
+<script type="application/json" id="fdata">{{ dict(accounts=accounts or {}, rates=rates or {}, company=company)|tojson }}</script>
+</div>
+<script src="{{ url_for('static', filename='fin.js') }}?v=5"></script>
+{% endblock %}

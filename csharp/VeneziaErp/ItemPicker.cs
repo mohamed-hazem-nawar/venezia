@@ -68,7 +68,7 @@ public class ItemPicker : Window
 
         Content = root;
         KeyDown += (_, e) => { if (e.Key == Key.Enter) DoPick(); else if (e.Key == Key.Escape) { PickedIds = new(); Close(); } };
-        Load();
+        Load(); if (initial != "") _table.Find(initial);
     }
 
     void DoPick()

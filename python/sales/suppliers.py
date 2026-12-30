@@ -84,7 +84,7 @@ def _generic_item(s, purchase_kind):
 
 def add_purchase(supplier_id, lines, user_name="", date=None, warehouse_id=None, ref="", notes="", number=None, set_cost=True,
                  kind="خام", deal_type="توريدات", vat_rate=14.0, wht_rate=None, auto_item=True):
-    """lines: [{code/item_id, name?, boxes, qty, unit_cost}] — بتزوّد المخزن، بتحدّث تكلفة الصنف،
+    """lines: [{code/item_id, name?, boxes, qty, unit_cost}] — للمالية ونموذج 41: مابتزوّدش المخزن (أمين المخزن بيستلم البضاعة من شاشة المخازن)، بتحدّث تكلفة الصنف،
     وبتحسب ض.ق.م 14% وخصم أ.ت.ص (نموذج 41). صافي المستحق = قبل الضريبة + ض.ق.م − خصم أ.ت.ص.
     كود جديد (مش موجود) + auto_item → بيتضاف صنف جديد تلقائي. كود فاضي أو «0» → بند عام من غير مخزن."""
     from .services import _f, r2
@@ -122,7 +122,6 @@ def add_purchase(supplier_id, lines, user_name="", date=None, warehouse_id=None,
             desc = (ln.get("name") or "").strip() if generic else it.name
             p.lines.append(PurchaseLine(item_id=it.id, code=("" if generic else it.code), description=desc or it.name, boxes=boxes, qty=qty, unit_cost=cost, total=lt))
             if not generic:
-                s.add(StockMove(date=p.date, item_id=it.id, warehouse_id=wh, qty=qty, boxes=boxes, kind="مشتريات", notes=f"شراء {p.number}", created_by=user_name))
                 if set_cost and cost: it.cost = cost          # آخر سعر شراء = تكلفة الصنف
         p.before_tax = r2(before)
         p.vat = r2(before * r2(vat_rate) / 100)
@@ -131,15 +130,23 @@ def add_purchase(supplier_id, lines, user_name="", date=None, warehouse_id=None,
         s.add(p); s.commit(); return p.number
 
 
+def _purchase_stock(s, number):
+    """الأذون القديمة كانت بتزوّد المخزن: {(الصنف، المخزن): [الكمية الأصلية، كراتينها، الصافي الحالي، كراتينه]}. الأذون الجديدة = فاضي."""
+    out = {}
+    for m in s.scalars(select(StockMove).where(StockMove.notes.in_([f"شراء {number}", f"إلغاء {number}", f"استرجاع {number}"]), StockMove.kind.in_(["مشتريات", "إلغاء مشتريات", "استرجاع مشتريات"])).order_by(StockMove.id)):
+        r = out.setdefault((m.item_id, m.warehouse_id), [0.0, 0.0, 0.0, 0.0]); r[2] += m.qty; r[3] += m.boxes
+        if m.kind == "مشتريات": r[0] += m.qty; r[1] += m.boxes
+    return {k: v for k, v in out.items() if v[0]}
+
+
 def cancel_purchase(purchase_id, reason, user_name=""):
     if not (reason or "").strip(): raise ValueError("اكتب السبب")
     with db.session() as s:
         p = s.get(Purchase, purchase_id)
         if not p or p.status == "ملغاة": raise ValueError("ملغاة بالفعل")
         p.status = "ملغاة"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]
-        for ln in p.lines:                                 # نرجّع المخزن
-            s.add(StockMove(date=dt.date.today(), item_id=ln.item_id, warehouse_id=p.warehouse_id, qty=-ln.qty, boxes=-ln.boxes,
-                            kind="إلغاء مشتريات", notes=f"إلغاء {p.number}", created_by=user_name))
+        for (item, wh), (_q, _b, net, boxes) in _purchase_stock(s, p.number).items():      # لو الإذن قديم وكان مزوّد المخزن نرجّعه
+            if net: s.add(StockMove(date=dt.date.today(), item_id=item, warehouse_id=wh, qty=-net, boxes=-boxes, kind="إلغاء مشتريات", notes=f"إلغاء {p.number}", created_by=user_name))
         s.commit(); return p.number
 
 

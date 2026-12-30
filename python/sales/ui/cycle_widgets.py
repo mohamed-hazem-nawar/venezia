@@ -22,14 +22,14 @@ def banner(title, subtitle="", buttons=(), color=None):
     # نحط الخلفية مباشرة (مش بالاعتماد على الإعداد العام) — عشان على بعض الأجهزة الإعداد العام مابيوصلش
     # فالعنوان والهنت (أبيض/فاتح) بيبقوا على خلفية بيضا فمايبانوش
     f.setStyleSheet(f"QFrame#banner{{background:{color or theme.NAVY}}}")
-    h = QHBoxLayout(f); h.setContentsMargins(24, 16, 24, 16)
+    h = QHBoxLayout(f); h.setContentsMargins(18, 8, 18, 8)
     v = QVBoxLayout(); v.setSpacing(2)
-    t = QLabel(title); t.setStyleSheet("color:white;font-size:16pt;font-weight:bold;background:transparent"); v.addWidget(t)
+    t = QLabel(title); t.setStyleSheet("color:white;font-size:14pt;font-weight:bold;background:transparent"); v.addWidget(t)
     if subtitle:
-        s = QLabel(subtitle); s.setStyleSheet("color:#CBD5E1;background:transparent"); s.setWordWrap(True); v.addWidget(s)
+        s = QLabel(subtitle); s.setStyleSheet("color:#CBD5E1;background:transparent"); s.setWordWrap(True); s.setMinimumWidth(180); v.addWidget(s)
     h.addLayout(v, 1)
     for b in buttons:
-        if b is not None: b.setMinimumHeight(42); h.addWidget(b)
+        if b is not None: b.setMinimumHeight(36); h.addWidget(b)
     return f
 
 
@@ -39,15 +39,15 @@ class Kpis(QWidget):
         super().__init__(); self.setStyleSheet("background:transparent")
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(12); self.cards = []
         for _ in range(n):
-            f = QFrame(); f.setObjectName("kpi"); v = QVBoxLayout(f); v.setContentsMargins(16, 12, 16, 12); v.setSpacing(2)
-            val = QLabel("0"); val.setStyleSheet("font-size:17pt;font-weight:bold;background:transparent")
+            f = QFrame(); f.setObjectName("kpi"); v = QVBoxLayout(f); v.setContentsMargins(12, 5, 12, 5); v.setSpacing(0)
+            val = QLabel("0"); val.setStyleSheet("font-size:14pt;font-weight:bold;background:transparent")
             lbl = QLabel(""); lbl.setStyleSheet(f"color:{theme.MUTED};background:transparent"); lbl.setWordWrap(True)
             v.addWidget(val); v.addWidget(lbl); h.addWidget(f, 1); self.cards.append((f, val, lbl))
 
     def set(self, items):
         for (f, val, lbl), (t, v, color) in zip(self.cards, items):
             val.setText(v if isinstance(v, str) else (f"{v:,.2f}" if isinstance(v, float) and v % 1 else f"{v:,.0f}"))
-            val.setStyleSheet(f"font-size:17pt;font-weight:bold;background:transparent;color:{color}")
+            val.setStyleSheet(f"font-size:14pt;font-weight:bold;background:transparent;color:{color}")
             lbl.setText(t)
             f.setStyleSheet(f"QFrame#kpi{{background:white;border:1px solid {theme.BORDER};border-right:5px solid {color};border-radius:14px}}")
 
@@ -456,7 +456,7 @@ def view_tools(page, table, title, *extra_reset, export=True):
     يرجّع QHBoxLayout جاهز تحطه في التولبار. مفيش استيراد — عرض وتصدير بس."""
     from . import table_tools as tt
     from PySide6.QtGui import QShortcut, QKeySequence
-    bar = QHBoxLayout()
+    bar = QHBoxLayout(); table._tools_bar = bar                # أزرار معاينة/تعديل/مسح بتتركب هنا
     def pick(): open_table_picker(table)
     def toggle_all():
         table._all_checked = not getattr(table, "_all_checked", False)
@@ -550,6 +550,7 @@ def status_cell(status):
 
 def fill(t, rows, cols, id_key="id"):
     """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
+    t._data = rows                                             # الصفوف نفسها: أزرار المعاينة/التعديل/المسح بتعرف منها السجل
     t.setSortingEnabled(False); t._colfilters = {}; t.setRowCount(0); t.setRowCount(len(rows))   # الصفر الأول بيمسح أزرار الإجراءات القديمة + تصفير الفلاتر
     for r, row in enumerate(rows):
         for c, (key, kind) in enumerate(cols):
@@ -752,6 +753,8 @@ def add_actions(t, rows, make, id_key="id"):
         hh.setStretchLastSection(False); t.setColumnWidth(col, 124)
         if col > 0: hh.setSectionResizeMode(col - 1, QHeaderView.Stretch)
         t._act_col = col; _decorate_headers(t)         # عمود الإجراءات من غير علامة تصفية
+    t._make = (rows, make); rec = getattr(t, "_rec", None)      # بعد ما الشاشة تتبني: زرار التعديل والمسح بيتضافوا هنا بصلاحيتهم
+    if rec is not None: base = make; make = lambda row: rec.augment(row, base(row))
     if rows: t.setColumnWidth(col, max(124, 38 * len([a for a in make(rows[0]) if a[1] is not None]) + 16))
     t._open_fns = {}
     for r, row in enumerate(rows):

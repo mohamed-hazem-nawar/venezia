@@ -563,7 +563,7 @@ class AccountTreePage(QWidget):
         self._QTWI = QTreeWidgetItem
         super().__init__(); self.user = user; self.can = sv.has_perm(user, "cashbox") or user.is_admin
         v = cw.page_layout(self)
-        acts = [theme.btn("↻ تحديث", "", self.reload)]
+        acts = [theme.btn("👁 معاينة", "", self.preview), theme.btn("↻ تحديث", "", self.reload)]
         if self.can:
             acts = [theme.btn("＋ حساب رئيسي", "green", self.add_main),
                     theme.btn("＋ حساب فرعي", "blue", self.add_sub),
@@ -594,6 +594,14 @@ class AccountTreePage(QWidget):
     def _sel(self):
         it = self.tree.currentItem()
         return (it, it.data(0, Qt.UserRole)) if it else (None, None)
+
+    def preview(self):
+        it, nid = self._sel()
+        if not it: theme.info(self, "اختار الحساب الأول."); return
+        from .record_ui import RecordView
+        from .. import records
+        i = records.info("account_nodes", nid); subs = [[it.child(k).text(0), it.child(k).text(2)] for k in range(it.childCount())]
+        RecordView(dict(i, heads=["الحساب الفرعي", "الحالة"] if subs else [], lines=subs), self).exec()
 
     def add_main(self):
         name, ok = QInputDialog.getText(self, "حساب رئيسي جديد", "اسم الحساب الرئيسي:")
@@ -753,8 +761,8 @@ class CustomerStatementPage(QWidget):
         from ..models import Customer
         b = QHBoxLayout(); self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setMinimumHeight(34); self.cust.setMinimumWidth(320)
         with __import__("sales.db", fromlist=["x"]).session() as s:
-            for c in s.scalars(_sel(Customer).where(Customer.active == True).order_by(Customer.name)):  # noqa
-                self.cust.addItem(c.name + (f" — {c.old_code}" if c.old_code else ""), c.id)
+            for c in s.scalars(_sel(Customer).order_by(Customer.name)):          # الموقوف كمان — حسابه لازم يفضل متاح
+                self.cust.addItem(c.name + (f" — {c.old_code}" if c.old_code else "") + ("" if c.active else " (موقوف)"), c.id)
         self.cust.setCurrentIndex(-1); self.cust.lineEdit().setPlaceholderText("اكتب اسم العميل…")
         b.addWidget(QLabel("العميل")); b.addWidget(self.cust); self.dr = cw.DateRange(90, on_change=self.reload); b.addWidget(self.dr)
         b.addWidget(theme.btn("عرض", "primary", self.reload)); b.addStretch()
