@@ -42,7 +42,7 @@ def p_items(key):
         if card and str(card).isdigit():
             head, mv = cst.item_card(int(card), sec)
             if head:
-                tb = [table([("التاريخ", "date", "d"), ("الحركة", "kind", ""), ("رقم الإذن", "permit", "b"), ("المورد / الجهة", "party", "r"), ("الكمية", "qty", "n"), ("سعر الوحدة", f4("price"), ""), ("القيمة", "value", "m"), ("الرصيد", "bal", "n"), ("المتوسط بعد الحركة", f4("avg"), "")], mv, title=f"كارتة {head['code']}", tid="card")]
+                tb = [table([("التاريخ", "date", "d"), ("الحركة", "kind", ""), ("رقم الإذن", "permit", "b"), ("المورد / الجهة", "party", "r"), ("الكمية", "qty", "n"), ("سعر الوحدة", f4("price"), ""), ("القيمة", "value", "m"), ("الرصيد التراكمي", "bal", "n"), ("المتوسط المرجح", f4("avg"), "")], mv, title=f"كارتة {head['code']}", tid="card")]
                 cap = f"كارتة الصنف: {head['code']} — {head['name']}   |   الرصيد {n(head['balance'])} {head['unit']}   |   المتوسط {head['avg']:,.4f}   |   القيمة {m(head['value'])} ج.م"
         ban = ([btn("↩ رجوع للقايمة", "", href=f"/p/{key}")] if cap else []) + (F.import_btns(key) if ed else []) + [REFRESH]
         return ctx(key, title, "أصناف المخزن المناظر بأرصدتها ومتوسطها المرجح وقيمتها — جاية من حركات المخزن مباشرة", "#9D174D",
