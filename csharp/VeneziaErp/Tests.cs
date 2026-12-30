@@ -36,6 +36,50 @@ static class Tests
         Done();
     }
 
+    /// <summary>اختبار نقل/دمج قاعدة محلية (SQLite→SQLite): المرجعيات تتعاد بالمفتاح الطبيعي، الحركات تتضاف، والمفاتيح الأجنبية (والذاتية) تتربط بالأرقام الجديدة.</summary>
+    public static void MigT()
+    {
+        Reset();
+        var src = Path.Combine(Path.GetTempPath(), "venezia_mig_src.db");
+        var tgt = Path.Combine(Path.GetTempPath(), "venezia_mig_tgt.db");
+        foreach (var f in new[] { src, tgt }) if (File.Exists(f)) File.Delete(f);
+        long Cnt(string sql) { using var s = new Fin.Sess(); return Convert.ToInt64(s.One(sql) ?? 0L); }
+
+        Db.SetDbPath(src); Db.Init(); Db.SeedDemo();                 // المصدر: ديمو كامل (مرجعيات + حركات)
+        long sItems = Cnt("SELECT COUNT(*) FROM items"), sCust = Cnt("SELECT COUNT(*) FROM customers");
+        long sWh = Cnt("SELECT COUNT(*) FROM warehouses"), sPerm = Cnt("SELECT COUNT(*) FROM permits"), sDel = Cnt("SELECT COUNT(*) FROM deliveries");
+
+        Db.SetDbPath(tgt); Db.Init(); Db.SeedCatalog();              // الوجهة: الكتالوج بس (نفس الأصناف/العملاء) بدون حركات — السيرفر الجديد
+        long tItems0 = Cnt("SELECT COUNT(*) FROM items"), tCust0 = Cnt("SELECT COUNT(*) FROM customers");
+        C($"الكتالوج متطابق في الاتنين (أصناف {sItems}={tItems0})", sItems == tItems0 && sCust == tCust0);
+
+        var st = Mig.Merge(src);                                     // الدمج (الوجهة = tgt)
+
+        // 1) المرجعيات (نفس الكتالوج): اتعادت بالكامل، مفيش تكرار
+        C($"الأصناف: اتعادت كلها مفيش إضافة (اتعاد {st["items"].Reused}/اتضاف {st["items"].Inserted})", st["items"].Inserted == 0 && st["items"].Reused == sItems);
+        C($"العملاء: اتعادوا كلهم مفيش إضافة (اتعاد {st["customers"].Reused}/اتضاف {st["customers"].Inserted})", st["customers"].Inserted == 0 && st["customers"].Reused == sCust);
+        C($"عدد الأصناف في الوجهة ثابت ({Cnt("SELECT COUNT(*) FROM items")}={tItems0})", Cnt("SELECT COUNT(*) FROM items") == tItems0);
+        C($"عدد العملاء في الوجهة ثابت", Cnt("SELECT COUNT(*) FROM customers") == tCust0);
+
+        // 2) المخزن (مرجعي بس مش موجود في الوجهة): اتضاف
+        C($"المخزن اتضاف (الوجهة مكانش فيها مخازن) (اتضاف {st["warehouses"].Inserted})", st["warehouses"].Inserted == sWh && st["warehouses"].Reused == 0);
+
+        // 3) الحركات: اتضافت كلها (مفيش دمج للحركات)
+        C($"التصاريح اتضافت كلها ({st["permits"].Inserted}={sPerm})", st["permits"].Inserted == sPerm && st["permits"].Reused == 0);
+        C($"إذون التسليم اتضافت كلها ({st["deliveries"].Inserted}={sDel})", st["deliveries"].Inserted == sDel);
+        C($"عدد التصاريح في الوجهة = المصدر ({Cnt("SELECT COUNT(*) FROM permits")}={sPerm})", Cnt("SELECT COUNT(*) FROM permits") == sPerm);
+
+        // 4) سلامة المفاتيح الأجنبية بعد الدمج — مفيش أي سطر يتيم (إثبات إعادة الربط)
+        C("مفيش تصاريح بعميل غير موجود", Cnt("SELECT COUNT(*) FROM permits p LEFT JOIN customers c ON c.id=p.customer_id WHERE c.id IS NULL") == 0);
+        C("مفيش إذون تسليم بتصريح غير موجود", Cnt("SELECT COUNT(*) FROM deliveries d LEFT JOIN permits p ON p.id=d.permit_id WHERE p.id IS NULL") == 0);
+        C("مفيش سطور تسليم بإذن غير موجود", Cnt("SELECT COUNT(*) FROM delivery_lines l LEFT JOIN deliveries d ON d.id=l.delivery_id WHERE d.id IS NULL") == 0);
+        C("مفيش حركات مخزون بصنف غير موجود", Cnt("SELECT COUNT(*) FROM stock_moves m LEFT JOIN items i ON i.id=m.item_id WHERE i.id IS NULL") == 0);
+        C("مفيش حركات مخزون بمخزن غير موجود", Cnt("SELECT COUNT(*) FROM stock_moves m LEFT JOIN warehouses w ON w.id=m.warehouse_id WHERE w.id IS NULL") == 0);
+        C("المرجع الذاتي للفواتير (مرتجع) مربوط صح", Cnt("SELECT COUNT(*) FROM invoices v LEFT JOIN invoices o ON o.id=v.ref_invoice_id WHERE v.ref_invoice_id IS NOT NULL AND o.id IS NULL") == 0);
+
+        Done();
+    }
+
     public static void Cost()
     {
         Reset();

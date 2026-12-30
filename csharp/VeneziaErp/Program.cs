@@ -23,6 +23,7 @@ static class Program
             {
                 case "--sqltest": { using var rep = args.Length > 1 ? new StreamWriter(args[1], false, new System.Text.UTF8Encoding(true)) { AutoFlush = true } : null; if (rep != null) Console.SetOut(rep); try { Environment.ExitCode = SqlTests.Run(); } catch (Exception e) { Console.WriteLine("❌ وقع: " + e); Environment.ExitCode = 1; } return; }
                 case "--schematest": Tests.Schema(); return;
+                case "--migtest": Tests.MigT(); return;
                 case "--costtest": Tests.Cost(); return;
                 case "--salestest": Tests.Sales(); return;
                 case "--cycletest": Tests.CycleT(); return;

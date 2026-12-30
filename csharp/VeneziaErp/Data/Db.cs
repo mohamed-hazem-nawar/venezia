@@ -17,6 +17,12 @@ public static class Db
                      "VeneziaErp", "venezia.db");
 
     public static void SetDbPath(string path) => _dbPath = path;
+    /// <summary>مسار ملف القاعدة المحلي الحالي (SQLite) — لاستخدامه كاقتراح افتراضي في النقل/الدمج.</summary>
+    public static string CurrentPath => _dbPath;
+    /// <summary>وصف القاعدة المتصلة حاليًا للعرض (الوجهة في شاشة النقل/الدمج). مقابل db.describe في البايثون.</summary>
+    public static string Describe() => _cfg.IsMssql
+        ? $"SQL Server مركزي — السيرفر: {_cfg.Server} · القاعدة: {(string.IsNullOrWhiteSpace(_cfg.Database) ? "CeramicaVenezia" : _cfg.Database)}"
+        : $"SQLite محلي — {_dbPath}";
 
     // ----- إعداد الاتصال: SQLite محلي (افتراضي) أو SQL Server مركزي حسب connection.json -----
     private static DbConfig _cfg = DbConfig.Load();
