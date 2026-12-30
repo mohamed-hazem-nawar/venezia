@@ -80,6 +80,30 @@ static class Tests
         Done();
     }
 
+    /// <summary>اختبار إدارة المخازن: إضافة مخزن مخصّص، منع التكرار، تغيير الاسم، التحويل له، وتعطيله.</summary>
+    public static void WhT()
+    {
+        Reset();
+        var tmp = Path.Combine(Path.GetTempPath(), "venezia_wh_test.db");
+        if (File.Exists(tmp)) File.Delete(tmp);
+        Db.SetDbPath(tmp); Db.Init(); Db.SeedCatalog();                 // أصناف بدون مخازن — EnsureWarehouses هيزرع الـ6 أول استدعاء
+        var all0 = Fin.Wh.All();
+        C($"الـ6 مخازن الأساسية اتزرعت ({all0.Count} ≥ 6)", all0.Count >= 6);
+        long fin = Fin.Wh.Id("finished"); long iid;
+        using (var s = new Fin.Sess(true)) { iid = Convert.ToInt64(s.One("SELECT MIN(id) FROM items")); s.Insert("stock_moves", ("date", Fin.Today), ("item_id", iid), ("warehouse_id", fin), ("qty", 0.0), ("boxes", 100.0), ("kind", "رصيد افتتاحي"), ("invoice_id", null), ("notes", ""), ("created_by", "t"), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0)); s.Commit(); }
+        long nid = Fin.Wh.Add("مخزن تجريبي");
+        C("اتضاف مخزن مخصّص", Fin.Wh.All().Any(w => w.S("name") == "مخزن تجريبي"));
+        bool dup = false; try { Fin.Wh.Add("مخزن تجريبي"); } catch { dup = true; }
+        C("بيرفض اسم مكرر", dup);
+        Fin.Wh.Rename(nid, "مخزن مخصّص 1");
+        C("اتغيّر الاسم", Fin.Wh.All().Any(w => w.L("id") == nid && w.S("name") == "مخزن مخصّص 1"));
+        Fin.Wh.Transfer(iid, fin, nid, 0, 10, "tester", Fin.Today, "تجربة");
+        C($"رصيد المخزن المخصّص بعد التحويل = 10 ({Fin.Wh.Balance(nid)})", Eq(Fin.Wh.Balance(nid), 10));
+        Fin.Wh.SetActive(nid, false);
+        C("اتعطّل المخزن (مش ظاهر في النشطة)", Fin.Wh.All(true).All(w => w.L("id") != nid));
+        Done();
+    }
+
     public static void Cost()
     {
         Reset();

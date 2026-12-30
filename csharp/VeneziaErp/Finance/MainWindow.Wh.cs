@@ -13,7 +13,31 @@ public partial class MainWindow
     static readonly (string Key, string Name)[] WhTabs_ = { ("dash", "لوحة المخزن"), ("in", "إذون الإضافة"), ("out", "إذون الصرف"), ("day", "إخطار حركة الصنف لليوم"), ("card", "كارتة الصنف (Bin Card)"), ("bal", "أرصدة وجرد المخزن"), ("log", "سجل الرقابة والتدقيق"), ("grp", "تقرير الأقسام") };
     static readonly (string Key, string Name)[] WhSpare = { ("custody", "أذون صرف العهد الشخصية"), ("equipment", "المعدات والكبّات"), ("spare_suppliers", "موردي قطع الغيار"), ("contractors", "دليل غير المعيّنين والمقاولين") };
     readonly Dictionary<string, string> _whTab = new();
-    List<(string Name, string[] Perms, Func<Control> Build)> WhScreens() => Scr(("صرف وتسليم المبيعات", StorePage)).Concat(Wh.Kinds.Select(k => (k.Name, new[] { "warehouses" }, (Func<Control>)(() => WhPage(k.Kind))))).Append(("تحويل بين المخازن", new[] { "warehouses" }, (Func<Control>)WhTransferPage)).ToList();
+    List<(string Name, string[] Perms, Func<Control> Build)> WhScreens() => Scr(("صرف وتسليم المبيعات", StorePage)).Concat(Wh.Kinds.Select(k => (k.Name, new[] { "warehouses" }, (Func<Control>)(() => WhPage(k.Kind))))).Append(("تحويل بين المخازن", new[] { "warehouses" }, (Func<Control>)WhTransferPage)).Append(("إدارة المخازن", new[] { "warehouses" }, (Func<Control>)WhManagePage)).ToList();
+
+    // ======================= إدارة المخازن (نقل WarehousesPage من البايثون) =======================
+    Control WhManagePage()
+    {
+        FinPage? p = null;
+        var btns = new List<Button>();
+        if (Session.Has("warehouses"))
+        {
+            btns.Add(Ui.Btn("＋ مخزن جديد", "primary", () => Safe(async () => { var n = await Prompt("مخزن جديد", "اسم المخزن:"); if (!string.IsNullOrWhiteSpace(n)) { Wh.Add(n!); p!.Reload(); Say("اتضاف المخزن ✓"); } })));
+            btns.Add(Ui.Btn("✏️ تغيير الاسم", "", () => Safe(async () => { if (Need(p!, "اختار مخزن الأول") is { } r) { var n = await Prompt("تغيير الاسم", "الاسم الجديد:", r.S("name")); if (!string.IsNullOrWhiteSpace(n)) { Wh.Rename(r.L("id"), n!); p!.Reload(); Say("اتغيّر الاسم ✓"); } } })));
+            btns.Add(Ui.Btn("🚫 تفعيل / تعطيل", "", () => { if (Need(p!, "اختار مخزن الأول") is { } r) Safe(() => { Wh.SetActive(r.L("id"), r.L("active") == 0); p!.Reload(); Say("اتغيّرت الحالة ✓"); return Task.CompletedTask; }); }));
+        }
+        btns.Add(Ref(() => p));
+        p = new FinPage(this, "المخازن", "مخازن الشركة — الـ6 الأساسية بالإضافة لأي مخازن مخصّصة تضيفها. الأرصدة والحركة التفصيلية في شاشات المخازن وأرصدة المخزون.", Amber, "إدارة المخازن", btns.ToArray()).Search("بحث باسم المخزن…").FilterRow();
+        p.NoRec = true;
+        var b = p.Table(new[] { FinPage.S("المخزن", 300, "name", "b"), FinPage.S("النوع", 170, "kindlabel"), FinPage.F("الرصيد", 140, r => Ui.Qty(r.D("balance")), "m"), FinPage.F("الحالة", 110, r => r.L("active") != 0 ? "نشط" : "معطل", "s") });
+        p.Reload = () =>
+        {
+            var r = Wh.All().Where(w => p.Query == "" || w.S("name").Contains(p.Query)).ToList();
+            foreach (var w in r) { w["kindlabel"] = w.S("kind") == "" ? "مخصّص (بالعدد)" : (Wh.Kinds.FirstOrDefault(k => k.Kind == w.S("kind")).Name ?? w.S("kind")); w["balance"] = Wh.Balance(w.L("id")); }
+            p.Fill(b, r); Ui.Kpis(p.Kpi, ("عدد المخازن", $"{r.Count:N0}", Amber), ("النشطة", $"{r.Count(x => x.L("active") != 0):N0}", Green));
+        };
+        p.Reload(); return p;
+    }
 
     // ======================= تحويل بين المخازن (نقل WarehouseTransferPage من البايثون) =======================
     Control WhTransferPage()
@@ -24,7 +48,8 @@ public partial class MainWindow
             Ui.Btn("↔ تحويل جديد", "primary", () => Safe(async () =>
             {
                 var f = new Fields(2);
-                var names = Wh.Kinds.Select(k => k.Name).ToList();
+                var whs = Wh.All(true);                                   // كل المخازن (الأساسية + المخصّصة)
+                var names = whs.Select(w => w.S("name")).ToList();
                 f.Combo("from", "من مخزن *", () => names);
                 f.Combo("to", "إلى مخزن *", () => names);
                 ItemCombo(f);
@@ -33,10 +58,10 @@ public partial class MainWindow
                 f.Text("notes", "ملاحظات");
                 var d = new Form("تحويل بين المخازن", 620, "↔ تنفيذ التحويل", () =>
                 {
-                    var fk = Wh.Kinds.FirstOrDefault(k => k.Name == f.S("from"));
-                    var tk = Wh.Kinds.FirstOrDefault(k => k.Name == f.S("to"));
-                    if (fk.Name == null || tk.Name == null) throw new FinError("اختار المخزن المصدر والهدف");
-                    Wh.Transfer(Wh.Item(f.S("item")).Id, Wh.Id(fk.Kind), Wh.Id(tk.Kind), f.N("qty"), f.N("boxes"), Session.Name, Fin.Today, f.S("notes"));
+                    var fw = whs.FirstOrDefault(w => w.S("name") == f.S("from"));
+                    var tw = whs.FirstOrDefault(w => w.S("name") == f.S("to"));
+                    if (fw == null || tw == null) throw new FinError("اختار المخزن المصدر والهدف");
+                    Wh.Transfer(Wh.Item(f.S("item")).Id, fw.L("id"), tw.L("id"), f.N("qty"), f.N("boxes"), Session.Name, Fin.Today, f.S("notes"));
                     return Task.CompletedTask;
                 });
                 d.Body.Children.Add(f);

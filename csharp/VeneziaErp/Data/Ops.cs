@@ -25,6 +25,28 @@ public static partial class Fin
         public static readonly (string Kind, string Name, string Unit)[] Kinds = { ("finished", "مخزن الإنتاج التام", "كرتونة"), ("spare", "مخزن قطع الغيار", "عدد"), ("carton", "مخزن الكرتون", "كرتونة"), ("packaging", "مخزن مهمات التعبئة والتغليف", "وحدة"), ("raw", "مخزن المواد الخام", "طن/كجم"), ("oils", "مخزن الزيوت والشحومات", "لتر/عدد") };
         public static string Unit(string kind) => Kinds.FirstOrDefault(k => k.Kind == kind).Unit ?? "وحدة";
         public static long Id(string kind) { EnsureWarehouses(); using var s = new Sess(); return Convert.ToInt64(s.One("SELECT MIN(id) FROM warehouses WHERE kind=@k", ("k", kind)) ?? 0L); }
+
+        /// <summary>كل المخازن (الـ6 الأساسية + أي مخازن مخصّصة اتضافت). للإدارة واختيار التحويل.</summary>
+        public static List<Row> All(bool activeOnly = false) { EnsureWarehouses(); var w = new W(); if (activeOnly) w.And("active=1"); using var s = new Sess(); return Rs(s, "id:i name kind active:i sort:i", "SELECT id,name,kind,active,sort FROM warehouses" + w.Sql + " ORDER BY sort,id", w.Ps); }
+        /// <summary>رصيد المخزن الكلي (كراتين/عدد لو موجود، وإلا بالأمتار). نقل منطق العرض من البايثون.</summary>
+        public static double Balance(long wid) { using var s = new Sess(); var r = s.All("SELECT COALESCE(SUM(qty),0),COALESCE(SUM(boxes),0) FROM stock_moves WHERE warehouse_id=@w GROUP BY item_id", x => (Q: x.Dbl(0), B: x.Dbl(1)), ("w", wid)); return R(r.Sum(x => x.B != 0 ? x.B : x.Q)); }
+        /// <summary>إضافة مخزن جديد بالاسم (مخزن مخصّص بدون نوع ثابت = بالعدد). نقل WarehousesPage.new من البايثون.</summary>
+        public static long Add(string name)
+        {
+            name = (name ?? "").Trim(); if (name == "") throw new FinError("اكتب اسم المخزن");
+            using var s = new Sess(true);
+            if (s.One("SELECT id FROM warehouses WHERE name=@n", ("n", name)) != null) throw new FinError("الاسم ده موجود");
+            long sort = Convert.ToInt64(s.One("SELECT COALESCE(MAX(sort),0)+1 FROM warehouses") ?? 1L);
+            long id = s.Insert("warehouses", ("name", name), ("active", true), ("kind", ""), ("sort", sort)); s.Commit(); return id;
+        }
+        public static void Rename(long id, string name)
+        {
+            name = (name ?? "").Trim(); if (name == "") throw new FinError("اكتب الاسم");
+            using var s = new Sess(true);
+            if (s.One("SELECT id FROM warehouses WHERE name=@n AND id<>@i", ("n", name), ("i", id)) != null) throw new FinError("الاسم ده موجود");
+            s.Exec("UPDATE warehouses SET name=@n WHERE id=@i", ("n", name), ("i", id)); s.Commit();
+        }
+        public static void SetActive(long id, bool active) { using var s = new Sess(true); s.Exec("UPDATE warehouses SET active=@a WHERE id=@i", ("a", active), ("i", id)); s.Commit(); }
         public static List<string> ItemLabels() { using var s = new Sess(); return s.All("SELECT code,name FROM items ORDER BY code" + Top(6000), r => $"{r.Str(0)} — {r.Str(1)}"); }
         public static (long Id, string Code, string Name) Item(string text)
         { string c = text.Split(" — ")[0].Trim(); if (c == "") throw new FinError("اختار الصنف الأول"); using var s = new Sess(); var l = s.All("SELECT id,code,name FROM items WHERE code=@c", r => (r.Lng(0), r.Str(1), r.Str(2)), ("c", c)); return l.Count > 0 ? l[0] : throw new FinError($"الصنف «{text}» مش موجود في دليل الأصناف"); }
