@@ -5,7 +5,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    tags: ['build-*']
+    paths:
+      - 'csharp/**'
+      - '.github/workflows/build-csharp.yml'
 
 permissions:
   contents: write
