@@ -123,12 +123,16 @@ def items_catalog(a):
     defs = cf.get_defs("item")
     with db.session() as s:
         its = s.query(Item).limit(500).all()
-        rows = [_tbl([i.code, i.name, i.size, i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
-                      f"{(i.price or 0):,.2f}"] + [cf.read(i).get(d, "") for d in defs]) for i in its]
+        rows = [_tbl([i.code, i.name, i.size, i.kind or "—", i.sorting, i.color or "",
+                      f"{(i.meters_per_box or 0):,.2f}", f"{(i.price or 0):,.2f}",
+                      ({"text": i.pricing_spec, "pill": "teal"} if (i.pricing_spec or "").strip() else "—"),
+                      i.gs1 or "—",
+                      {"text": "نشط" if i.active else "معطل", "pill": "ok" if i.active else "bad"}]
+                     + [cf.read(i).get(d, "") for d in defs]) for i in its]
         n = s.query(Item).count()
     return dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
                 kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")],
-                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs, rows=rows)
+                headers=["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "مواصفات التسعير", "GS1", "الحالة"] + defs, rows=rows)
 
 
 def price_edit(a):
@@ -163,14 +167,18 @@ def items_gs1(a):
 
 def _customers(title, sub, export=False):
     from sales.models import Customer
+    _T = {"B": "شركة", "P": "شخص", "F": "أجنبي"}
     with db.session() as s:
-        q = s.query(Customer)
-        cs = q.limit(600).all()
-        rows = [_tbl([c.id, c.name, getattr(c, "phone", "") or "", getattr(c, "governorate", "") or "",
-                      f"{sv.customer_balance(c.id).get('balance', 0):,.2f}" if hasattr(sv, "customer_balance") else ""])
-                for c in cs]
+        cs = s.query(Customer).limit(600).all()
+        rows = []
+        for c in cs:
+            bal = f"{sv.customer_balance(c.id).get('balance', 0):,.2f}" if hasattr(sv, "customer_balance") else ""
+            rows.append(_tbl([c.id, c.name, getattr(c, "nickname", "") or "", getattr(c, "tax_id", "") or "",
+                              _T.get(getattr(c, "receiver_type", ""), "—"), getattr(c, "governorate", "") or "",
+                              getattr(c, "address", "") or "", getattr(c, "phone", "") or "",
+                              getattr(c, "old_code", "") or "", bal]))
     return dict(heading=title, subtitle=sub,
-                headers=["#", "الاسم", "التليفون", "المحافظة", "الرصيد"], rows=rows)
+                headers=["#", "الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "الرصيد"], rows=rows)
 
 
 def customers_local(a):
@@ -415,10 +423,13 @@ def suppliers_reg(a):
     defs = cf.get_defs("supplier")
     with db.session() as s:
         sups = s.query(Supplier).order_by(Supplier.name).limit(1000).all()
-        rows = [_tbl([su.code or "", su.name, su.category or "", su.phone or "", su.governorate or "",
-                      f"{(su.opening or 0):,.2f}"] + [cf.read(su).get(d, "") for d in defs]) for su in sups]
+        rows = [_tbl([su.code or "", su.name, su.tax_id or "", su.reg_no or "", su.category or "",
+                      su.activity or "", su.contact or "", su.phone or "", su.governorate or "",
+                      f"{(su.opening or 0):,.2f}",
+                      {"text": "نشط" if su.active else "معطل", "pill": "ok" if su.active else "bad"}]
+                     + [cf.read(su).get(d, "") for d in defs]) for su in sups]
     return dict(heading="سجل الموردين الموحّد", subtitle="سجل كل الموردين.",
-                headers=["الكود", "اسم المورد", "التصنيف", "التليفون", "المحافظة", "رصيد افتتاحي"] + defs, rows=rows)
+                headers=["الكود", "اسم المورد الرسمي", "الرقم الضريبي", "السجل التجاري", "التصنيف", "النشاط", "مسؤول الاتصال", "الهاتف", "المحافظة", "الرصيد علينا", "الحالة"] + defs, rows=rows)
 
 
 def suppliers_acc(a):
