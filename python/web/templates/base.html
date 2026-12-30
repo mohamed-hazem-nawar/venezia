@@ -18,7 +18,7 @@
       <a class="item {{ 'active' if active=='home' }}" href="{{ url_for('home') }}" style="padding-right:14px">🏠 الرئيسية</a>
       {% for grp, icon, color, items in nav if items|selectattr(0,'ne','::sub')|map(attribute=0)|reject('in', fin_hidden|default([]))|list or items|selectattr(0,'equalto','::sub')|list %}
       <details class="grp" {{ 'open' if grp==open_group }}>
-        <summary>{{ icon }} {{ grp }}</summary>
+        <summary><span class="gi" style="color:{{ color }}">{{ icon }}</span> {{ grp }}</summary>
         <div class="items">
           {% for it in items %}
             {% if it[0] == '::sub' %}
@@ -47,6 +47,7 @@
   </aside>
   <div class="main">
     <div class="topbar">
+      <button class="navtoggle" id="navToggle" aria-label="قفل/فتح القائمة" title="قفل/فتح القائمة">☰</button>
       <span class="chip">📅 <b>{{ today }}</b></span>
       <span class="chip">🕐 <b>{{ now_time }}</b></span>
       <span class="chip">🏢 {{ company }}</span>
@@ -62,6 +63,11 @@
     </footer>
   </div>
 </div>
+<script>
+(function(){var app=document.querySelector('.app'),b=document.getElementById('navToggle');
+ if(localStorage.getItem('navclosed')==='1')app.classList.add('navclosed');
+ if(b)b.onclick=function(){app.classList.toggle('navclosed');localStorage.setItem('navclosed',app.classList.contains('navclosed')?'1':'0');};})();
+</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='fit.css') }}?v=2">
 <script src="{{ url_for('static', filename='fit.js') }}?v=2"></script>
 {% if rec %}<script>window.REC={{ dict(key=rec.key, own=rec.own, edit=rec.edit, del=rec.delete, title=rec.title)|tojson }}</script>
