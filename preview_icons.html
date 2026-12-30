@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>أنماط الأيقونات — قارن واختر</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Cairo',sans-serif;background:#edf2f5;color:#17222f;padding:22px}
+svg{display:block}
+h2{font-size:17px;font-weight:800;margin-bottom:4px}
+.sub{font-size:12.5px;color:#637687;margin-bottom:22px}
+.style{background:#fff;border-radius:20px;padding:20px 22px;margin-bottom:18px;box-shadow:0 5px 24px rgba(16,38,56,.08)}
+.sh{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.sh .num{width:30px;height:30px;border-radius:9px;background:#0d7a75;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px}
+.sh b{font-size:15.5px}.sh span{font-size:12px;color:#7a8a99;font-weight:600}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.item{display:flex;flex-direction:column;align-items:center;gap:7px}
+.item small{font-size:11px;color:#8396a5;font-weight:600}
+/* A: filled flat */
+.a{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;transition:transform .16s}
+.a svg{width:27px;height:27px}.a:hover{transform:translateY(-4px)}
+/* B: rounded soft */
+.b{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(16,38,56,.1);transition:transform .16s}
+.b svg{width:26px;height:26px}.b:hover{transform:scale(1.1)}
+/* C: two-tone solid tile */
+.c{width:52px;height:52px;border-radius:15px;display:flex;align-items:center;justify-content:center;color:#fff;position:relative;overflow:hidden;transition:transform .16s}
+.c::after{content:"";position:absolute;top:-40%;right:-20%;width:70%;height:90%;background:rgba(255,255,255,.18);border-radius:50%}
+.c svg{width:27px;height:27px;position:relative;z-index:1}.c:hover{transform:translateY(-4px) rotate(-5deg)}
+</style>
+</head>
+<body>
+<h2>أنماط الأيقونات — اختار اللي يعجبك</h2>
+<div class="sub">نفس الأيقونات بـ٣ أنماط. قوللي رقم النمط اللي تحبه (أو امزج: مثلًا نمط ٣ للإحصائيات ونمط ١ للأزرار).</div>
+
+<div class="style">
+  <div class="sh"><div class="num">١</div><div><b>ممتلئة مسطّحة</b> <span>— الحالية: أيقونة ملوّنة على خلفية خفيفة</span></div></div>
+  <div class="row" id="rA"></div>
+</div>
+<div class="style">
+  <div class="sh"><div class="num">٢</div><div><b>مدوّرة ناعمة</b> <span>— دائرة كاملة بظل ناعم، شكل ألطف</span></div></div>
+  <div class="row" id="rB"></div>
+</div>
+<div class="style">
+  <div class="sh"><div class="num">٣</div><div><b>ثنائية اللون (تايل ملوّن)</b> <span>— أيقونة بيضاء على تايل ملوّن + لمعة، أنبض وأغنى</span></div></div>
+  <div class="row" id="rC"></div>
+</div>
+
+<script>
+var P={
+eye:'<path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/>',
+printer:'<path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/>',
+download:'<path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>',
+shield:'<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>',
+users:'<path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>',
+file:'<path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>'
+};
+function svg(n){return '<svg viewBox="0 0 24 24" fill="currentColor">'+P[n]+'</svg>';}
+var items=[["eye","عرض","#0d7a75","#e0f4f1"],["printer","طباعة","#46566a","#eceff4"],["download","تحميل","#1c8a4a","#e2f3e8"],["shield","صلاحيات","#c0392b","#fbe9e7"],["users","موظفين","#d9820a","#fdf0dd"],["file","مستند","#1d6fd6","#e6f0fc"]];
+items.forEach(function(it){
+ var a=document.createElement('div');a.className='item';a.innerHTML='<div class="a" style="background:'+it[3]+';color:'+it[2]+'">'+svg(it[0])+'</div><small>'+it[1]+'</small>';document.getElementById('rA').appendChild(a);
+ var b=document.createElement('div');b.className='item';b.innerHTML='<div class="b" style="background:'+it[3]+';color:'+it[2]+'">'+svg(it[0])+'</div><small>'+it[1]+'</small>';document.getElementById('rB').appendChild(b);
+ var c=document.createElement('div');c.className='item';c.innerHTML='<div class="c" style="background:'+it[2]+'">'+svg(it[0])+'</div><small>'+it[1]+'</small>';document.getElementById('rC').appendChild(c);
+});
+</script>
+</body>
+</html>
