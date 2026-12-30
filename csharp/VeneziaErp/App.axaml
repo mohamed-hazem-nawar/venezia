@@ -9,16 +9,20 @@
     <!-- ألوان التصميم المختار: فاتح نضيف + أزرق، شريط عائم -->
     <Color x:Key="Bg">#F0F2F7</Color>
     <Color x:Key="Card">#FFFFFF</Color>
-    <Color x:Key="Blue">#2B6CFF</Color>
-    <Color x:Key="Ink">#1C2635</Color>
+    <Color x:Key="Blue">#2F7D7A</Color>
+    <Color x:Key="Ink">#243140</Color>
     <Color x:Key="Muted">#8A94A6</Color>
     <Color x:Key="Line">#EEF0F4</Color>
     <SolidColorBrush x:Key="BgBrush" Color="#F0F2F7"/>
     <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="BlueBrush" Color="#2B6CFF"/>
-    <SolidColorBrush x:Key="InkBrush" Color="#1C2635"/>
+    <SolidColorBrush x:Key="BlueBrush" Color="#2F7D7A"/>
+    <SolidColorBrush x:Key="InkBrush" Color="#243140"/>
     <SolidColorBrush x:Key="MutedBrush" Color="#8A94A6"/>
     <SolidColorBrush x:Key="LineBrush" Color="#EEF0F4"/>
     <SolidColorBrush x:Key="SoftBrush" Color="#F8F9FC"/>
+    <LinearGradientBrush x:Key="NavBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+      <GradientStop Color="#243140" Offset="0"/>
+      <GradientStop Color="#2F7D7A" Offset="1"/>
+    </LinearGradientBrush>
   </Application.Resources>
 </Application>
