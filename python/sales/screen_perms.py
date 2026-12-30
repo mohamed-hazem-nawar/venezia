@@ -79,13 +79,73 @@ def all_screens():
 # مفتاح الصلاحية = عنوان الشاشة نفسه (بنخزّنهم مفصولين بـ "|" في حقل screen_perms)
 SEP = "|"
 
+# ===== صلاحيات العمليات لكل شاشة (مصفوفة الصلاحيات: عرض/إضافة/تعديل/حذف/طباعة) =====
+# التخزين متوافق مع القديم: "الشاشة" لوحدها = كل العمليات مسموحة (السلوك القديم).
+# ولو متحكّم في العمليات: "الشاشة§vaedp" حيث الحروف = v عرض · a إضافة · e تعديل · d حذف · p طباعة.
+OPSEP = "§"
+OPS = ("view", "add", "edit", "delete", "print")
+OP_CODE = {"view": "v", "add": "a", "edit": "e", "delete": "d", "print": "p"}
+OP_LABEL = {"view": "عرض", "add": "إضافة", "edit": "تعديل", "delete": "حذف", "print": "طباعة"}
+_CODE_OP = {c: o for o, c in OP_CODE.items()}
+ALL_OPS = frozenset(OPS)
+
+
+def _split_entry(entry: str):
+    """يرجّع (اسم الشاشة, set(العمليات)) — بدون لاحقة = كل العمليات."""
+    if OPSEP in entry:
+        title, codes = entry.split(OPSEP, 1)
+        ops = {_CODE_OP[c] for c in codes if c in _CODE_OP}
+        return title, ops
+    return entry, set(ALL_OPS)
+
 
 def parse(screens_str: str) -> set:
-    return {x for x in (screens_str or "").split(SEP) if x}
+    """مجموعة أسماء الشاشات المرئية (متوافق مع القديم — يتجاهل لاحقة العمليات)."""
+    return {_split_entry(x)[0] for x in (screens_str or "").split(SEP) if x}
 
 
-def dump(screens: set) -> str:
+def parse_ops(screens_str: str) -> dict:
+    """خريطة: اسم الشاشة → set(العمليات المسموحة). شاشة بدون لاحقة = كل العمليات."""
+    out = {}
+    for x in (screens_str or "").split(SEP):
+        if not x:
+            continue
+        title, ops = _split_entry(x)
+        out[title] = ops
+    return out
+
+
+def dump(screens) -> str:
+    """يقبل set(أسماء شاشات) [توافق قديم = كل العمليات] أو dict(شاشة→set عمليات)."""
+    if isinstance(screens, dict):
+        parts = []
+        for title in sorted(screens):
+            ops = screens[title]
+            if not ops:
+                continue
+            if set(ops) >= ALL_OPS:
+                parts.append(title)                                  # كل العمليات = بدون لاحقة
+            else:
+                codes = "".join(OP_CODE[o] for o in OPS if o in ops)
+                parts.append(f"{title}{OPSEP}{codes}")
+        return SEP.join(parts)
     return SEP.join(sorted(screens))
+
+
+def can_op(user, screen_title: str, op: str, legacy_allowed: bool = True) -> bool:
+    """هل المستخدم مسموح له بالعملية (op) على الشاشة؟
+    - الأدمن: كل حاجة. - لازم يشوف الشاشة الأول (can_see). - الشاشة دايمة الظهور: كل العمليات.
+    - عنده مصفوفة جديدة: العملية لازم تكون ضمن عمليات الشاشة. - قديم (مفيش مصفوفة): legacy_allowed."""
+    if getattr(user, "is_admin", False):
+        return True
+    if screen_title in ALWAYS_ON:
+        return True
+    sp = getattr(user, "screen_perms", "") or ""
+    if not parse(sp):
+        return bool(legacy_allowed)                                 # مستخدم قديم
+    if screen_title not in parse(sp):
+        return False                                                # مش شايف الشاشة أصلاً
+    return op in parse_ops(sp).get(screen_title, ALL_OPS)
 
 
 def can_see(user, screen_title: str, legacy_allowed: bool) -> bool:
