@@ -1,0 +1,6 @@
+import sys
+SEC,ch,pay=sys.argv[1:4]
+exec(open('/tmp/deep2.py').read())
+f='/tmp/erpsrc/LoginT.cs'; r=open(f).read()
+r=r.replace('SEC="المبيعات المحلية"',f'SEC="{SEC}"').replace('rnd.Next(5)==0?"نقدي":"آجل"',f'"{pay}"').replace('"local"',f'"{ch}"').replace('cu,"آجل"',f'cu,"{pay}"')
+open(f,'w').write(r)
