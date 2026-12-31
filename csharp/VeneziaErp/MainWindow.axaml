@@ -53,7 +53,7 @@
 
   <DockPanel x:Name="Body" LastChildFill="True" Margin="0">
     <!-- اللوجو + شريط الدورات في صف واحد (وبينزلوا صفين لوحدهم لو الشاشة ضيقة) عشان الارتفاع يروح للجدول -->
-    <WrapPanel DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="8,6,8,0">
+    <WrapPanel x:Name="TopBar" DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="8,6,8,0">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                 Margin="8,2,14,2" Spacing="10">
       <Viewbox Width="34" Height="34" VerticalAlignment="Center">

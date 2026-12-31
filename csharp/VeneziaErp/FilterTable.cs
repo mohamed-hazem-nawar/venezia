@@ -152,6 +152,8 @@ public class FilterTable : Border
         }
         _body.Width = Math.Max(_avail, _colW.Sum(c => c.Value) + (_checkable ? 46 : 0) + 14);
     }
+    /// <summary>العرض اتغيّر وسط الرسم: أول صف كان بيفضل على مقاسه القديم ومايبقاش تحت العناوين — بنقيس الصفوف الظاهرة تاني.</summary>
+    void Realign() { foreach (var c in _list.GetRealizedContainers()) { foreach (var d in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(c).OfType<Layoutable>()) d.InvalidateMeasure(); c.InvalidateMeasure(); } }
     readonly DockPanel _body = new() { LastChildFill = true };
     readonly ScrollBar _vbar = new() { Orientation = Orientation.Vertical, AllowAutoHide = false, Width = Side, Visibility = ScrollBarVisibility.Visible };
     /// <summary>سكرول رأسي ظاهر دايماً على طرف الجدول حتى لو الأعمدة أعرض من الشاشة.</summary>
@@ -208,7 +210,7 @@ public class FilterTable : Border
         ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Hidden); ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _body.Children.Add(_list);
         var hsv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false, Content = _body };
-        hsv.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - _avail) < 1) return; _avail = e.NewSize.Width; FitColumns(); };
+        hsv.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - _avail) < 1) return; _avail = e.NewSize.Width; FitColumns(); Avalonia.Threading.Dispatcher.UIThread.Post(Realign, Avalonia.Threading.DispatcherPriority.Loaded); };
         void Slide() { double r = Math.Max(0, hsv.Extent.Width - hsv.Viewport.Width - hsv.Offset.X); _pin.X = -Math.Max(0, r - 8); } hsv.ScrollChanged += (_, _) => Slide(); hsv.LayoutUpdated += (_, _) => Slide();
         HookBar(); DockPanel.SetDock(_vbar, Dock.Right); root.Children.Add(_vbar); root.Children.Add(hsv); MinHeight = 200;
 
@@ -328,7 +330,7 @@ public class FilterTable : Border
         return b;
     }
 
-    static bool IsGreen(object? v) => v is string s && s is "نهائية" or "Valid" or "معتمد" or "خرجت" or "معتمد للفوترة" or "تمت الفوترة" or "مصروف بالكامل" or "نشط" or "معتمد ✓" or "موجّه ✓" or "محصّل" or "مسجلة" or "مفعّل" or "مسدّد" or "دائن له" or "على رأس العمل" or "بالداخل" or "حضور" or "✓ خرج" or "مرتجعة" or "بدون تأخير" or "متوفر" or "مكتمل" or "مسعّر" or "مطابق ✓" or "سارية";
+    static bool IsGreen(object? v) => v is string s && s is "اتفوترت ✓" or "تمت المراجعة ✓" or "نهائية" or "Valid" or "معتمد" or "خرجت" or "معتمد للفوترة" or "تمت الفوترة" or "مصروف بالكامل" or "نشط" or "معتمد ✓" or "موجّه ✓" or "محصّل" or "مسجلة" or "مفعّل" or "مسدّد" or "دائن له" or "على رأس العمل" or "بالداخل" or "حضور" or "✓ خرج" or "مرتجعة" or "بدون تأخير" or "متوفر" or "مكتمل" or "مسعّر" or "مطابق ✓" or "سارية";
     static bool IsRed(object? v) => v is "Invalid" or "Rejected" or "Error" or "مرفوض" or "مرتد" or "ملغي" or "ملغاة" or "موقوف" or "مدين عليه" or "ملغى" or "سالب" or "نافد" or "مفقودة";
     static readonly FuncValueConverter<object?, IBrush> StatusBg = new(v => v is string { Length: > 0 } ? (IsRed(v) ? new SolidColorBrush(Color.Parse("#FEE2E2")) : IsGreen(v) ? new SolidColorBrush(Color.Parse("#E6F7EC")) : new SolidColorBrush(Color.Parse("#FFF4E6"))) : Brushes.Transparent);
     static readonly FuncValueConverter<object?, IBrush> StatusFg = new(v => IsRed(v) ? new SolidColorBrush(Color.Parse("#B91C1C")) : IsGreen(v) ? new SolidColorBrush(Color.Parse("#1F9D55")) : new SolidColorBrush(Color.Parse("#C77700")));
@@ -433,7 +435,7 @@ public class FilterTable : Border
     void Rebuild()
     {
         var vis = Pass().Select((r, idx) => new RowVM(r, _marks.Count > 0 && _marks.ContainsKey(K(r)), Marked) { Even = idx % 2 == 0 }).ToList();
-        _list.ItemsSource = vis; FitColumns(); MarksDone();
+        _list.ItemsSource = vis; FitColumns(); MarksDone(); Avalonia.Threading.Dispatcher.UIThread.Post(Realign, Avalonia.Threading.DispatcherPriority.Loaded);
         _count.Text = vis.Count == _rows.Count ? $"{vis.Count:N0} صف" : $"{vis.Count:N0} من {_rows.Count:N0} صف"; CountChanged?.Invoke();
     }
 

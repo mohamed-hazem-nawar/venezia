@@ -67,7 +67,7 @@ public partial class MainWindow
         }
         else
         {
-            var f = new Fields(1); f.Text("why", "السبب" + (i.Group == 3 ? " *" : ""), wide: true); var d = new Form($"{i.Verb} — {i.Kind}", 520, i.Verb, () => { msg = Rec.Remove(r.Table, r.Id, f.S("why"), Session.Name); return Task.CompletedTask; });
+            var f = new Fields(1); f.Text("why", "السبب" + (i.Group == 3 ? " *" : ""), wide: true); var d = new Form($"{i.Verb} — {i.Kind}", 520, i.Verb == "إلغاء" ? "✗ إلغاء المستند" : i.Verb, () => { msg = Rec.Remove(r.Table, r.Id, f.S("why"), Session.Name); return Task.CompletedTask; }, "رجوع");
             d.Body.Children.Add(Ui.Text($"{i.Verb} «{i.Title}»؟ هينزل في «المحذوفات» وتقدر ترجّعه.", 14, bold: true)); d.Body.Children.Add(f); if (!await ShowForm(d)) return;
         }
         reload(); Say(msg);

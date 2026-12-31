@@ -68,17 +68,36 @@ public partial class MainWindow
         if (s.Name == null || !Always.Contains(name) && !Session.CanSee(name, s.Perms)) return Ui.Text("🔒 مالكش صلاحية تفتح الشاشة دي — كلّم مدير النظام.", 16, "#92400E", true);
         try { var c = s.Build(); if (c is FinPage p) AttachRec(p, name); return c; } catch (Exception e) { return Ui.Text("تعذّر تحميل الشاشة: " + e.Message, 14, "#B91C1C", true); }
     }
+    /// <summary>قبل الدخول: مفيش شريط أقسام ولا زرار اتصال — الاتصال بيفتح لوحده لو السيرفر مش متوصل، أو F9 (طلب المستخدم 31-12-2026).</summary>
+    void Bare(bool on)
+    {
+        foreach (var n in new Control?[] { this.FindControl<WrapPanel>("TopBar"), this.FindControl<ScrollViewer>("TabScroll") }) if (n != null) n.IsVisible = !on; this.FindControl<Panel>("TableHost")!.Margin = on ? new Thickness(0) : new Thickness(14, 8, 14, 10); if (_mark != null) _mark.IsVisible = !on;
+        // شريط الأقسام: اللي مسموح لليوزر بس
+        foreach (var b in this.FindControl<WrapPanel>("CycleBar")!.Children.OfType<Button>()) b.IsVisible = Session.Current == null || CycleOpen((string)b.Content!);
+    }
+    bool CycleOpen(string c) => !IsFin(c) || _cycles.TryGetValue(c, out var s) && s.Any(x => FinVisible(x.Name));
+    string FirstCycle() => CycleOpen(_activeCycle) ? _activeCycle : CycleOrder.FirstOrDefault(CycleOpen) ?? _activeCycle;
+    /// <summary>خلفية الدخول: فحمي ← تركوازي وحرف V كبير بالأبيض والدهبي (نفس الشعار)، والكارت في النص.</summary>
+    static Control LoginArt(Control card)
+    {
+        Avalonia.Controls.Shapes.Path P(string d, IBrush c, double o) => new() { Data = Geometry.Parse(d), Fill = c, Opacity = o }; Canvas V(double a, double b) => new() { Width = 176, Height = 160, Children = { P("M8,8 H52 L88,104 V152 H68 Z", Brushes.White, a), P("M168,8 H124 L88,104 V152 H108 Z", Ui.C("#F2B84B"), b) } };
+        var bg = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative), GradientStops = { new GradientStop(Color.Parse("#16202B"), 0), new GradientStop(Color.Parse("#17454D"), .55), new GradientStop(Color.Parse("#0E9488"), 1) } };
+        var big = new Viewbox { Stretch = Stretch.Uniform, Margin = new Thickness(30), FlowDirection = FlowDirection.LeftToRight, IsHitTestVisible = false, Child = V(.16, .30) };
+        var tile = new Border { Width = 74, Height = 74, CornerRadius = new CornerRadius(18), BorderBrush = Ui.C("#55FFFFFF"), BorderThickness = new Thickness(1.5), Background = Ui.C("#22FFFFFF"), HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight, Child = new Viewbox { Margin = new Thickness(13), Child = V(1, 1) } };
+        var ar = Ui.Text("سيراميكا فينيسيا", 27, "#FFFFFF", true); var en = Ui.Text("CERAMICA VENEZIA", 13, "#F2B84B", true); en.LetterSpacing = 4; foreach (var x in new[] { ar, en }) x.HorizontalAlignment = HorizontalAlignment.Center; en.Margin = new Thickness(0, 0, 0, 12);
+        return new Panel { Background = bg, Children = { big, new StackPanel { Spacing = 6, Margin = new Thickness(0, 14), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { tile, ar, en, card } } } };
+    }
     Control FinLogin()
     {
         bool first = Session.NoUsers(); var f = new Fields(1); if (first) f.Text("full", "الاسم الكامل"); f.Text("u", "اسم المستخدم"); f.Text("p", "كلمة المرور", pass: true); var err = Ui.Text("", 13, "#B91C1C", true);
-        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(_activeCycle); } catch (FinError e) { err.Text = e.Message; } }
+        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(FirstCycle()); } catch (FinError e) { err.Text = e.Message; } }
         f.Ctl["p"].KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
         // كل الكلام في النص: العناوين والخانات والزرار (مش المربع بس)
         foreach (var c in f.Children.OfType<StackPanel>().SelectMany(x => x.Children)) { if (c is TextBlock l) { l.HorizontalAlignment = HorizontalAlignment.Center; l.FontSize = 14; } else if (c is TextBox t) { t.TextAlignment = TextAlignment.Center; t.HorizontalContentAlignment = HorizontalAlignment.Center; t.FontSize = 15; t.MinHeight = 40; t.VerticalContentAlignment = VerticalAlignment.Center; } }
         TextBlock Mid(TextBlock t) { t.TextAlignment = TextAlignment.Center; t.HorizontalAlignment = HorizontalAlignment.Center; return t; } Mid(err);
         var go = Ui.Btn(first ? "إنشاء المدير والدخول" : "دخول", "primary", Go); go.HorizontalAlignment = HorizontalAlignment.Stretch; go.HorizontalContentAlignment = HorizontalAlignment.Center; go.MinHeight = 42; go.Margin = new Thickness(0);
         string hint = !first ? "نفس اسم المستخدم وكلمة المرور بتوع البرنامج والويب." : AppInfo.Role == "client" ? "⚠ الجهاز ده متسطّب «يوزر» والقاعدة دي مفيهاش مستخدمين. اتأكد إنك موصول بالسيرفر الصح، أو اعمل المدير من جهاز الأدمن." : "أول تشغيل — سجّل المدير الرئيسي.";
-        return new Border { Width = 400, Background = Brushes.White, BorderBrush = Ui.C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(26), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Mid(Ui.Text("دخول " + _activeCycle, 20, bold: true)), Mid(Ui.Text(hint, 12.5, "#64748B")), f, err, go, Mid(Ui.Text($"نسخة {AppInfo.Version} · {AppInfo.Copyright}", 11, "#94A3B8")) } } };
+        return LoginArt(new Border { Width = 400, Background = Brushes.White, BoxShadow = BoxShadows.Parse("0 18 50 0 #55001018"), CornerRadius = new CornerRadius(18), Padding = new Thickness(28), HorizontalAlignment = HorizontalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Mid(Ui.Text(first ? "إنشاء المدير الرئيسي" : "تسجيل الدخول", 21, bold: true)), Mid(Ui.Text(hint, 12.5, "#64748B")), f, err, go, Mid(Ui.Text($"نسخة {AppInfo.Version} · {AppInfo.Copyright}", 11, "#64748B")) } } });
     }
 
     // ------------------------------------------------------------------ أدوات مشتركة

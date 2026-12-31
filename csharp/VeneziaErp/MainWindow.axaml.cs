@@ -29,7 +29,7 @@ public partial class MainWindow : Window
         Title = AppInfo.Title;
         // الشاشة الصغيرة: أسماء الشاشات صفين بس (وبسكرول) والباقي للجدول؛ وأقل من المقاس المقروء يطلع سكرول للنافذة كلها
         MinWidth = 640; MinHeight = 420; var tabs = this.FindControl<ScrollViewer>("TabScroll")!; var body = this.FindControl<DockPanel>("Body")!;
-        Content = null; Content = new Panel { Children = { Fit.Scroll(body, 940, 560), new Border { Padding = new Avalonia.Thickness(0, 170, 0, 0), IsHitTestVisible = false, Child = Ui.Watermark() } } };
+        _mark = new Border { Padding = new Avalonia.Thickness(0, 170, 0, 0), IsHitTestVisible = false, Child = Ui.Watermark() }; Content = null; Content = new Panel { Children = { Fit.Scroll(body, 940, 560), _mark } };
         SizeChanged += (_, e) => tabs.MaxHeight = e.NewSize.Height < 600 ? 66 : e.NewSize.Height < 860 ? 98 : 190;
         // لو الاتصال فشل (SQL Server مش موصول/بيانات غلط) → نفتح شاشة الاتصال بدل ما البرنامج يقع.
         try
@@ -118,14 +118,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>القاعدة مش موصولة: بنقول كده بوضوح ونسيب زرار «الاتصال» شغّال، بدل ما البرنامج يقفل لوحده.</summary>
-    string _dbError = "";
+    string _dbError = ""; Control? _mark;
     private void ShowCycle(string cycle)
     {
         _activeCycle = cycle;
         if (_dbError != "")
         {
             var host = this.FindControl<Panel>("TableHost")!; host.Children.Clear();
-            host.Children.Add(new StackPanel { Spacing = 12, MaxWidth = 620, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { Ui.Text("⚠ البرنامج مش قادر يوصل لقاعدة البيانات", 19, "#B91C1C", true), Ui.Text(_dbError, 13, "#4A5568"), Ui.Text("راجع بيانات السيرفر من زرار «⚙ الاتصال» فوق، احفظ، وبعدها اقفل البرنامج وافتحه تاني.", 14, bold: true) } });
+            var cb = Ui.Btn("⚙ إعدادات الاتصال (F9)", "primary", async () => await new ConnectionDialog().ShowDialog(this));
+            host.Children.Add(LoginArt(new Border { Width = 560, Background = Brushes.White, CornerRadius = new Avalonia.CornerRadius(18), Padding = new Avalonia.Thickness(28), Child = new StackPanel { Spacing = 12, Children = { Ui.Text("⚠ البرنامج مش قادر يوصل لقاعدة البيانات", 19, "#B91C1C", true), Ui.Text(_dbError, 13, "#4A5568"), Ui.Text("راجع بيانات السيرفر من زرار الاتصال، احفظ، وبعدها اقفل البرنامج وافتحه تاني.", 14, bold: true), cb } } }));
+            Bare(true);
             return;
         }
         // تحديث تمييز الدورة
@@ -139,7 +141,7 @@ public partial class MainWindow : Window
         }
         _activeScreen = screens.Length > 0 ? screens[0].Name : "";
         BuildTabs(screens);
-        ShowScreen(_activeScreen);
+        ShowScreen(_activeScreen); Bare(Session.Current == null && IsFin(cycle));
     }
 
     private void BuildTabs(ScreenDef[] screens)
