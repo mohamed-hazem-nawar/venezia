@@ -43,7 +43,7 @@ public partial class MainWindow
     static C D1c(string t, string k, double w = 95) => FinPage.F(t, w, r => Ui.Qty(r.D(k)), "m"); static C Tc(string t, string k) => FinPage.F(t, 135, r => r[k] is DateTime d ? d.ToString("yyyy-MM-dd HH:mm") : "");
     static string N0(double v) => v.ToString("N0"); void K(FinPage p, params (string, string, string)[] k) => Ui.Kpis(p.Kpi, k);
     Control Secret(string t) => Ui.Text($"🔒 {t} سرّي — للمدير فقط.", 16, Red, true);
-    Control HrTabs(FinPage p, string key, (string Key, string Name)[] tabs, string cur) { var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) }; foreach (var (k, n) in tabs) { var b = Ui.Btn(n, k == cur ? "primary" : "", () => { _whTab[key] = k; ShowScreen(_activeScreen); }); b.FontSize = 12.5; b.Padding = new Thickness(11, 6); bar.Children.Add(b); } p.Root.Children.Insert(0, bar); return p; }
+    Control HrTabs(FinPage p, string key, (string Key, string Name)[] tabs, string cur) { var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) }; foreach (var (k, n) in tabs) { var b = Ui.Btn(n, k == cur ? "primary" : "", () => { _whTab[key] = k; ShowScreen(_activeScreen); }); b.FontSize = 12.5; b.Padding = new Thickness(11, 6); bar.Children.Add(b); } p.TopBar(bar); return p; }
     /// <summary>للاختبار: يفتح تاب جوه شاشة الشؤون.</summary>
     public void HrGo(string key, string tab) { _whTab[key] = tab; ShowScreen(_activeScreen); }
 

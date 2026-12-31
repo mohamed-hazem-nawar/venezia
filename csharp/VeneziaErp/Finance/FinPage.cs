@@ -19,21 +19,26 @@ public sealed class FinPage : UserControl
     public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0) }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);
     public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(350) };
     public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; }
-    public readonly List<Tbl> Tables = new(); TabControl? _tabs; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
+    public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
 
     public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
     {
         // #209: الشرح (السطر التوضيحي) يتشال من كل الشاشات إلا القوائم المالية والدفتر اليومية
         string[] keepSub = { "قائمة الدخل", "المركز المالي", "ميزان المراجعة", "الأستاذ العام", "قيود اليومية" };
         if (!keepSub.Any(k => title.Contains(k))) sub = "";
-        _w = w; ExportTitle = exportTitle; Warn.IsVisible = false; Root.Children.Add(Ui.Banner(title, sub, color, btns)); Root.Children.Add(Warn); Root.Children.Add(Kpi);
-        // شريط الأدوات السفلي يتثبّت أسفل الشاشة دايماً (مايتقطعش تحت)، والباقي بيسكرول فوقه
+        _w = w; ExportTitle = exportTitle; Warn.IsVisible = false;
+        // الترويسة (البانر + الكروت + الفلاتر) تتثبّت فوق، والجدول ياخد باقي الارتفاع ويسكرول جوّاه — عشان الجدول يبان من غير سكرول مهما كان مقاس الشاشة
+        _head = new StackPanel { Spacing = 11, Margin = new Thickness(0, 0, 14, 0) };
+        _head.Children.Add(Ui.Banner(title, sub, color, btns)); _head.Children.Add(Warn); _head.Children.Add(Kpi);
+        // شريط الأدوات السفلي يتثبّت أسفل الشاشة دايماً (مايتقطعش تحت)، والجدول في النص بيسكرول
         var _scroll = new ScrollViewer { Content = Root, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false };
         Tools.Margin = new Thickness(0, 6, 14, 2);
         DockPanel.SetDock(Tools, Dock.Bottom);
+        DockPanel.SetDock(_head, Dock.Top);
         var outer = new DockPanel { LastChildFill = true };
         outer.Children.Add(Tools);     // مثبّت تحت
-        outer.Children.Add(_scroll);   // ياخد باقي الارتفاع ويسكرول
+        outer.Children.Add(_head);     // الترويسة مثبّتة فوق
+        outer.Children.Add(_scroll);   // الجدول ياخد باقي الارتفاع ويسكرول
         Content = outer;
         // الجدول بياخد أغلب ارتفاع الشاشة مهما كان مقاسها، والباقي بالسكرول
         SizeChanged += (_, e) => { double h = e.NewSize.Height; if (h > 60) foreach (var b in Tables) b.T.Height = Math.Clamp(h * .74, 300, 900); };
@@ -43,7 +48,10 @@ public sealed class FinPage : UserControl
     public FinPage Search(string ph) { Q = new TextBox { Watermark = "🔍 " + ph, Width = 330, Margin = new Thickness(0, 0, 10, 7) }; Q.TextChanged += (_, _) => { _t.Stop(); _t.Start(); }; Filter.Children.Add(Q); return this; }
     public FinPage Dates(int back, bool all = false) { Dr = new DateRange(back, all, () => Reload()); Dr.Margin = new Thickness(0, 0, 0, 7); Filter.Children.Add(Dr); return this; }
     public T AddFilter<T>(string label, T c) where T : Control { if (label != "") { var l = Ui.Text(label + " ", bold: true); l.Margin = new Thickness(0, 0, 4, 7); Filter.Children.Add(l); } c.Margin = new Thickness(0, 0, 10, 7); Filter.Children.Add(c); return c; }
-    public FinPage FilterRow() { Root.Children.Add(Filter); return this; }
+    public FinPage FilterRow() { (_head ?? Root).Children.Add(Filter); return this; }
+    /// <summary>شريط يتثبّت أعلى الترويسة (زي أشرطة الـsub-tabs في الشؤون/المخازن) — بدل Root.Children.Insert(0,…) عشان يفضل ثابت فوق مع الترويسة.</summary>
+    public void TopBar(Control c) => (_head ?? Root).Children.Insert(0, c);
+    public Control TopControl => (_head ?? Root).Children[0];
 
     FilterTable Make(Col[] cols, bool actions, List<(string, string, string, Action<Row>)>? acts, Tbl b)
     {
