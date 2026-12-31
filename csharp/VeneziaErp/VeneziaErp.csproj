@@ -39,7 +39,6 @@
     <EmbeddedResource Include="assets\gs1_products.tsv" LogicalName="gs1_products.tsv" />
     <EmbeddedResource Include="assets\records.json" />
     <EmbeddedResource Include="assets\perms.json" LogicalName="perms.json" />
-    <EmbeddedResource Include="assets\logo_v_print.png" LogicalName="logo_v_print.png" />
     <!-- مستندات الشؤون (مولّدة من قوالب البايثون) -->
     <EmbeddedResource Include="assets\hr\*.html" LogicalName="hr.%(Filename)%(Extension)" />
   </ItemGroup>

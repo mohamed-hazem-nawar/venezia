@@ -11,13 +11,8 @@ public static class FinPrint
     static string E(string? s) => WebUtility.HtmlEncode(s ?? ""); static string M(double v) => Fin.M(v); static string M0(double v) => v.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>علامة V خفيفة في نص كل صفحة ورا الكلام — لون فاتح جداً مايأثرش على القراية ولا الحبر.</summary>
     public const string Mark = "<style>.wm{position:fixed;top:50%;left:50%;width:130mm;height:130mm;transform:translate(-50%,-50%);z-index:-1;pointer-events:none}</style><svg class='wm' viewBox='0 0 200 200' aria-hidden='true'><path d='M8 20 H60 L100 128 V188 H78 Z' fill='#EFF4F5'/><path d='M192 20 H140 L100 128 V188 H122 Z' fill='#F6F3EA'/></svg>";
-    static string? _logo;
-    /// <summary>شعار فينيسيا (V الأحمر) جوه الملف نفسه — بيظهر على كل المطبوعات من غير ملفات خارجية.</summary>
-    public static string Logo(int mm = 15)
-    {
-        if (_logo == null) { using var s = typeof(FinPrint).Assembly.GetManifestResourceStream("logo_v_print.png")!; using var m = new MemoryStream(); s.CopyTo(m); _logo = Convert.ToBase64String(m.ToArray()); }
-        return $"<img src='data:image/png;base64,{_logo}' alt='Ceramica Venezia' style='height:{mm}mm;vertical-align:middle'>";
-    }
+    /// <summary>شعار فينيسيا على المطبوعات (اختيار المستخدم رقم 1: نفس أيقونة البرنامج) — مرسوم جوه الملف من غير صور خارجية.</summary>
+    public static string Logo(int mm = 15) => $"<svg class='logo' viewBox='8 8 240 240' style='height:{mm}mm;vertical-align:middle' role='img' aria-label='Ceramica Venezia'><defs><linearGradient id='vzg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#1F2A37'/><stop offset='1' stop-color='#0E9488'/></linearGradient></defs><rect x='8' y='8' width='240' height='240' rx='54' fill='url(#vzg)'/><path d='M48 62H92L128 158V206H108Z' fill='#fff'/><path d='M208 62H164L128 158V206H148Z' fill='#F2B84B'/></svg>";
     static string Company() { var c = Fin.Setting("company_name_ar"); return c == "" ? "شركة سيراميكا فينيسيا (ش.م.م)" : c; }
     const string Css = @"@page{size:A4 portrait;margin:10mm}body{font-family:Tahoma,'Segoe UI',sans-serif;font-size:11pt;color:#111;max-width:200mm;margin:0 auto;padding:12px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.tb button{padding:9px 20px;font:bold 11pt Tahoma;background:#7A1026;color:#fff;border:0;border-radius:8px;cursor:pointer;margin-bottom:14px}
 .bar{text-align:center;color:#fff;background:#065F46;padding:5px;margin:7px 0;font-weight:bold}.cut{text-align:center;color:#64748B;font-size:9pt;border-top:2px dashed #475569;margin:10px 0 8px;padding-top:3px}.g{border-collapse:collapse;width:100%}.g td,.g th{border:1px solid #94A3B8;padding:6px}.f th{background:#E5E7EB}.f td,.f th{border-color:#333;text-align:center;font-size:9.5pt}.d th{background:#0B1B2B;color:#fff}.d td{text-align:center}thead{display:table-header-group}tr{page-break-inside:avoid}
