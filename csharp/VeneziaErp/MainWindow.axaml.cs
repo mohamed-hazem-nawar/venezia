@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         PointerPressed += (_, _) => lastActive = System.DateTime.Now;
         KeyDown += (_, _) => lastActive = System.DateTime.Now;
         var idleTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromMinutes(1) };
-        idleTimer.Tick += (_, _) => { if (Session.Current != null && (System.DateTime.Now - lastActive).TotalMinutes >= 15) { Session.Current = null; ShowCycle(_activeCycle); } };
+        idleTimer.Tick += (_, _) => { if (Session.Current != null && (System.DateTime.Now - lastActive).TotalMinutes >= 60) { Session.Current = null; ShowCycle(_activeCycle); } };
         idleTimer.Start();
     }
 

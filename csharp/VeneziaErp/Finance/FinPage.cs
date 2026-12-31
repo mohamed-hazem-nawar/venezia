@@ -19,7 +19,7 @@ public sealed class FinPage : UserControl
     public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0) }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);
     public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(350) };
     public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; }
-    public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
+    public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; readonly WrapPanel _bottomBar = new() { VerticalAlignment = VerticalAlignment.Center }; Button? _toolsBtn; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
 
     public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
     {
@@ -33,12 +33,19 @@ public sealed class FinPage : UserControl
         // شريط الأدوات السفلي يتثبّت أسفل الشاشة دايماً (مايتقطعش تحت)، والجدول في النص بيسكرول
         var _scroll = new ScrollViewer { Content = Root, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false };
         Tools.Margin = new Thickness(0, 6, 14, 2);
+        Tools.IsVisible = false;   // الأدوات مطويّة افتراضيًا عشان الجدول ياخد الشاشة بالكامل — تظهر/تختفي بزرار «الأدوات»
+        _toolsBtn = Ui.Btn("⚙ الأدوات ▲", "", () => { Tools.IsVisible = !Tools.IsVisible; if (_toolsBtn != null) _toolsBtn.Content = Tools.IsVisible ? "⚙ الأدوات ▼" : "⚙ الأدوات ▲"; });
+        _toolsBtn.FontSize = 12.5; _toolsBtn.Padding = new Thickness(12, 6);
+        // شريط سفلي دايم رفيع: زرار إظهار/إخفاء الأدوات + الملخص + العداد (يفضلوا ظاهرين حتى والأدوات مطويّة)
+        _bottomBar.Margin = new Thickness(0, 2, 14, 2); _bottomBar.Children.Add(_toolsBtn);
+        DockPanel.SetDock(_bottomBar, Dock.Bottom);
         DockPanel.SetDock(Tools, Dock.Bottom);
         DockPanel.SetDock(_head, Dock.Top);
         var outer = new DockPanel { LastChildFill = true };
-        outer.Children.Add(Tools);     // مثبّت تحت
-        outer.Children.Add(_head);     // الترويسة مثبّتة فوق
-        outer.Children.Add(_scroll);   // الجدول ياخد باقي الارتفاع ويسكرول
+        outer.Children.Add(_bottomBar);  // الشريط الدايم تحت
+        outer.Children.Add(Tools);       // الأدوات (تتطوى) فوق الشريط
+        outer.Children.Add(_head);       // الترويسة مثبّتة فوق
+        outer.Children.Add(_scroll);     // الجدول ياخد باقي الارتفاع ويسكرول
         Content = outer;
         // الجدول بياخد أغلب ارتفاع الشاشة مهما كان مقاسها، والباقي بالسكرول
         SizeChanged += (_, e) => { double h = e.NewSize.Height; if (h > 60) foreach (var b in Tables) b.T.Height = Math.Clamp(h * .74, 300, 900); };
@@ -74,7 +81,7 @@ public sealed class FinPage : UserControl
     public FinPage View(params Button[] extra)
     {
         Tools.Children.Add(Ui.Btn("🔍 بحث (F2)", "blue", PickRows)); Tools.Children.Add(Ui.Btn("☑ تحديد الكل", "", () => Active.T.ToggleAllChecks())); Tools.Children.Add(Ui.Btn("🧹 إلغاء التصفية", "", () => { foreach (var t in Tables) t.T.ClearFilters(); if (Q != null) Q.Text = ""; }));
-        foreach (var b in extra) Tools.Children.Add(b); Tools.Children.Add(Ui.Btn("تصدير Excel", "excel", Export)); foreach (var x in new[] { Sum, _cnt }) { x.Margin = new Thickness(8, 0, 4, 7); Tools.Children.Add(x); } return this;
+        foreach (var b in extra) Tools.Children.Add(b); Tools.Children.Add(Ui.Btn("تصدير Excel", "excel", Export)); foreach (var x in new[] { Sum, _cnt }) { x.Margin = new Thickness(8, 0, 4, 0); _bottomBar.Children.Add(x); } return this;
     }
     public void Print(string sub) { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub, Heads(), rows)); }
     public Button PrintBtn(string text = "طباعة", Func<string>? sub = null) => Ui.Btn(text, "", () => { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub?.Invoke() ?? "", Heads(), rows)); });
