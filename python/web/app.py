@@ -1585,6 +1585,37 @@ def security_exit_do():
     return redirect(url_for("page", key="security_exit", saved="ok"))
 
 
+def p_gate_return(a):
+    show_all = (a.get("all") == "1")
+    rows = [r for r in hr.exits_list() if show_all or not r.get("back")]
+    ctx = PF.page("تسجيل عودة إذون الخروج", "الموظفين اللي خرجوا بإذن (من الشؤون) ولسه مرجعوش — الأمن يسجّل عودتهم على البوابة لما يدخلوا.", rows, "#DC2626")
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل العودة.")
+    ctx["form"] = dict(title="↩ تسجيل عودة", action=url_for("gate_return_do"), submit="تسجيل العودة",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="back_time", label="وقت العودة", required=True, w=110)])
+    return ctx
+
+
+@app.route("/p/gate_return/do", methods=["POST"])
+def gate_return_do():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    code = (request.form.get("code") or "").strip()
+    bt = (request.form.get("back_time") or "").strip()
+    open_exit = next((r for r in hr.exits_list() if r["code"] == code and not r.get("back")), None)
+    if not open_exit:
+        return redirect(url_for("page", key="gate_return", saved="err", msg="مفيش إذن خروج مفتوح للموظف ده."))
+    try:
+        hr.mark_return(open_exit["id"], bt)
+    except Exception as e:
+        return redirect(url_for("page", key="gate_return", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="gate_return", saved="ok"))
+
+
+PAGES["gate_return"] = p_gate_return
+
+
 def p_hr_delays(a):
     ctx = PF.delays(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل التأخير وحفظه.")

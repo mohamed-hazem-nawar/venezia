@@ -38,7 +38,7 @@ from .trash_page import TrashPage
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage, CustomFieldsPage
 from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKioskPage, EmployeeEffectsPage,
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
-                       ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
+                       ExitReturnPage, GateReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
                        ITCustodyPage, ClinicPage, EntitlementsPage, MonthlyPayrollPage, PenaltiesPage, TamayozPage, MovementAbsencePage, CardMissPage,
                        LivePresencePage, AuditLogPage, LeaveSheetPage, TasqeenDashboardPage, AlertsPage, WarningsPage,
                    CertificatesPage, SheetsBadgesPage, GateAttendancePage, GateMachinePage, SecurityDispatchPage, ExportCarsPage)
@@ -361,7 +361,7 @@ NAV = [
                         ("سجل التدقيق", "report"), ("الاستحقاقات", "coins"), ("الجزاءات والتلفيات", "coins"), ("التميز الشهري", "coins"), ("المرتب الشهري", "coins")]),
     ("عهد تكنولوجيا المعلومات", [("عهد تكنولوجيا المعلومات", "box")]),
     ("العيادة والخدمات الطبية", [("العيادة والخدمات الطبية", "plus")]),
-    ("مكتب الأمن", [("بيان دخول الموظفين (حضور)", "users2"), ("ضبط ماكينة الحضور والانصراف", "settings"), ("اعتماد خروج الشحنات", "gate"), ("بيان منصرف مكتب أمن البوابة", "truck"), ("سيارات التصدير بالدول (خروج)", "globe")]),
+    ("مكتب الأمن", [("بيان دخول الموظفين (حضور)", "users2"), ("ضبط ماكينة الحضور والانصراف", "settings"), ("تسجيل عودة إذون الخروج", "logout"), ("اعتماد خروج الشحنات", "gate"), ("بيان منصرف مكتب أمن البوابة", "truck"), ("سيارات التصدير بالدول (خروج)", "globe")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("الحقول الإضافية", "settings"), ("المحذوفات", "archive"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
 ]
@@ -456,7 +456,7 @@ class MainWindow(QMainWindow):
                    "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"), "دليل أصناف التصدير": c("export_sales", "items"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "المخازن (كل المخازن)": True, "تحويل بين المخازن": c("warehouse_issue"), "إدارة المخازن": c("warehouses"),
-                   "اعتماد خروج الشحنات": c("security_gate"), "بيان دخول الموظفين (حضور)": c("security_gate", "hr", "reports", "settings"), "ضبط ماكينة الحضور والانصراف": c("security_gate", "settings"), "بيان منصرف مكتب أمن البوابة": c("security_gate", "reports", "settings"), "سيارات التصدير بالدول (خروج)": c("security_gate", "reports", "settings"),
+                   "اعتماد خروج الشحنات": c("security_gate"), "تسجيل عودة إذون الخروج": c("security_gate", "hr"), "بيان دخول الموظفين (حضور)": c("security_gate", "hr", "reports", "settings"), "ضبط ماكينة الحضور والانصراف": c("security_gate", "settings"), "بيان منصرف مكتب أمن البوابة": c("security_gate", "reports", "settings"), "سيارات التصدير بالدول (خروج)": c("security_gate", "reports", "settings"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"), "لوحة التنبيهات": c("hr", "reports", "settings"),
                    "سجل الإنذارات والجزاءات": c("hr", "settings"), "الشهادات والمستخرجات": c("hr", "settings"), "كشوف وبطاقات": c("hr", "settings"),
@@ -488,7 +488,7 @@ class MainWindow(QMainWindow):
                    "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "دليل أصناف التصدير": ExportItemsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "المخازن (كل المخازن)": AllWarehousesPage,
-                   "اعتماد خروج الشحنات": SecurityPage, "بيان دخول الموظفين (حضور)": GateAttendancePage, "ضبط ماكينة الحضور والانصراف": GateMachinePage, "بيان منصرف مكتب أمن البوابة": SecurityDispatchPage, "سيارات التصدير بالدول (خروج)": ExportCarsPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
+                   "اعتماد خروج الشحنات": SecurityPage, "تسجيل عودة إذون الخروج": GateReturnPage, "بيان دخول الموظفين (حضور)": GateAttendancePage, "ضبط ماكينة الحضور والانصراف": GateMachinePage, "بيان منصرف مكتب أمن البوابة": SecurityDispatchPage, "سيارات التصدير بالدول (خروج)": ExportCarsPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "المحذوفات": TrashPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "سجل الإنذارات والجزاءات": WarningsPage, "الشهادات والمستخرجات": CertificatesPage, "كشوف وبطاقات": SheetsBadgesPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
                    "تسجيل كروت الموظفين": CardRegistrationPage,

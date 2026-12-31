@@ -3746,6 +3746,42 @@ def _input_time(parent):
     return t, ok
 
 
+# ====================================================================== الأمن: تسجيل عودة إذون الخروج
+class GateReturnPage(QWidget):
+    TITLE = "تسجيل عودة إذون الخروج"
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.rows = []
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("تسجيل عودة إذون الخروج", "الموظفين اللي خرجوا بإذن (من الشؤون) ولسه مرجعوش — موظف الأمن يسجّل عودتهم على البوابة لما يدخلوا", color="#DC2626"))
+        f = QHBoxLayout()
+        self.allret = QCheckBox("اعرض اللي رجعوا كمان"); self.allret.stateChanged.connect(self.reload); f.addWidget(self.allret); f.addStretch()
+        f.addWidget(theme.btn("↩ تسجيل العودة للمحدد", "green", self.ret))
+        f.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "عودة_إذون_الخروج"))); v.addLayout(f)
+        self.t = cw.table(["كود", "اسم الموظف", "القسم", "التاريخ", "السبب", "النوع", "وقت الخروج", "وقت العودة"],
+                          (70, 190, 140, 100, 170, 100, 100, 100), multi=False)
+        v.addLayout(cw.view_tools(self, self.t, "عودة إذون الخروج", export=False))
+        v.addWidget(self.t, 1); self.reload()
+
+    def ret(self):
+        r = self.t.currentRow()
+        if 0 <= r < len(self.rows):
+            t, ok = _input_time(self)
+            if ok:
+                hr.mark_return(self.rows[r]["id"], t); self.reload()
+
+    def reload(self):
+        self.rows = [r for r in hr.exits_list() if self.allret.isChecked() or not r["back"]]
+        self.t.setRowCount(0)
+        for r in self.rows:
+            i = self.t.rowCount(); self.t.insertRow(i)
+            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%Y-%m-%d") if r["date"] else "",
+                                     r["reason"], r["kind"], r["out"], r["back"] or "— لسه برّه —"]):
+                self.t.setItem(i, c, _cell(val))
+
+    def refresh(self): self.reload()
+
+
 # ====================================================================== تسجيل الانصراف والخروج
 class CheckoutPage(QWidget):
     TITLE = "تسجيل الانصراف والخروج"
