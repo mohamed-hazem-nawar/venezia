@@ -186,8 +186,9 @@ public static partial class Fin
         /// <summary>المبيعات: إذن التسليم + الفاتورة (مسودة لحد المراجعة). والراجع من المراجعة بيرجع لها تاني.</summary>
         public static List<string> SalesIssue(IEnumerable<long> ids, string user)
         {
-            var o = new List<string>(); using var s = new Sess(true); foreach (var d in s.All($"SELECT id,status,exit_at,invoice_id FROM deliveries WHERE id IN {In(ids)} ORDER BY id", r => (I: r.Lng(0), S: r.Str(1), Out: !r.IsDBNull(2) && r.Str(2) != "", V: r.IsDBNull(3) ? 0 : r.Lng(3))))
-                if (d.S == DIssued) { if (d.V == 0) o.Add(MakeInvoice(s, d.I, user, PDraft)); s.Exec("UPDATE deliveries SET status=@s WHERE id=@i", ("s", d.Out ? DOut : DWait), ("i", d.I)); }
+            var o = new List<string>(); using var s = new Sess(true); foreach (var d in s.All($"SELECT d.id,d.status,d.exit_at,d.invoice_id,p.channel FROM deliveries d LEFT JOIN permits p ON p.id=d.permit_id WHERE d.id IN {In(ids)} ORDER BY d.id", r => (I: r.Lng(0), S: r.Str(1), Out: !r.IsDBNull(2) && r.Str(2) != "", V: r.IsDBNull(3) ? 0 : r.Lng(3), Ex: r.Str(4) == "export")))
+                if (d.S == DIssued && d.Out && d.Ex) { if (d.V == 0) o.Add(MakeInvoice(s, d.I, user, "نهائية")); s.Exec("UPDATE deliveries SET status=@s WHERE id=@i", ("s", DInv), ("i", d.I)); }      // تصدير خرج من البوابة: الفاتورة البديلة نهائية على طول (مفيش مراجعة ولا بوابة تاني)
+                else if (d.S == DIssued) { if (d.V == 0) o.Add(MakeInvoice(s, d.I, user, PDraft)); s.Exec("UPDATE deliveries SET status=@s WHERE id=@i", ("s", d.Out ? DOut : DWait), ("i", d.I)); }
                 else if (d.S == DFix) { s.Exec("UPDATE qty_requests SET mgr=@e WHERE delivery_id=@i AND mgr=@n", ("e", ""), ("i", d.I), ("n", "no")); s.Exec("UPDATE deliveries SET status=@s WHERE id=@i", ("s", DOut), ("i", d.I)); o.Add(d.V == 0 ? "" : s.One("SELECT number FROM invoices WHERE id=@i", ("i", d.V)) as string ?? ""); }
             s.Commit(); Log("إصدار إذن التسليم والفاتورة", "deliveries", ids, user, "فواتير: " + string.Join("، ", o)); return o;
         }

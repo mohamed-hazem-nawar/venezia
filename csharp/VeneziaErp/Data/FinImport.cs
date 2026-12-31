@@ -114,7 +114,10 @@ public static partial class Fin
     }
     /// <summary>المخازن الستة المرجعية لو القاعدة جديدة (db.init في بايثون) — المشتريات بتحتاج مخزن.</summary>
     public static void EnsureWarehouses()
-    { using var s = new Sess(true); if (s.Num("SELECT COUNT(*) FROM warehouses") > 0)
+    { using var s = new Sess(true);
+      // تصدير خرج من البوابة وفاتورته البديلة فضلت مسودة (عيب 1.0.26) — بتتقفل نهائية زي أي تصدير خرج
+      const string stuck = "SELECT d.id FROM deliveries d JOIN permits p ON p.id=d.permit_id JOIN invoices i ON i.id=d.invoice_id WHERE p.channel='export' AND d.exit_at IS NOT NULL AND d.status=@o AND i.status=@m"; var sl = s.All(stuck, r => r.Lng(0), ("o", "خرجت"), ("m", "مسودة")); foreach (var id in sl) { s.Exec("UPDATE invoices SET status=@n WHERE id=(SELECT invoice_id FROM deliveries WHERE id=@i)", ("n", "نهائية"), ("i", id)); s.Exec("UPDATE deliveries SET status=@d WHERE id=@i", ("d", "تمت الفوترة"), ("i", id)); } if (sl.Count > 0) { s.Commit(); return; }
+      if (s.Num("SELECT COUNT(*) FROM warehouses") > 0)
       {   // مخزن التصدير (طلب المستخدم 31-12-2026): بيتضاف لوحده على القواعد القديمة
           if (s.Num("SELECT COUNT(*) FROM warehouses WHERE kind=@k", ("k", "export")) > 0) return; string nm = "مخزن التصدير";
           if (s.One("SELECT id FROM warehouses WHERE name=@n", ("n", nm)) is { } old) s.Exec("UPDATE warehouses SET kind=@k,active=1 WHERE id=@i", ("k", "export"), ("i", old)); else s.Insert("warehouses", ("name", nm), ("active", true), ("kind", "export"), ("sort", 2)); s.Commit(); return;
