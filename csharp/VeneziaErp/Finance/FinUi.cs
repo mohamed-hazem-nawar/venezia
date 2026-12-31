@@ -16,6 +16,8 @@ public static class Ui
     /// <summary>الأرقام السالبة لازم علامة اتجاه عشان الناقص يبان على الشمال وسط النص العربي.</summary>
     public static string Money(double v) => v < 0 ? "\u200E" + Fin.M(v) : Fin.M(v);
     public static string Qty(double v) => v == 0 ? "0" : v.ToString("#,##0.##", CultureInfo.InvariantCulture);
+    /// <summary>الأمتار المربعة: 3 خانات (القيمة الدقيقة) — #204.</summary>
+    public static string Qty3(double v) => v == 0 ? "0" : v.ToString("#,##0.###", CultureInfo.InvariantCulture);
 
     public static Button Btn(string text, string kind, Action run)
     {

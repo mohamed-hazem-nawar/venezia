@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from . import db
 from .models import (Setting, Customer, Item, Invoice, InvoiceLine, StockMove, Permit, PermitLine, Delivery,
                      DeliveryLine, PriceLog, ArchiveDelivery)
-from .services import r2, _f, _t, calc_line, calc_totals, next_number, default_warehouse_id, _rows, _date
+from .services import r2, r3, _f, _t, calc_line, calc_totals, next_number, default_warehouse_id, _rows, _date
 
 # حالات التصريح
 P_DRAFT, P_PENDING, P_APPROVED, P_REJECTED = "مسودة", "بانتظار الاعتماد", "معتمد", "مرفوض"
@@ -35,7 +35,7 @@ def _pref(s, key, default):
 
 
 def m2(boxes, m_per_box):
-    return r2(_f(boxes) * _f(m_per_box))
+    return r3(_f(boxes) * _f(m_per_box))
 
 
 # ====================================================================== تصاريح البيع
@@ -51,7 +51,7 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
             mpb = _f(l.get("m_per_box")) or (it.meters_per_box if it else 0)
             boxes = _f(l.get("boxes")); qty = _f(l.get("qty")) or m2(boxes, mpb)
             if qty <= 0: continue
-            clean.append((l, it, mpb, boxes, r2(qty)))
+            clean.append((l, it, mpb, boxes, r3(qty)))
         if not clean: raise ValueError("التصريح فاضي — ضيف صنف بعدد كراتين")
         if data.get("channel") == "export":
             from .services import canon_sorting
@@ -244,7 +244,7 @@ def permit_remaining(permit_id):
     p = get_permit(permit_id)
     out = []
     for l in p.lines:
-        rb = r2(l.boxes - l.delivered_boxes); rq = r2(l.qty - l.delivered_qty)
+        rb = r2(l.boxes - l.delivered_boxes); rq = r3(l.qty - l.delivered_qty)
         out.append(dict(id=l.id, item_id=l.item_id, code=l.code, description=l.description, size=l.size, sorting=l.sorting, color=l.color,
                         tone=l.tone, m_per_box=l.m_per_box, boxes=l.boxes, qty=l.qty, rem_boxes=max(rb, 0),
                         rem_qty=max(rq, 0), unit_price=l.unit_price))
@@ -278,7 +278,7 @@ def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", dri
                                         tone=_t(tones.get(l.id)) or l.tone, m_per_box=l.m_per_box, boxes=b, qty=q,
                                         unit_price=l.unit_price, discount_pct=l.discount_pct, net=c["net"],
                                         vat_rate=l.vat_rate, vat=c["vat"], total=c["total"]))
-            l.delivered_boxes = r2(l.delivered_boxes + b); l.delivered_qty = r2(l.delivered_qty + q)
+            l.delivered_boxes = r2(l.delivered_boxes + b); l.delivered_qty = r3(l.delivered_qty + q)
             tb += b; tq += q
         if not d.lines: raise ValueError("مفيش كميات للصرف")
         t = calc_totals(calc)
@@ -366,7 +366,7 @@ def cancel_delivery(delivery_id, user_name=""):
         pl = {l.id: l for l in p.lines}
         for dl in d.lines:
             l = pl.get(dl.permit_line_id)
-            if l: l.delivered_boxes = r2(l.delivered_boxes - dl.boxes); l.delivered_qty = r2(l.delivered_qty - dl.qty)
+            if l: l.delivered_boxes = r2(l.delivered_boxes - dl.boxes); l.delivered_qty = r3(l.delivered_qty - dl.qty)
             if dl.item_id:
                 s.add(StockMove(date=dt.date.today(), item_id=dl.item_id, warehouse_id=d.warehouse_id, qty=dl.qty,
                                 boxes=dl.boxes, kind="إلغاء صرف", notes=f"{d.cp_number} / {d.number}", created_by=user_name))

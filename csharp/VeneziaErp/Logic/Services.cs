@@ -21,6 +21,15 @@ public static class Services
         return (double)Math.Round(d, 2, MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>تقريب الأمتار المربعة لـ3 خانات (القيمة الدقيقة) — #204، مطابق لـ r3 في بايثون.</summary>
+    public static double R3(double x)
+    {
+        if (x == 0) return 0;
+        decimal d = decimal.Parse(x.ToString("R", CultureInfo.InvariantCulture),
+                                  NumberStyles.Float, CultureInfo.InvariantCulture);
+        return (double)Math.Round(d, 3, MidpointRounding.AwayFromZero);
+    }
+
     /// <summary>تقريب 3 خانات (زي round(x,3) في بايثون — banker's) للكمية المحسوبة من الكراتين.</summary>
     public static double R3Round(double x) => Math.Round(x, 3, MidpointRounding.ToEven);
 

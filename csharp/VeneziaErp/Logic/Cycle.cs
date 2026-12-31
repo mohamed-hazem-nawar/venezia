@@ -98,7 +98,7 @@ public static class Cycle
 
     // ================================================ بناء التصريح (save_permit)
     /// <summary>متر² = round(كراتين × متر/كرتونة, 2) — نفس cycle.m2.</summary>
-    public static double M2(double boxes, double mPerBox) => Services.R2(boxes * mPerBox);
+    public static double M2(double boxes, double mPerBox) => Services.R3(boxes * mPerBox);
 
     /// <summary>سطر إدخال التصريح — القيم اللي الموظف بيكتبها + بيانات الصنف المحلولة من الدليل.</summary>
     public sealed class PermitLineInput
@@ -144,7 +144,7 @@ public static class Cycle
             double boxes = l.Boxes;
             double qty = (l.Qty is double q && q != 0) ? q : M2(boxes, mpb);
             if (qty <= 0) continue;
-            clean.Add((l, mpb, boxes, Services.R2(qty)));
+            clean.Add((l, mpb, boxes, Services.R3(qty)));
         }
         if (clean.Count == 0) throw new CycleError("التصريح فاضي — ضيف صنف بعدد كراتين");
 
@@ -172,7 +172,7 @@ public static class Cycle
         }
         var t = Services.CalcTotals(calcs);
         double boxesTot = Services.R2(clean.Sum(x => x.Boxes));
-        double metersTot = Services.R2(clean.Sum(x => x.Qty));
+        double metersTot = Services.R3(clean.Sum(x => x.Qty));
         return new PermitBuild(built, t.Subtotal, t.Discount, t.Vat, t.Total, boxesTot, metersTot);
     }
 
@@ -226,12 +226,12 @@ public static class Cycle
             if (b > rem + 1e-6)
                 throw new CycleError($"الصنف {l.Code}: المطلوب {b:g} كرتونة والباقي في التصريح {rem:g} بس");
             double q = Math.Abs(b - rem) < 1e-6 ? (l.Qty - l.DeliveredQty) : M2(b, l.MPerBox);
-            q = Services.R2(q);
+            q = Services.R3(q);
             i++;
             var c = Services.CalcLine(q, l.UnitPrice, l.DiscountPct, l.VatRate);
             calcs.Add(c);
             double newDb = Services.R2(l.DeliveredBoxes + b);
-            double newDq = Services.R2(l.DeliveredQty + q);
+            double newDq = Services.R3(l.DeliveredQty + q);
             built.Add(new BuiltDeliveryLine(l.LineId, l.ItemId, l.Code, l.Description, l.Size, l.Sorting, l.Color,
                 l.Tone, l.MPerBox, b, q, l.UnitPrice, l.DiscountPct, c.Net, l.VatRate, c.Vat, c.Total,
                 newDb, newDq, -b, -q));
@@ -250,6 +250,6 @@ public static class Cycle
         });
         string status = done ? P_DONE : P_PARTIAL;
         return new DeliveryBuild(built, t.Subtotal, t.Discount, t.Vat, t.Total,
-            Services.R2(tb), Services.R2(tq), status);
+            Services.R2(tb), Services.R3(tq), status);
     }
 }

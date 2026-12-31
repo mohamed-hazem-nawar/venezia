@@ -13,6 +13,7 @@ public sealed class FinPage : UserControl
 {
     public sealed record Col(string Title, double Width, Func<Row, string> Get, string Kind = "");
     public static Col M(string t, double w, string k) => new(t, w, r => Ui.Money(r.D(k)), "m"); public static Col N(string t, double w, string k) => new(t, w, r => Ui.Qty(r.D(k)), "m");
+    public static Col Q3(string t, double w, string k) => new(t, w, r => Ui.Qty3(r.D(k)), "m"); // الأمتار م² بـ3 خانات — #204
     public static Col S(string t, double w, string k, string kind = "") => new(t, w, r => r.S(k), kind); public static Col F(string t, double w, Func<Row, string> f, string kind = "") => new(t, w, f, kind);
 
     public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0) }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);

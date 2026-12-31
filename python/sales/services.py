@@ -12,6 +12,11 @@ def r2(x) -> float:
     return float(Decimal(str(x or 0)).quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
+def r3(x) -> float:
+    """تقريب الأمتار المربعة لـ3 خانات (القيمة الدقيقة من غير تقريب خشن) — #204."""
+    return float(Decimal(str(x or 0)).quantize(Decimal("0.001"), ROUND_HALF_UP))
+
+
 # ------------------------------------------------------------------ إعدادات
 def get_setting(key, default=""):
     with db.session() as s:
