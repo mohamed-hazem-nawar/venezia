@@ -2539,7 +2539,7 @@ def p_sales_stmt(a):
                 toolbar=[dict(name="day", label="تاريخ اليوم", type="date", value=a.get("day", day.isoformat())),
                          dict(name="cum", label="بداية التراكمي (رصيد ما قبله)", type="date", value=a.get("cum", cum.isoformat())),
                          dict(name="q", label="بحث باسم العميل", type="text", value=q)],
-                headers=["#", "اسم العميل", "رصيد ما قبله"] + [f"اليوم {s}" for s in S] + ["إجمالي اليوم"]
+                headers=["#", "اسم العميل", "رصيد ما قبله"] + [f"فرز {s}" for s in S] + ["إجمالي اليوم"]
                         + [f"تراكمي {s}" for s in S] + ["الإجمالي الكلي"], rows=rows)
 
 

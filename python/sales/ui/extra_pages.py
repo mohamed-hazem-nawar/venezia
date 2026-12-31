@@ -479,7 +479,7 @@ class SalesStatementPage(QWidget):
         bar.addWidget(self.q, 1); v.addLayout(bar)
         self.k = cw.Kpis(4); v.addWidget(self.k)
         S = ["أول", "ثاني", "تجاري", "رابع"]
-        cols = ["#", "اسم العميل", "رصيد ما قبله"] + [f"اليوم {x}" for x in S] + ["إجمالي اليوم"] + [f"تراكمي {x}" for x in S] + ["الإجمالي الكلي"]
+        cols = ["#", "اسم العميل", "رصيد ما قبله"] + [f"فرز {x}" for x in S] + ["إجمالي اليوم"] + [f"تراكمي {x}" for x in S] + ["الإجمالي الكلي"]
         widths = (45, 230, 110, 85, 85, 85, 85, 100, 95, 95, 95, 95, 110)
         self.t = cw.table(cols, widths, multi=True); v.addWidget(self.t, 1)
         v.addLayout(cw.view_tools(self, self.t, self.TITLE))

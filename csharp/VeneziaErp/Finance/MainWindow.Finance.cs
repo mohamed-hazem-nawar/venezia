@@ -89,7 +89,7 @@ public partial class MainWindow
     Task<bool> ShowForm(Form f) => f.Ask(this);
     /// <summary>تنفيذ فعل: رسالة الغلط بتظهر، والنجاح بيحدّث الشاشة.</summary>
     void Do(FinPage p, Func<string> act) { try { Say(act()); p.Reload(); } catch (FinError e) { Say(e.Message); } catch (Exception e) { Say("حصل خطأ ومفيش حاجة اتحفظت: " + e.Message); } }
-    Row? Need(FinPage p, string msg) { if (p.Cur is { } r) return r; Say(msg); return null; }
+    Row? Need(FinPage p, string msg) { if (p.Cur is { } r) return r; var t = p.Active; var ck = t.T.CheckedRows.Where(t.Map.ContainsKey).Select(c => t.Map[c]).ToList(); if (ck.Count == 1) return ck[0]; Say(msg); return null; }
     Button Refresh(Func<FinPage> p) => Ui.Btn("↻ تحديث", "", () => p().Reload());
     void Doc(Func<string> f) { try { OpenDoc(f()); } catch (FinError e) { Say(e.Message); } catch (Exception e) { Say("تعذّر تجهيز المستند: " + e.Message); } }
     static readonly FilePickerFileType XlsxType = new("Excel") { Patterns = new[] { "*.xlsx" } };

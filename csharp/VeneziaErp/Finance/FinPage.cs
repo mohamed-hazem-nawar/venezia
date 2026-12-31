@@ -22,6 +22,9 @@ public sealed class FinPage : UserControl
 
     public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
     {
+        // #209: الشرح (السطر التوضيحي) يتشال من كل الشاشات إلا القوائم المالية والدفتر اليومية
+        string[] keepSub = { "قائمة الدخل", "المركز المالي", "ميزان المراجعة", "الأستاذ العام", "قيود اليومية" };
+        if (!keepSub.Any(k => title.Contains(k))) sub = "";
         _w = w; ExportTitle = exportTitle; Warn.IsVisible = false; Root.Children.Add(Ui.Banner(title, sub, color, btns)); Root.Children.Add(Warn); Root.Children.Add(Kpi);
         // شريط الأدوات السفلي يتثبّت أسفل الشاشة دايماً (مايتقطعش تحت)، والباقي بيسكرول فوقه
         var _scroll = new ScrollViewer { Content = Root, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false };
