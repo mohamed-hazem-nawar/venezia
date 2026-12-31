@@ -205,7 +205,7 @@ public static partial class Fin
         {
             if (o.S("status") is not ("بانتظار إذن التسليم والفاتورة" or "بانتظار الخروج")) throw new FinError($"الإذن حالته «{o.S("status")}» — الإلغاء قبل خروج العربية بس");
             if (o["invoice_id"] is long inv && s.One("SELECT status FROM invoices WHERE id=@i", ("i", inv)) as string == "مسودة") s.Exec("UPDATE invoices SET status=@s WHERE id=@i", ("s", "ملغاة"), ("i", inv));
-            Cancel(s, "deliveries", id, o, "ملغى", reason, user);
+            Cancel(s, "deliveries", id, o, "ملغى", reason, user); Sa.QtyDropped(s, id);
             foreach (var l in s.All("SELECT permit_line_id,item_id,qty,boxes FROM delivery_lines WHERE delivery_id=@i", r => (P: r.IsDBNull(0) ? 0 : r.Lng(0), I: r.IsDBNull(1) ? 0 : r.Lng(1), Q: r.Dbl(2), B: r.Dbl(3)), ("i", id)))
             {
                 if (l.P != 0) s.Exec("UPDATE permit_lines SET delivered_boxes=ROUND(delivered_boxes-@b,2), delivered_qty=ROUND(delivered_qty-@q,2) WHERE id=@i", ("b", l.B), ("q", l.Q), ("i", l.P));

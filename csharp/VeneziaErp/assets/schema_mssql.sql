@@ -1049,9 +1049,7 @@ IF OBJECT_ID(N'qty_requests', N'U') IS NULL
 CREATE TABLE qty_requests (
 	id INTEGER NOT NULL IDENTITY, 
 	at DATETIME NOT NULL, 
-	batch NVARCHAR(40) NOT NULL, 
 	delivery_id INTEGER NOT NULL, 
-	invoice_id INTEGER NULL, 
 	delivery_line_id INTEGER NOT NULL, 
 	code NVARCHAR(40) NOT NULL, 
 	name NVARCHAR(200) NOT NULL, 
@@ -1063,6 +1061,9 @@ CREATE TABLE qty_requests (
 	decided_by NVARCHAR(60) NOT NULL, 
 	decided_at DATETIME NULL, 
 	place NVARCHAR(60) NOT NULL, 
+	mgr NVARCHAR(5) NOT NULL, 
+	mgr_by NVARCHAR(60) NOT NULL, 
+	mgr_at DATETIME NULL, 
 	note NVARCHAR(300) NOT NULL, 
 	seen INTEGER NOT NULL, 
 	PRIMARY KEY (id)

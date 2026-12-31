@@ -28,10 +28,16 @@ public static class SalesPrint
     }
     static string DeliveryBody(long id, bool store)
     {
-        var (d, L) = Sa.Delivery(id); string cur = d.S("currency") == "USD" ? " $" : " ج.م"; var head = new List<string> { "م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "الكراتين", "الأمتار م2" }; bool dc = L.Any(l => l.D("discount_pct") != 0); if (!store) { head.Add("السعر"); if (dc) head.Add("خصم%"); head.Add("الإجمالي"); }
+        var (d, L) = Sa.Delivery(id); L = L.Where(l => l.D("boxes") > 0).ToList(); string cur = d.S("currency") == "USD" ? " $" : " ج.م"; var head = new List<string> { "م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "الكراتين", "الأمتار م2" }; bool dc = L.Any(l => l.D("discount_pct") != 0); if (!store) { head.Add("السعر"); if (dc) head.Add("خصم%"); head.Add("الإجمالي"); }
         var tot = new List<(string, string)> { ("إجمالي الكراتين", N(d.D("boxes"), 3)), ("إجمالي الأمتار", N(d.D("meters"))) }; if (!store) tot.AddRange(new[] { ("قبل الضريبة", M(d.D("before_tax"))), ("الضريبة", M(d.D("vat"))), ("الإجمالي", M(d.D("total")) + cur) });
         return Form(store ? "إذن صرف مخزن" : "إذن تسليم مبيعات", store ? d.S("cp_number") : d.S("number"), new[] { ("العميل / الوكيل", d.S("customer")), ("المحافظة", d.S("governorate")), ("التصريح", d.S("permit")), ("إذن المخزن", d.S("cp_number")), ("إذن التسليم", d.S("number")), ("التاريخ", D(d, "date")), ("العربية", d.S("car")), ("السائق", $"{d.S("driver")}  {d.S("driver_phone")}".Trim()), ("الحالة", d.S("status")), ("ملاحظات", d.S("notes")) }, head.ToArray(),
             L.Select(l => { var c = new List<string> { l.S("no"), l.S("code"), l.S("description"), l.S("size"), l.S("sorting"), string.Join(" / ", new[] { l.S("color"), l.S("tone") }.Where(x => x != "")), N(l.D("mpb"), 3), N(l.D("boxes"), 3), N(l.D("qty"), 3) }; if (!store) { c.Add(M(l.D("unit_price"))); if (dc) c.Add(N(l.D("discount_pct"), 3)); c.Add(M(l.D("total"))); } return c.ToArray(); }), tot.ToArray(), new[] { "أمين المخزن", "السائق", "المستلم", "الأمن" });
+    }
+    /// <summary>ورقة المخزن: الكمية اللي اتعدّلت بعد الصرف.</summary>
+    public static string QtyPaper(long id)
+    {
+        var (d, _) = Sa.Delivery(id); var q = Sa.QtyOf(new[] { id }); if (q.Count == 0) throw new FinError("مفيش كمية اتعدّلت في الإذن ده"); double df = q.Sum(r => r.D("new") - r.D("old"));
+        return Save($"تعديل كمية {d.S("number")}", Form("إذن تعديل كمية منصرفة", d.S("number"), new[] { ("العميل / الوكيل", d.S("customer")), ("التصريح", d.S("permit")), ("إذن المخزن", d.S("cp_number")), ("الفاتورة", d.S("invoice")), ("تاريخ الصرف", D(d, "date")), ("العربية", d.S("car")), ("السائق", d.S("driver")) }, new[] { "م", "الكود", "الصنف", "كانت (كرتونة)", "بقت (كرتونة)", "الفرق", "مين عدّل", "الوقت", "السبب", "الناقص راح فين" }, q.Select((r, i) => new[] { (i + 1).ToString(), r.S("code"), r.S("name"), N(r.D("old"), 3), N(r.D("new"), 3), (r.D("new") > r.D("old") ? "+" : "") + N(r.D("new") - r.D("old"), 3), r.S("user"), r["at"] is DateTime t ? t.ToString("yyyy-MM-dd HH:mm") : "", r.S("reason"), r.S("place") }), new[] { ("إجمالي الفرق (كرتونة)", (df > 0 ? "+" : "") + N(df, 3)) }, new[] { "المبيعات", "أمين المخزن", "المراجعة", "المدير" }), true);
     }
     public static string Delivery(long id, bool store = false) => Save($"{(store ? "إذن صرف مخزن" : "إذن تسليم")} {Sa.Delivery(id).D.S(store ? "cp_number" : "number")}", DeliveryBody(id, store), !store);
     public static string Cps(Row g)
