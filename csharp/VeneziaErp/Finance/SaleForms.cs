@@ -29,8 +29,8 @@ public sealed class SaleGrid : StackPanel
     Grid Row() { var g = new Grid(); foreach (var c in Cs) g.ColumnDefinitions.Add(new ColumnDefinition(c.W, GridUnitType.Star)); return g; }
     R Add(Row? src = null)
     {
-        var r = new R { G = Row() }; r.G.Margin = new Thickness(0, 1); int c = 0; TextBlock B(bool strong = false) { var t = Ui.Text("", 12.5, strong ? "#0F172A" : "#475569", strong); t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(3, 0); Grid.SetColumn(t, c++); r.G.Children.Add(t); return t; }
-        TextBox X(bool lockd = false) { var t = new TextBox { Margin = new Thickness(1), Padding = new Thickness(5, 5), FontSize = 13, IsReadOnly = _ro || lockd, MinWidth = 0, Background = Ui.C(_ro || lockd ? "#F8FAFC" : "#F0FDFA") }; t.GotFocus += (_, _) => _cur = r; Grid.SetColumn(t, c++); r.G.Children.Add(t); return t; }
+        var r = new R { G = Row() }; r.G.Margin = new Thickness(0, 1); int c = 0; TextBlock B(bool strong = false) { var t = Ui.Text("", 12.5, strong ? "#0F172A" : "#475569", strong); t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(3, 0); var bx = Ui.Box(t, true); Grid.SetColumn(bx, c++); r.G.Children.Add(bx); return t; }
+        TextBox X(bool lockd = false) { var t = new TextBox { BorderBrush = Ui.C("#94A3B8"), Margin = new Thickness(1), Padding = new Thickness(5, 5), FontSize = 13, IsReadOnly = _ro || lockd, MinWidth = 0, Background = Ui.C(_ro || lockd ? "#F8FAFC" : "#F0FDFA") }; t.GotFocus += (_, _) => _cur = r; Grid.SetColumn(t, c++); r.G.Children.Add(t); return t; }
         r.No = B(); r.Code = X(); r.Name = B(); r.Size = B(); r.Sort = B(); r.Color = B(); if (!_inv) { r.Tone = X(); r.Mpb = B(); } r.Boxes = X(); r.Qty = X(!_inv); r.Price = X(); r.Disc = X(); if (_inv) { r.Net = B(); r.Vat = B(); } r.Tot = B(true);
         _rows.Add(r); _body.Children.Add(r.G); r.No.Text = _rows.Count.ToString(); r.L.Vat = _vat; if (src != null) Load(r, src);
         if (!_ro)

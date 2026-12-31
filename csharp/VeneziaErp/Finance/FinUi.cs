@@ -63,6 +63,8 @@ public static class Ui
         void Open(string title) { if (TopLevel.GetTopLevel(this) is Window w) { var p = new Picker(title, _items().Where(x => x != "").Distinct().Select(x => (x, false)).ToList(), false); p.Done += r => { if (r.Count > 0) Box.Text = r[0]; }; _ = p.ShowDialog(w); } }
     }
 
+    /// <summary>خانة عرض في مربع زي خانات الكتابة — الجدول كله مربعات حتى الخانة الفاضية.</summary>
+    public static Border Box(TextBlock t, bool alt = false) { t.VerticalAlignment = VerticalAlignment.Center; return new() { Child = t, Margin = new Thickness(1), MinHeight = 31, BorderThickness = new Thickness(1), BorderBrush = C("#94A3B8"), CornerRadius = new CornerRadius(3), Background = C(alt ? "#EEF2F7" : "#FFFFFF") }; }
     public static CalendarDatePicker DateBox(DateOnly? v) => new() { SelectedDate = (v ?? Fin.Today).ToDateTime(TimeOnly.MinValue), SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "yyyy-MM-dd", FirstDayOfWeek = DayOfWeek.Saturday, MinWidth = 135, HorizontalAlignment = HorizontalAlignment.Stretch };
     public static DateOnly Val(this CalendarDatePicker d) => d.SelectedDate is DateTime t ? DateOnly.FromDateTime(t) : Fin.Today;
     public static NumericUpDown Num(double v = 0, double min = 0, double max = 1e12, string fmt = "N2") => new() { Value = (decimal)v, Minimum = (decimal)min, Maximum = (decimal)max, FormatString = fmt, NumberFormat = CultureInfo.InvariantCulture.NumberFormat, ShowButtonSpinner = false, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 70 };

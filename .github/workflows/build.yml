@@ -45,16 +45,12 @@ jobs:
         shell: bash
         run: printf '1.0.%s' "${{ github.run_number }}" > version_erp.txt
 
-      - name: Portable zip (fallback)
-        run: Compress-Archive -Path publish/* -DestinationPath "VeneziaErp_portable_win-x64.zip"
-
       - uses: actions/upload-artifact@v4
         with:
           name: csharp-out
           path: |
             csharp/dist/VeneziaErp_Setup.exe
             csharp/version_erp.txt
-            csharp/VeneziaErp_portable_win-x64.zip
 
   release:
     needs: [csharp]
@@ -71,5 +67,4 @@ jobs:
             VeneziaErp_Setup.exe — برنامج C# بس. (البايثون والويب كل واحد بيلده لوحده)
           files: |
             artifacts/**/*.exe
-            artifacts/**/*.zip
             artifacts/**/*.txt
