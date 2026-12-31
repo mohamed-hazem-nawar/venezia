@@ -27,7 +27,7 @@ public partial class MainWindow
             btns.Add(Ui.Btn("🚫 تفعيل / تعطيل", "", () => { if (Need(p!, "اختار مخزن الأول") is { } r) Safe(() => { Wh.SetActive(r.L("id"), r.L("active") == 0); p!.Reload(); Say("اتغيّرت الحالة ✓"); return Task.CompletedTask; }); }));
         }
         btns.Add(Ref(() => p));
-        p = new FinPage(this, "المخازن", "مخازن الشركة — الـ6 الأساسية بالإضافة لأي مخازن مخصّصة تضيفها. الأرصدة والحركة التفصيلية في شاشات المخازن وأرصدة المخزون.", Amber, "إدارة المخازن", btns.ToArray()).Search("بحث باسم المخزن…").FilterRow().View(p_Print(() => p));
+        p = new FinPage(this, "المخازن", "مخازن الشركة — الأساسية بالإضافة لأي مخازن مخصّصة تضيفها. الأرصدة والحركة التفصيلية في شاشات المخازن وأرصدة المخزون.", Amber, "إدارة المخازن", btns.ToArray()).Search("بحث باسم المخزن…").FilterRow().View(p_Print(() => p));
         p.NoRec = true;
         var b = p.Table(new[] { FinPage.S("المخزن", 300, "name", "b"), FinPage.S("النوع", 170, "kindlabel"), FinPage.F("الرصيد", 140, r => Ui.Qty(r.D("balance")), "m"), FinPage.F("الحالة", 110, r => r.L("active") != 0 ? "نشط" : "معطل", "s") });
         p.Reload = () =>
@@ -56,16 +56,19 @@ public partial class MainWindow
                 f.Money("qty", "الكمية (م²)");
                 f.Money("boxes", "الكراتين");
                 f.Text("notes", "ملاحظات");
+                Func<string>? doc = null; var bl = Ui.Text("", 13.5, "#0F766E", true); void Bl() { try { var it = Wh.Item(f.S("item")); bl.Text = string.Join("     ·     ", new[] { f.S("from"), f.S("to") }.Where(n => n != "").Select(n => whs.FirstOrDefault(w => w.S("name") == n) is { } w ? $"رصيد {n}: {Ui.Qty(Wh.Bal(it.Id, w.L("id")))}" : "")); } catch (FinError) { bl.Text = ""; } }
+                foreach (var k in new[] { "from", "to", "item" }) ((Ui.Combo)f.Ctl[k]).Changed += Bl;
                 var d = new Form("تحويل بين المخازن", 620, "↔ تنفيذ التحويل", () =>
                 {
                     var fw = whs.FirstOrDefault(w => w.S("name") == f.S("from"));
                     var tw = whs.FirstOrDefault(w => w.S("name") == f.S("to"));
                     if (fw == null || tw == null) throw new FinError("اختار المخزن المصدر والهدف");
-                    Wh.Transfer(Wh.Item(f.S("item")).Id, fw.L("id"), tw.L("id"), f.N("qty"), f.N("boxes"), Session.Name, Fin.Today, f.S("notes"));
-                    return Task.CompletedTask;
+                    var it = Wh.Item(f.S("item")); if (f.N("boxes") == 0 && f.N("qty") == 0) throw new FinError("اكتب عدد الكراتين (أو الأمتار)");
+                    double b0 = Wh.Bal(it.Id, fw.L("id")), t0 = Wh.Bal(it.Id, tw.L("id")); Wh.Transfer(it.Id, fw.L("id"), tw.L("id"), f.N("qty"), f.N("boxes"), Session.Name, Fin.Today, f.S("notes"));
+                    double b1 = Wh.Bal(it.Id, fw.L("id")), t1 = Wh.Bal(it.Id, tw.L("id")); doc = () => SalesPrint.Transfer(it.Code, it.Name, fw.S("name"), tw.S("name"), b0 - b1, f.N("qty"), (b0, b1), (t0, t1), f.S("notes")); return Task.CompletedTask;
                 });
-                d.Body.Children.Add(f);
-                if (await ShowForm(d)) { p!.Reload(); Say("تم التحويل بنجاح ✓"); }
+                d.Body.Children.Add(f); d.Body.Children.Add(bl); d.Body.Children.Add(Ui.Hint("اكتب الكراتين أو الأمتار، والتاني بيتحسب من الرصيد. ينفع من التصدير للمبيعات والعكس."));
+                if (await ShowForm(d)) { p!.Reload(); if (doc != null && await Ask("اتعمل التحويل ✓\nتطبع إذن التحويل دلوقتي؟", "تم")) Doc(doc); }
             })),
             Ref(() => p)
         };
@@ -80,7 +83,7 @@ public partial class MainWindow
 
     Control WhPage(string kind)
     {
-        var tabs = WhTabs_.Concat(kind == "spare" ? WhSpare : Array.Empty<(string, string)>()).ToArray(); string tab = _whTab.GetValueOrDefault(kind, "dash"); string name = Wh.Kinds.First(k => k.Kind == kind).Name, un = Wh.Unit(kind); long wid = Wh.Id(kind); bool fin = kind == "finished", ed = Session.Has("warehouses"); if (wid == 0) return Ui.Text("المخزن ده لسه مش متعرّف في قاعدة البيانات", 15, Red, true);
+        var tabs = WhTabs_.Concat(kind == "spare" ? WhSpare : Array.Empty<(string, string)>()).ToArray(); string tab = _whTab.GetValueOrDefault(kind, "dash"); string name = Wh.Kinds.First(k => k.Kind == kind).Name, un = Wh.Unit(kind); long wid = Wh.Id(kind); bool fin = kind is "finished" or "export", ed = Session.Has("warehouses"); if (wid == 0) return Ui.Text("المخزن ده لسه مش متعرّف في قاعدة البيانات", 15, Red, true);
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) }; foreach (var (k, n) in tabs) { var b = Ui.Btn(n, k == tab ? "primary" : "", () => { _whTab[kind] = k; ShowScreen(_activeScreen); }); b.FontSize = 12.5; b.Padding = new Thickness(11, 6); bar.Children.Add(b); }
         var p = WhTab(kind, tab, name, un, wid, fin, ed, tabs.First(t => t.Item1 == tab).Item2); p.TopBar(bar); return p;
     }

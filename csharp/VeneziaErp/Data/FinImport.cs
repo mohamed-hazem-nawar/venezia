@@ -102,7 +102,7 @@ public static partial class Fin
     {
         using var wb = new XLWorkbook(); var ws = wb.AddWorksheet(string.Concat(title.Where(c => !"[]:*?/\\".Contains(c))).Trim() is { Length: > 0 } t ? Cut(t, 31) : "تصدير"); ws.RightToLeft = true; for (int c = 0; c < head.Length; c++) ws.Cell(1, c + 1).SetValue(head[c]);
         for (int r = 0; r < rows.Count; r++) for (int c = 0; c < head.Length; c++) { var x = ws.Cell(r + 2, c + 1); if (c < num.Length && num[c] && double.TryParse(rows[r][c], NumberStyles.Number, CultureInfo.InvariantCulture, out var v)) { x.SetValue(v); x.Style.NumberFormat.Format = "#,##0.00"; } else x.SetValue(rows[r][c]); }
-        Head(ws, head.Length, "#7A1026"); ws.Columns(1, head.Length).AdjustToContents(1, Math.Min(rows.Count + 1, 300), 10, 50); wb.SaveAs(path);
+        Head(ws, head.Length, "#0F766E"); ws.Columns(1, head.Length).AdjustToContents(1, Math.Min(rows.Count + 1, 300), 10, 50); wb.SaveAs(path);
     }
     static void Head(IXLWorksheet ws, int n, string color) { var h = ws.Range(1, 1, 1, n); h.Style.Font.Bold = true; h.Style.Font.FontColor = XLColor.White; h.Style.Fill.BackgroundColor = XLColor.FromHtml(color); h.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center; ws.SheetView.FreezeRows(1); }
     public static void SaveTemplate(string path, string title, string[] head, object[] example, string[] notes, Dictionary<string, string[]>? choices = null)
@@ -114,5 +114,10 @@ public static partial class Fin
     }
     /// <summary>المخازن الستة المرجعية لو القاعدة جديدة (db.init في بايثون) — المشتريات بتحتاج مخزن.</summary>
     public static void EnsureWarehouses()
-    { using var s = new Sess(true); if (s.Num("SELECT COUNT(*) FROM warehouses") > 0) return; int i = 1; foreach (var (n, k) in new[] { ("مخزن الإنتاج التام", "finished"), ("مخزن قطع الغيار", "spare"), ("مخزن الكرتون", "carton"), ("مخزن مهمات التعبئة والتغليف", "packaging"), ("مخزن المواد الخام", "raw"), ("مخزن الزيوت والشحومات", "oils") }) s.Insert("warehouses", ("name", n), ("active", true), ("kind", k), ("sort", i++)); s.Commit(); }
+    { using var s = new Sess(true); if (s.Num("SELECT COUNT(*) FROM warehouses") > 0)
+      {   // مخزن التصدير (طلب المستخدم 31-12-2026): بيتضاف لوحده على القواعد القديمة
+          if (s.Num("SELECT COUNT(*) FROM warehouses WHERE kind=@k", ("k", "export")) > 0) return; string nm = "مخزن التصدير";
+          if (s.One("SELECT id FROM warehouses WHERE name=@n", ("n", nm)) is { } old) s.Exec("UPDATE warehouses SET kind=@k,active=1 WHERE id=@i", ("k", "export"), ("i", old)); else s.Insert("warehouses", ("name", nm), ("active", true), ("kind", "export"), ("sort", 2)); s.Commit(); return;
+      }
+      int i = 1; foreach (var (n, k) in new[] { ("مخزن الإنتاج التام", "finished"), ("مخزن التصدير", "export"), ("مخزن قطع الغيار", "spare"), ("مخزن الكرتون", "carton"), ("مخزن مهمات التعبئة والتغليف", "packaging"), ("مخزن المواد الخام", "raw"), ("مخزن الزيوت والشحومات", "oils") }) s.Insert("warehouses", ("name", n), ("active", true), ("kind", k), ("sort", i++)); s.Commit(); }
 }

@@ -389,7 +389,8 @@ public class FilterTable : Border
         var count = Pass(col).GroupBy(r => Cell(r, col)).ToDictionary(g => g.Key, g => g.Count()); if (count.Count == 0) return;
         var cur = _colAllow.TryGetValue(col, out var a) ? a : null; bool nums = count.Keys.Where(k => k != "").All(k => Num(k) != null), desc = false;
         var items = count.Keys.Select(v => new FilterItem(v, cur == null || cur.Contains(v), count[v])).ToList();
-        IEnumerable<FilterItem> Sorted(IEnumerable<FilterItem> l) { var o = l.OrderBy(i => i.Val == ""); return nums ? desc ? o.ThenByDescending(i => Num(i.Val) ?? 0) : o.ThenBy(i => Num(i.Val) ?? 0) : desc ? o.ThenByDescending(i => i.Val, StringComparer.CurrentCulture) : o.ThenBy(i => i.Val, StringComparer.CurrentCulture); }
+        string[] gr = { "أول", "ثاني", "تجاري", "تالت", "ثالث", "رابع", "خامس" }; bool grades = !nums && count.Keys.All(k => k == "" || gr.Contains(k));
+        IEnumerable<FilterItem> Sorted(IEnumerable<FilterItem> l) { if (grades) { var z = l.OrderBy(i => i.Val == ""); return desc ? z.ThenByDescending(i => Array.IndexOf(gr, i.Val)) : z.ThenBy(i => Array.IndexOf(gr, i.Val)); } var o = l.OrderBy(i => i.Val == ""); return nums ? desc ? o.ThenByDescending(i => Num(i.Val) ?? 0) : o.ThenBy(i => Num(i.Val) ?? 0) : desc ? o.ThenByDescending(i => i.Val, StringComparer.CurrentCulture) : o.ThenBy(i => i.Val, StringComparer.CurrentCulture); }
 
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(10), MinWidth = 270, FlowDirection = FlowDirection.RightToLeft };
         panel.Children.Add(new TextBlock { Text = "تصفية: " + _cols[col].Title, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
@@ -408,7 +409,7 @@ public class FilterTable : Border
         search.TextChanged += (_, _) => Draw(); up.Click += (_, _) => { desc = false; Draw(); }; dn.Click += (_, _) => { desc = true; Draw(); };
         all.IsCheckedChanged += (_, _) => { if (quiet) return; bool on = all.IsChecked == true; quiet = true; foreach (var it in shown) it.On = on; quiet = false; Sync(); };      // بيأثر على اللي ظاهر في البحث بس
         void Apply() { var chosen = items.Where(i => i.On).Select(i => i.Val).ToHashSet(); if (chosen.Count == 0) return; if (chosen.Count == items.Count) _colAllow.Remove(col); else _colAllow[col] = chosen; BuildHeader(); Rebuild(); flyout.Hide(); }
-        apply.Click += (_, _) => Apply(); search.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Apply(); };
+        apply.Click += (_, _) => Apply(); panel.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Avalonia.Input.Key.Enter && e.Source is not Button { IsFocused: true } or CheckBox) { e.Handled = true; Apply(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         one.Click += (_, _) => { _colAllow.Remove(col); BuildHeader(); Rebuild(); flyout.Hide(); };
         allF.Click += (_, _) => { _colAllow.Clear(); BuildHeader(); Rebuild(); flyout.Hide(); };
         panel.Children.Add(new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { apply, one, allF } }); foreach (var b in new[] { apply, one, allF }) b.Margin = new Thickness(0, 0, 6, 6);

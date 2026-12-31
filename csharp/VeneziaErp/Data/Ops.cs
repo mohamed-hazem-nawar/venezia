@@ -22,7 +22,7 @@ public static partial class Fin
     // =================================================================== المخازن
     public static class Wh
     {
-        public static readonly (string Kind, string Name, string Unit)[] Kinds = { ("finished", "مخزن الإنتاج التام", "كرتونة"), ("spare", "مخزن قطع الغيار", "عدد"), ("carton", "مخزن الكرتون", "كرتونة"), ("packaging", "مخزن مهمات التعبئة والتغليف", "وحدة"), ("raw", "مخزن المواد الخام", "طن/كجم"), ("oils", "مخزن الزيوت والشحومات", "لتر/عدد") };
+        public static readonly (string Kind, string Name, string Unit)[] Kinds = { ("finished", "مخزن الإنتاج التام", "كرتونة"), ("export", "مخزن التصدير", "كرتونة"), ("spare", "مخزن قطع الغيار", "عدد"), ("carton", "مخزن الكرتون", "كرتونة"), ("packaging", "مخزن مهمات التعبئة والتغليف", "وحدة"), ("raw", "مخزن المواد الخام", "طن/كجم"), ("oils", "مخزن الزيوت والشحومات", "لتر/عدد") };
         public static string Unit(string kind) => Kinds.FirstOrDefault(k => k.Kind == kind).Unit ?? "وحدة";
         public static long Id(string kind) { EnsureWarehouses(); using var s = new Sess(); return Convert.ToInt64(s.One("SELECT MIN(id) FROM warehouses WHERE kind=@k", ("k", kind)) ?? 0L); }
 
@@ -94,7 +94,7 @@ public static partial class Fin
             return Rs(s, "id:i group qty:n boxes:n", "SELECT i.id,i.kind,SUM(m.qty),SUM(m.boxes) FROM stock_moves m JOIN items i ON i.id=m.item_id WHERE m.warehouse_id=@w GROUP BY i.id,i.kind", ("w", wid)).GroupBy(r => r.S("group") == "" ? "— بدون مجموعة —" : r.S("group")).Where(g => q == "" || g.Key.Hit(q))
                 .Select(g => new Row { ["group"] = g.Key, ["items"] = (long)g.Count(), ["qty"] = R(g.Sum(x => x.D("qty"))), ["boxes"] = R(g.Sum(x => x.D("boxes"))), ["value"] = R(g.Sum(x => Math.Abs(x.D("boxes") != 0 ? x.D("boxes") : x.D("qty")) * cost.GetValueOrDefault(x.L("id")))) }).OrderByDescending(r => r.D("value")).ToList();
         }
-        static bool CountsOnly(Sess s, long wid) => s.One("SELECT kind FROM warehouses WHERE id=@i", ("i", wid)) is string k && k != "" && k != "finished";
+        static bool CountsOnly(Sess s, long wid) => s.One("SELECT kind FROM warehouses WHERE id=@i", ("i", wid)) is string k && k != "" && k is not ("finished" or "export");
         public static readonly string[] OpeningKinds = { "رصيد أول المدة", "رصيد افتتاحي" };
         static (double Q, double B) StockOf(Sess s, long item, long wid) { var r = s.All("SELECT COALESCE(SUM(qty),0),COALESCE(SUM(boxes),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", x => (x.Dbl(0), x.Dbl(1)), ("i", item), ("w", wid))[0]; return (R4(r.Item1), R4(r.Item2)); }
         /// <summary>اللي هيخرج من المخزن (أرقام موجبة) — ممنوع يعدّي الرصيد (services.take_out). بيكمّل المتر من الكراتين والعكس بنسبة رصيد الصنف.</summary>
@@ -139,6 +139,8 @@ public static partial class Fin
         }
 
         /// <summary>آخر 300 حركة تحويل بين المخازن (للعرض) — صادر/وارد، بالقيم المطلقة.</summary>
+        /// <summary>إذن تحويل: آخر تحويل لنفس الصنف (للطباعة).</summary>
+        public static double Bal(long item, long wid) { using var s = new Sess(); return R(s.Num("SELECT COALESCE(SUM(boxes),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", ("i", item), ("w", wid))); }
         public static List<Row> Transfers(string q)
         {
             var w = new W().And("m.kind IN ('تحويل صادر','تحويل وارد')"); w.Like(q, "i.code", "i.name");
@@ -276,6 +278,6 @@ public static partial class Fin
             if (apply) s.Commit(); return res;
         };
         public static (double Ink, double Pack, double Total, string Size) Product(string design, string size) { double ink = 0, pack = 0; if (design != "" && Designs().FirstOrDefault(x => x.S("code") == design) is { } d) { ink = d.D("ink"); if (size == "") size = d.S("size"); } if (size != "" && Boms().FirstOrDefault(x => x.S("size") == size) is { } b) pack = b.D("t"); return (R4(ink), R4(pack), R4(ink + pack), size); }
-        public static (double Census, double Added, double Diff) Cps(DateOnly? d1, DateOnly? d2) { double c = R(Census(d1, d2).Sum(r => r.D("total"))); var w = new W().And("warehouse_id=@w", ("w", Wh.Id("finished"))).And("qty>0").From("date", d1).To("date", d2); foreach (var x in NotProduction.Select((k, i) => (k, i))) w.And($"COALESCE(kind,'') NOT LIKE @np{x.i}", ($"np{x.i}", $"%{x.k}%")); using var s = new Sess(); double a = R(s.Num("SELECT COALESCE(SUM(qty),0) FROM stock_moves" + w.Sql, w.Ps)); return (c, a, R(c - a)); }
+        public static (double Census, double Added, double Diff) Cps(DateOnly? d1, DateOnly? d2) { double c = R(Census(d1, d2).Sum(r => r.D("total"))); var w = new W().And("warehouse_id IN (@w,@we)", ("w", Wh.Id("finished")), ("we", Wh.Id("export"))).And("qty>0").From("date", d1).To("date", d2); foreach (var x in NotProduction.Select((k, i) => (k, i))) w.And($"COALESCE(kind,'') NOT LIKE @np{x.i}", ($"np{x.i}", $"%{x.k}%")); using var s = new Sess(); double a = R(s.Num("SELECT COALESCE(SUM(qty),0) FROM stock_moves" + w.Sql, w.Ps)); return (c, a, R(c - a)); }
     }
 }

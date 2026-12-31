@@ -42,15 +42,14 @@ public class ItemPicker : Window
         }, checkable: true);
         _table.RowActivated += r => { var it = Data.Db.ItemByCode(r[0]); if (it != null) { PickedIds = new() { it.Id }; Close(); } };
 
-        var root = new StackPanel { Margin = new Thickness(18), Spacing = 12 };
-        root.Children.Add(new TextBlock { Text = Title, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
-        root.Children.Add(new TextBlock
+        var root = new DockPanel { Margin = new Thickness(18), LastChildFill = true };
+        void Top(Control c) { c.Margin = new Thickness(0, 0, 0, 10); DockPanel.SetDock(c, Dock.Top); root.Children.Add(c); }
+        Top(new TextBlock { Text = Title, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
+        Top(new TextBlock
         {
             Text = "علّم الأصناف بالمربعات ودوس «إضافة المحدّدة» أو دبل-كليك على صنف واحد.",
             Foreground = B("MutedBrush")
         });
-        _table.Height = 420;
-        root.Children.Add(_table);
 
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         bar.Children.Add(new Control { Width = 0 });
@@ -62,7 +61,7 @@ public class ItemPicker : Window
         bar.Children.Add(add); bar.Children.Add(cancel);
         var barWrap = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(bar, 1); barWrap.Children.Add(bar);
-        root.Children.Add(barWrap);
+        barWrap.Margin = new Thickness(0, 12, 0, 0); DockPanel.SetDock(barWrap, Dock.Bottom); root.Children.Add(barWrap); root.Children.Add(_table);
 
         Content = root;
         KeyDown += (_, e) => { if (e.Key == Key.Enter) DoPick(); else if (e.Key == Key.Escape) { PickedIds = new(); Close(); } };

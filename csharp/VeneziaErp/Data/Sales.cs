@@ -24,6 +24,8 @@ public static partial class Fin
         static void Log(string action, string table, IEnumerable<long> ids, string user, string det = "") { var l = ids.ToList(); string t = ""; try { using var s = new Sess(); t = string.Join("، ", s.All($"SELECT number FROM {table} WHERE id IN {In(l.Take(20))} ORDER BY id", r => r.Str(0))) + (l.Count > 20 ? $" (+{l.Count - 20})" : ""); } catch { } Audit(action, t, det, user); }
         static int Lg(int n, string action, string table, IEnumerable<long> ids, string user, string det = "") { if (n > 0) Log(action, table, ids, user, det != "" ? det : $"العدد: {n}"); return n; }
         static long DefWh(Sess s) => Convert.ToInt64(s.One("SELECT MIN(id) FROM warehouses WHERE active=1") ?? 1L);
+        /// <summary>التصدير بيصرف من «مخزن التصدير»، والمحلي والنقدي من الإنتاج التام.</summary>
+        static long ChWh(Sess s, string ch) => ch == "export" && s.One("SELECT MIN(id) FROM warehouses WHERE kind=@k", ("k", "export")) is { } x and not DBNull ? Convert.ToInt64(x) : DefWh(s);
         static string In(IEnumerable<long> ids) { var l = ids.Distinct().ToList(); return l.Count == 0 ? "(-1)" : "(" + string.Join(",", l) + ")"; }
 
         // ------------------------------------------------------------------ التصاريح
@@ -115,15 +117,21 @@ public static partial class Fin
         public static Dictionary<string, int> DStats(DateOnly? d1 = null, DateOnly? d2 = null, string channel = "local")
         { var w = new W().And("d.status<>@x", ("x", DCan)).From("d.date", d1).To("d.date", d2); if (channel != "") w.And("p.channel=@ch", ("ch", channel)); using var s = new Sess(); return s.All("SELECT d.status,COUNT(*) FROM deliveries d JOIN permits p ON p.id=d.permit_id" + w.Sql + " GROUP BY d.status", r => (r.Str(0), (int)r.Lng(1)), w.Ps).ToDictionary(x => x.Item1, x => x.Item2); }
         /// <summary>رصيد الصنف م² في مخزن الإنتاج التام اللي بيتصرف منه (كان بيجمع كل المخازن).</summary>
+        /// <summary>التصدير: الأصناف اللي رصيدها في مخزن التصدير أقل من المطلوب صرفه.</summary>
+        public static List<string> CpsShort(IEnumerable<long> permits)
+        {
+            Fin.EnsureWarehouses(); using var s = new Sess(); long w = ChWh(s, "export"); var need = new Dictionary<long, (string C, double B)>(); foreach (long p in permits) foreach (var l in PLines(s, p)) { long it = l.L("item_id"); if (it == 0) continue; var o = need.GetValueOrDefault(it); need[it] = (l.S("code"), o.B + Math.Max(0, l.D("boxes") - l.D("delivered_boxes"))); }
+            var r = new List<string>(); foreach (var (it, n) in need) { double b = s.Num("SELECT COALESCE(SUM(boxes),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", ("i", it), ("w", w)); if (n.B > b + .001) r.Add($"{n.C}: المطلوب {n.B:0.##} والرصيد {b:0.##} كرتونة"); } return r;
+        }
         public static double ItemBalance(long item) { using var s = new Sess(); return Q2(s.Num("SELECT COALESCE(SUM(m.qty),0) FROM stock_moves m JOIN warehouses w ON w.id=m.warehouse_id WHERE w.kind=@k AND m.item_id=@i", ("k", "finished"), ("i", item))); }
 
         public sealed record Car(string No = "", string Driver = "", string Phone = "", string Notes = "", string Trailer = "", string Rep = "", string Country = "");
         static long Issue(Sess s, long permit, Dictionary<long, double> boxes, Dictionary<long, string> tones, Car k, string cp, string user)
         {
-            var p = s.All("SELECT number,status,customer_id FROM permits WHERE id=@i", r => (N: r.Str(0), S: r.Str(1), C: r.Lng(2)), ("i", permit)).FirstOrDefault(); if (p.S is not (POk or PPart)) throw new FinError($"التصريح حالته «{p.S}» — لازم يكون معتمد من الحسابات");
+            var p = s.All("SELECT number,status,customer_id,channel FROM permits WHERE id=@i", r => (N: r.Str(0), S: r.Str(1), C: r.Lng(2), Ch: r.Str(3)), ("i", permit)).FirstOrDefault(); if (p.S is not (POk or PPart)) throw new FinError($"التصريح حالته «{p.S}» — لازم يكون معتمد من الحسابات");
             var inp = PLines(s, permit).Select(l => new Cycle.DeliveryLineInput { LineId = l.L("id"), ItemId = l.L("item_id"), Code = l.S("code"), Description = l.S("description"), Size = l.S("size"), Sorting = l.S("sorting"), Color = l.S("color"), Tone = tones.TryGetValue(l.L("id"), out var tn) && T(tn) != "" ? T(tn) : l.S("tone"), MPerBox = l.D("mpb"), Boxes = l.D("boxes"), Qty = l.D("qty"), DeliveredBoxes = l.D("delivered_boxes"), DeliveredQty = l.D("delivered_qty"), UnitPrice = l.D("unit_price"), DiscountPct = l.D("discount_pct"), VatRate = l.D("vat_rate"), DispenseBoxes = boxes.GetValueOrDefault(l.L("id")) }).ToList();
             Cycle.DeliveryBuild b; try { b = Cycle.BuildDelivery(inp); } catch (Cycle.CycleError e) { throw new FinError(e.Message); }
-            string num = No(s, "deliveries", "number", Pre(s, "de_prefix", "De-"), "de_next"); if (cp == "") cp = No(s, "deliveries", "cp_number", Pre(s, "cp_prefix", "CP-"), "cp_next"); long wh = DefWh(s); var now = DateTime.Now;
+            string num = No(s, "deliveries", "number", Pre(s, "de_prefix", "De-"), "de_next"); if (cp == "") cp = No(s, "deliveries", "cp_number", Pre(s, "cp_prefix", "CP-"), "cp_next"); long wh = ChWh(s, p.Ch); var now = DateTime.Now;
             long id = s.Insert("deliveries", ("number", num), ("cp_number", cp), ("permit_id", permit), ("customer_id", p.C), ("warehouse_id", wh), ("date", Today), ("car", k.No), ("driver", k.Driver), ("driver_phone", k.Phone), ("trailer", k.Trailer), ("rep", k.Rep), ("country", k.Country), ("container", ""), ("port_loading", ""), ("port_discharge", ""), ("net_weight", ""), ("gross_weight", ""), ("stands", ""), ("pallets", ""), ("notes", k.Notes), ("status", DIssued), ("subtotal", b.Subtotal), ("discount", b.Discount), ("vat", b.Vat), ("total", b.Total), ("boxes", b.Boxes), ("meters", b.Meters), ("created_by", user), ("created_at", now), ("exit_by", ""), ("exit_at", null), ("reviewed_by", ""), ("reviewed_at", null), ("review_notes", ""), ("invoice_id", null));
             int i = 0; foreach (var l in b.Lines)
             {
@@ -153,7 +161,7 @@ public static partial class Fin
             return o;
         }
         public static void SaveShipping(long id, Dictionary<string, string> v, string user)
-        { using var s = new Sess(true); var st = s.One("SELECT status FROM deliveries WHERE id=@i", ("i", id)) as string ?? throw new FinError("الإذن مش موجود"); if (st is DInv or DCan) throw new FinError("الشحنة خلصت (تم التصريح) — مينفعش تتعدل بياناتها"); foreach (var k in Ship) if (v.TryGetValue(k, out var x)) s.Exec($"UPDATE deliveries SET {k}=@v WHERE id=@i", ("v", T(x)), ("i", id)); s.Commit(); Log("بيانات الشحن والجمارك", "deliveries", new[] { id }, user); }
+        { using var s = new Sess(true); var st = s.One("SELECT status FROM deliveries WHERE id=@i", ("i", id)) as string ?? throw new FinError("الإذن مش موجود"); if (st is DInv or DCan) throw new FinError("الشحنة خلصت (تم التصريح) — مينفعش تتعدل بياناتها"); foreach (var k in Ship) if (v.TryGetValue(k, out var x)) { if (k is "net_weight" or "gross_weight" && T(x) != "") x = NumOr(T(x), k == "net_weight" ? "الوزن الصافي" : "الوزن القائم").ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); s.Exec($"UPDATE deliveries SET {k}=@v WHERE id=@i", ("v", T(x)), ("i", id)); } s.Commit(); Log("بيانات الشحن والجمارك", "deliveries", new[] { id }, user); }
 
         // ------------------------------------------------------------------ المراجعة والفواتير
         public static int ReviewOk(IEnumerable<long> ids, string user) { BeforeReview(ids, user); return ReviewOk_(ids, user); }
@@ -206,7 +214,7 @@ public static partial class Fin
         public static (Row I, List<Row> Lines) Invoice(long id) { using var s = new Sess(); return (Rs(s, IM, IS + " WHERE i.id=@i", ("i", id)).FirstOrDefault() ?? throw new FinError("الفاتورة مش موجودة"), ILines(s, id)); }
         static void Post(Sess s, long inv, string user)
         {
-            var i = s.All("SELECT delivery_id,kind,warehouse_id,date,number FROM invoices WHERE id=@i", r => (D: !r.IsDBNull(0), K: r.Str(1), W: r.IsDBNull(2) ? 0 : r.Lng(2), T: Date(r, 3) ?? Today, N: r.Str(4)), ("i", inv))[0]; if (i.D) return; int g = i.K == "sale" ? -1 : 1; long wh = i.W != 0 ? i.W : DefWh(s);
+            var i = s.All("SELECT delivery_id,kind,warehouse_id,date,number,channel FROM invoices WHERE id=@i", r => (D: !r.IsDBNull(0), K: r.Str(1), W: r.IsDBNull(2) ? 0 : r.Lng(2), T: Date(r, 3) ?? Today, N: r.Str(4), Ch: r.Str(5)), ("i", inv))[0]; if (i.D) return; int g = i.K == "sale" ? -1 : 1; long wh = i.W != 0 ? i.W : ChWh(s, i.Ch);
             foreach (var l in ILines(s, inv)) if (l.L("item_id") != 0) Move(s, i.T, l.L("item_id"), wh, g * l.D("qty"), g * l.D("boxes"), g < 0 ? "مبيعات" : "مرتجع مبيعات", i.N, user, inv);
         }
         public static (long Id, string Number, string Status) SaveInvoice(long id, DateOnly date, long customer, long? wh, string payment, string notes, string status, List<Line> lines, string user, string reason = "")
@@ -235,7 +243,7 @@ public static partial class Fin
         {
             using var s = new Sess(true); if (Db.IsMssql) s.One("SELECT id FROM invoices WITH (UPDLOCK, HOLDLOCK) WHERE id=@i", ("i", invoice)); var (src, all) = Returnable(s, invoice); if (src.Dt("date") is DateOnly sd && date < sd) throw new FinError($"تاريخ المرتجع ({date:yyyy-MM-dd}) قبل تاريخ الفاتورة ({sd:yyyy-MM-dd})"); var lines = new List<Line>();
             foreach (var l in all) { double q = qtys.GetValueOrDefault(l.L("id")); if (q <= 0) continue; if (q > l.D("left") + .0001) throw new FinError($"الصنف {l.S("code")}: المتاح للمرتجع {l.D("left"):0.##} بس"); lines.Add(new Line { ItemId = l.L("item_id"), Code = l.S("code"), Gs1 = l.S("gs1"), Description = l.S("description"), Size = l.S("size"), Sorting = l.S("sorting"), Color = l.S("color"), Boxes = Q2(q * l.D("bpm")), Qty = q, Price = l.D("unit_price"), Disc = l.D("discount_pct"), Vat = l.D("vat_rate") }); }
-            if (lines.Count == 0) throw new FinError("اكتب كمية مرتجعة لصنف واحد على الأقل"); var c = lines.Select(Calc).ToList(); string num = No(s, "invoices", "number", Pre(s, "ret_prefix", "R-"), "ret_next");
+            if (lines.Count == 0) throw new FinError("اكتب كمية مرتجعة لصنف واحد على الأقل"); if (T(notes) == "") throw new FinError("اكتب سبب المرتجع"); var c = lines.Select(Calc).ToList(); string num = No(s, "invoices", "number", Pre(s, "ret_prefix", "R-"), "ret_next");
             long id = s.Insert("invoices", InvHead(num, date, src.L("customer_id"), src["warehouse_id"] as long?, src.S("payment"), status, T(notes) != "" ? T(notes) : $"مرتجع من الفاتورة {src.S("number")}", Services.CalcTotals(c), user, "return", invoice, null, src.S("channel"), src.S("currency") == "" ? "EGP" : src.S("currency"), src.D("rate") == 0 ? 1 : src.D("rate")));
             for (int i = 0; i < lines.Count; i++) InvLine(s, id, i + 1, lines[i], c[i]); if (status == "نهائية") Post(s, id, user); s.Commit(); Log("مرتجع", "invoices", new[] { id }, user, status); return (id, num);
         }
