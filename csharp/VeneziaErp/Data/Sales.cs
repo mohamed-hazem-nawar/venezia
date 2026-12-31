@@ -190,8 +190,14 @@ public static partial class Fin
 
         const string IM = "id:i number date:d customer customer_id:i payment status subtotal:n discount:n vat:n total:n eta eta_error kind channel currency rate:n notes delivery_id:i warehouse_id:i ref:i ref_no created_by tax_id wh uuid";
         const string IS = "SELECT i.id,i.number,i.date,c.name,i.customer_id,i.payment,i.status,i.subtotal,i.discount,i.vat,i.total,i.eta_status,i.eta_error,i.kind,i.channel,i.currency,i.rate,i.notes,i.delivery_id,i.warehouse_id,i.ref_invoice_id,COALESCE(o.number,''),i.created_by,c.tax_id,COALESCE(w.name,''),i.eta_uuid FROM invoices i JOIN customers c ON c.id=i.customer_id LEFT JOIN invoices o ON o.id=i.ref_invoice_id LEFT JOIN warehouses w ON w.id=i.warehouse_id";
+        /// <summary>موظف المبيعات يشوف فواتير قسمه بس؛ المدير والحسابات والمراجعة والضرايب يشوفوا الكل (null).</summary>
+        public static string[]? MyChannels()
+        {
+            var u = Session.Current; if (u == null || u.IsAdmin || Session.Has("reports", "permit_approve", "collections", "delivery_review", "invoice_issue", "warehouse_issue")) return null;
+            var l = new List<string>(); if (Session.Has("permits") && !Session.Has("export_sales") || !Session.Has("cash_sales", "export_sales")) l.Add("local"); if (Session.Has("cash_sales")) l.Add("cash"); if (Session.Has("export_sales")) l.Add("export"); return l.ToArray();
+        }
         public static List<Row> Invoices(string kind, DateOnly? d1, DateOnly? d2, string status, string q)
-        { var w = new W().And("i.kind=@k", ("k", kind)).From("i.date", d1).To("i.date", d2).Like(T(q), "i.number", "c.name"); if (status != "") w.And("i.status=@st", ("st", status)); using var s = new Sess(); return Rs(s, IM, IS + w.Sql + " ORDER BY i.date DESC,i.id DESC" + Top(3000), w.Ps).Select(r => { r["before"] = Q2(r.D("subtotal") - r.D("discount")); return r; }).ToList(); }
+        { var w = new W().And("i.kind=@k", ("k", kind)); if (MyChannels() is { } my) w.And($"i.channel IN ({string.Join(",", my.Select(c => $"'{c}'"))})"); w.From("i.date", d1).To("i.date", d2).Like(T(q), "i.number", "c.name"); if (status != "") w.And("i.status=@st", ("st", status)); using var s = new Sess(); return Rs(s, IM, IS + w.Sql + " ORDER BY i.date DESC,i.id DESC" + Top(3000), w.Ps).Select(r => { r["before"] = Q2(r.D("subtotal") - r.D("discount")); return r; }).ToList(); }
         const string ILM = "id:i no:i item_id:i code gs1 description size sorting color tone boxes:n qty:n unit_price:n discount_pct:n net:n vat_rate:n vat:n total:n";
         static List<Row> ILines(Sess s, long id) => Rs(s, ILM, "SELECT id,line_no,item_id,code,gs1,description,size,sorting,color,tone,boxes,qty,unit_price,discount_pct,net,vat_rate,vat,total FROM invoice_lines WHERE invoice_id=@i ORDER BY line_no", ("i", id));
         public static (Row I, List<Row> Lines) Invoice(long id) { using var s = new Sess(); return (Rs(s, IM, IS + " WHERE i.id=@i", ("i", id)).FirstOrDefault() ?? throw new FinError("الفاتورة مش موجودة"), ILines(s, id)); }
