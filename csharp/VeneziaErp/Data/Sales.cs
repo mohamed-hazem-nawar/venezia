@@ -241,9 +241,9 @@ public static partial class Fin
         public static (List<Row> Rows, Row Tot) Statement(DateOnly day, DateOnly from, string q, string channel = "local")
         {
             using var s = new Sess(); var w = new W().And("p.channel=@ch", ("ch", channel)).And("d.status IN (@a,@b,@c)", ("a", DOut), ("b", DOk), ("c", DInv)).From("d.date", from).To("d.date", day); w.Like(T(q), "c.name");
-            Row New(string n) { var r = new Row { ["customer"] = n, ["t"] = 0.0, ["c"] = 0.0 }; foreach (var k in Sorts) r["t_" + k] = r["c_" + k] = 0.0; return r; } var by = new Dictionary<long, Row>(); var tot = New("الإجمالي");
+            var gr = Grades(); Row New(string n) { var r = new Row { ["customer"] = n, ["t"] = 0.0, ["c"] = 0.0 }; foreach (var k in gr) r["t_" + k] = r["c_" + k] = 0.0; return r; } var by = new Dictionary<long, Row>(); var tot = New("الإجمالي");
             foreach (var x in s.All("SELECT d.customer_id,c.name,d.date,l.sorting,l.qty FROM deliveries d JOIN delivery_lines l ON l.delivery_id=d.id JOIN customers c ON c.id=d.customer_id JOIN permits p ON p.id=d.permit_id" + w.Sql, r => (C: r.Lng(0), N: r.Str(1), D: Date(r, 2), S: r.Str(3), Q: r.Dbl(4)), w.Ps))
-            { string k = Services.CanonSorting(x.S); if (!Sorts.Contains(k)) k = "رابع"; if (!by.TryGetValue(x.C, out var r)) by[x.C] = r = New(x.N); foreach (var y in new[] { r, tot }) { y["c_" + k] = y.D("c_" + k) + x.Q; y["c"] = y.D("c") + x.Q; if (x.D == day) { y["t_" + k] = y.D("t_" + k) + x.Q; y["t"] = y.D("t") + x.Q; } } }
+            { string k = Services.CanonSorting(x.S); if (!gr.Contains(k)) k = "رابع"; if (!by.TryGetValue(x.C, out var r)) by[x.C] = r = New(x.N); foreach (var y in new[] { r, tot }) { y["c_" + k] = y.D("c_" + k) + x.Q; y["c"] = y.D("c") + x.Q; if (x.D == day) { y["t_" + k] = y.D("t_" + k) + x.Q; y["t"] = y.D("t") + x.Q; } } }
             foreach (var r in by.Values.Append(tot)) { r["prior"] = Q2(r.D("c") - r.D("t")); foreach (var k in r.Keys.ToList()) if (r[k] is double v) r[k] = Q2(v); } return (by.Values.OrderByDescending(r => r.D("c")).ToList(), tot);
         }
         public static (Row D, List<Row> Rows, Row Sum) Diff(long id)
@@ -261,6 +261,11 @@ public static partial class Fin
             var w = new W().Like(T(q), "number", "ref", "customer").From("date", d1).To("date", d2); if (cust != "") w.And("customer=@cu", ("cu", cust)); if (gov != "") w.And("governorate=@go", ("go", gov)); using var s = new Sess(); var st = Rs(s, "count:i boxes:n meters:n total:n", "SELECT COUNT(*),COALESCE(SUM(boxes),0),COALESCE(SUM(meters),0),COALESCE(SUM(total),0) FROM archive_deliveries" + w.Sql, w.Ps)[0]; w.And("exit_status LIKE @ex", ("ex", "%خرج%")); st["out"] = s.Num("SELECT COUNT(*) FROM archive_deliveries" + w.Sql, w.Ps);
             var v = new W().Like(T(q), "number", "ref", "customer").From("date", d1).To("date", d2); if (cust != "") v.And("customer=@cu", ("cu", cust)); if (gov != "") v.And("governorate=@go", ("go", gov)); return (Rs(s, "id:i number ref customer governorate date:d boxes:n meters:n before_tax:n total:n exit_status responsible", "SELECT id,number,ref,customer,governorate,date,boxes,meters,before_tax,total,exit_status,responsible FROM archive_deliveries" + v.Sql + " ORDER BY date DESC,id DESC" + Top(2000), v.Ps), st);
         }
+        /// <summary>الفروز: الأربعة الأساسية + أي فرز جديد متسجل على صنف (خامس مثلاً) — بيظهر لوحده في القايمة والفلاتر وبيان المبيعات.</summary>
+        public static List<string> Grades() => Sorts.Concat(Distinct("items", "sorting").Select(x => Services.CanonSorting(x)).Where(x => x != "" && !Sorts.Contains(x))).Distinct().ToList();
+        public static List<string> Kinds() => Distinct("items", "kind").Select(T).Where(x => x != "").Distinct().ToList();
+        /// <summary>قيمة جديدة في القايمة: لو هي نفس واحدة موجودة بكتابة مختلفة بيرجّع الموجودة بدل ما تتكرر.</summary>
+        public static string NewPick(bool grade, string v, IEnumerable<string> have) { v = System.Text.RegularExpressions.Regex.Replace(T(v), @"\s+", " "); if (v == "") throw new FinError("اكتب الاسم الأول"); if (v.Length > 20) throw new FinError("الاسم طويل — 20 حرف بالكتير"); if (grade) v = Services.CanonSorting(v); return have.FirstOrDefault(x => FilterTable.Fold(x) == FilterTable.Fold(v)) ?? v; }
         public static List<string> Distinct(string table, string col, bool active = false) { if (!System.Text.RegularExpressions.Regex.IsMatch(table + col, "^[a-z_]+$")) throw new FinError("عمود مش معروف"); using var s = new Sess(); return s.All($"SELECT DISTINCT {col} FROM {table}{(active ? " WHERE active=1" : "")}", r => r.Str(0)).Where(x => x != "").OrderBy(x => x, StringComparer.Ordinal).ToList(); }
     }
 }

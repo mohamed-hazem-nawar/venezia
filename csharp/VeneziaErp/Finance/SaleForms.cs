@@ -52,7 +52,7 @@ public sealed class SaleGrid : StackPanel
     public void Total() { int n = _rows.Count(r => r.L.Code != ""); _title.Text = $"الأصناف  ({n} صنف)"; Changed?.Invoke(); }
     void Fill(R r, long id)
     {
-        var it = Sa.Item(id); if (_export && Services.CanonSorting(it.S("sorting")) is not ("أول" or "ثاني")) { Warn?.Invoke($"الصنف {it.S("code")} فرزه «{it.S("sorting")}». التصدير فرز أول وثاني بس — مفيش تجاري ولا رابع."); r.Busy = true; r.Code.Text = r.L.Code; r.Busy = false; return; }
+        var it = Sa.Item(id); if (_export && Services.CanonSorting(it.S("sorting")) is not ("أول" or "ثاني")) { Warn?.Invoke($"الصنف {it.S("code")} فرزه «{it.S("sorting")}». التصدير فرز أول وثاني بس — باقي الفروز محلي بس."); r.Busy = true; r.Code.Text = r.L.Code; r.Busy = false; return; }
         r.Busy = true; double bx = r.L.Boxes == 0 ? 1 : r.L.Boxes; r.L = new Sa.Line { ItemId = id, Code = it.S("code"), Gs1 = it.S("gs1"), Description = string.Join(" ", (_inv ? new[] { it.S("kind"), it.S("name"), it.S("color") } : new[] { it.S("kind"), it.S("name") }).Where(x => x != "")), Size = it.S("size"), Sorting = it.S("sorting"), Color = it.S("color"), Tone = r.L.Tone, Mpb = it.D("mpb"), Boxes = bx, Price = _export ? Sa.ExportPrice(it) : it.D("price"), Vat = _vat }; r.L.Qty = _inv ? Services.R3Round(bx * r.L.Mpb) : Cycle.M2(bx, r.L.Mpb);
         Show(r); r.Boxes.Text = N(bx, 3); r.Qty.Text = N(r.L.Qty, _inv ? 3 : 2); r.Price.Text = N(r.L.Price); r.Disc.Text = ""; r.Price.IsReadOnly = !(_canPrice || it.D("price") == 0); r.Price.Background = Ui.C(r.Price.IsReadOnly ? "#F8FAFC" : "#F0FDFA"); r.Busy = false; Calc(r); if (_rows[^1] == r) Add(); Total();
     }

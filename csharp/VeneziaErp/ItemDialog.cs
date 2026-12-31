@@ -76,11 +76,23 @@ public class ItemDialog : Window
             return tb;
         }
         void T(string key, string label) { var tb = MkInput(); _text[key] = tb; AddRow(label, tb); }
+        // النوع والفرز: قايمة اختيار + زرار «جديد» — مفيش كتابة حرة تتغلط
+        void P(string key, string label, List<string> opts, bool grade)
+        {
+            var tb = new TextBox(); _text[key] = tb; var c = new ComboBox { ItemsSource = opts, MinHeight = 38, CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "اختار من القايمة" };
+            void Pick(string v) { if (v != "" && !opts.Contains(v)) { opts = opts.Append(v).ToList(); c.ItemsSource = opts; } c.SelectedItem = v == "" ? null : v; }
+            c.SelectionChanged += (_, _) => { var v = c.SelectedItem as string ?? ""; if (tb.Text != v) tb.Text = v; }; tb.TextChanged += (_, _) => { if ((c.SelectedItem as string ?? "") != (tb.Text ?? "")) Pick(tb.Text ?? ""); };
+            var add = new Button { Content = "＋ جديد", MinHeight = 38, CornerRadius = new CornerRadius(9), Margin = new Thickness(8, 0, 0, 0) }; add.Click += async (_, _) =>
+            {
+                var x = new TextBox { Watermark = grade ? "مثلاً: خامس" : "مثلاً: سلالم" }; string got = ""; var f = new Form(grade ? "إضافة فرز جديد" : "إضافة نوع جديد", 420, "إضافة", () => { got = Data.Fin.Sa.NewPick(grade, x.Text ?? "", opts); return Task.CompletedTask; }); f.Body.Children.Add(x); f.Body.Children.Add(Ui.Hint("هيظهر في القايمة والفلاتر بعد حفظ الصنف.")); if (await f.Ask(this)) Pick(got);
+            };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; g.Children.Add(c); Grid.SetColumn(add, 1); g.Children.Add(add); if (readOnly || gs1Only) { add.IsVisible = false; c.IsEnabled = false; } AddRow(label, g);
+        }
         void N(string key, string label) { var tb = MkInput(); tb.Watermark = "0"; _num[key] = tb; AddRow(label, tb); }
 
         // نفس ترتيب جدول الأصناف وأيقونات بايثون
         T("code", "🏷️  الكود"); T("name", "📝  الاسم"); T("size", "📐  المقاس");
-        T("kind", "🧱  النوع (أرضيات/حوائط/ديكور)"); T("sorting", "⭐  الفرز (أول/ثاني/تجاري/رابع)"); T("color", "🎨  اللون");
+        P("kind", "🧱  النوع", Data.Fin.Sa.Kinds(), false); P("sorting", "⭐  الفرز", Data.Fin.Sa.Grades(), true); T("color", "🎨  اللون");
         N("meters_per_box", "📦  المتر المربع في الكرتونة"); N("price", "💵  سعر المتر (ج.م)");
         T("pricing_spec", "📋  مواصفات التسعير"); T("gs1", "🔖  باركود GS1");
 
