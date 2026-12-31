@@ -109,9 +109,11 @@ public static partial class Fin
         static void Ins(Sess s, DateOnly date, long item, long wid, double qty, double boxes, string kind, string notes, string user, string supplier = "", string refNo = "", double cost = 0) =>
             s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", wid), ("qty", qty), ("boxes", boxes), ("kind", kind), ("invoice_id", null), ("notes", notes), ("created_by", user), ("created_at", DateTime.Now), ("supplier", supplier.Trim()), ("ref_no", refNo.Trim()), ("unit_cost", cost));
         /// <summary>رصيد أول المدة رقم واحد لكل صنف في المخزن: الجديد بيحل محل القديم (services.put_opening). بيرجّع القديم.</summary>
+        /// <summary>وارد الإنتاج التام: اللي كتب الكراتين بس أمتاره بتتحسب من م²/كرتونة (والعكس) — كانت بتتسجل صفر.</summary>
+        static void Pair2(Sess s, long item, ref double qty, ref double boxes) { if ((qty == 0) == (boxes == 0)) return; double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)); if (mpb <= 0) return; if (qty == 0) qty = Logic.Cycle.M2(boxes, mpb); else boxes = Logic.Services.R3(qty / mpb); }
         static (double Q, double B)? PutOpening(Sess s, long item, long wid, double qty, double boxes, DateOnly date, string notes, string user, bool only, string kind = "رصيد أول المدة")
         {
-            if (qty < 0 || boxes < 0) throw new FinError("رصيد أول المدة ماينفعش بالسالب"); if (qty == 0 && boxes == 0) throw new FinError("اكتب الكمية"); if (only) { if (qty == 0) qty = boxes; if (boxes == 0) boxes = qty; }
+            if (qty < 0 || boxes < 0) throw new FinError("رصيد أول المدة ماينفعش بالسالب"); if (qty == 0 && boxes == 0) throw new FinError("اكتب الكمية"); if (only) { if (qty == 0) qty = boxes; if (boxes == 0) boxes = qty; } else Pair2(s, item, ref qty, ref boxes);
             var old = s.All("SELECT id,qty,boxes,date FROM stock_moves WHERE item_id=@i AND warehouse_id=@w AND kind IN (@a,@b) ORDER BY id", r => (Id: r.Lng(0), Q: r.IsDBNull(1) ? 0 : r.Dbl(1), B: r.IsDBNull(2) ? 0 : r.Dbl(2), D: Date(r, 3)), ("i", item), ("w", wid), ("a", OpeningKinds[0]), ("b", OpeningKinds[1]));
             foreach (var o in old) if (o.D is { } od && od.Year != date.Year) throw new FinError($"الصنف له رصيد أول المدة سنة {od.Year} ورصيده مكمّل منه — لو عايز تغيّره امسح القديم الأول");
             if (old.Count == 0) { Ins(s, date, item, wid, qty, boxes, kind, notes, user); return null; }
@@ -124,6 +126,7 @@ public static partial class Fin
             using (var s = new Sess(true))
             {
                 bool only = CountsOnly(s, wid); if (only) { if (qty == 0) qty = boxes; if (boxes == 0) boxes = qty; }      // مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
+                else if (!open && qty >= 0 && boxes >= 0) Pair2(s, item, ref qty, ref boxes);
                 if (open) was = PutOpening(s, item, wid, qty, boxes, date, notes, user, only, kind);
                 else { if (qty < 0 || boxes < 0) { var (q, b) = TakeOut(s, item, wid, qty, boxes, only); qty = -q; boxes = -b; } Ins(s, date, item, wid, qty, boxes, kind, notes, user, supplier, refNo, cost); } s.Commit();
             }
@@ -213,7 +216,7 @@ public static partial class Fin
                 }
                 foreach (var t in todo.OrderBy(x => x.D).ThenBy(x => x.Out).ThenBy(x => x.N))      // بترتيب التاريخ، والوارد قبل المنصرف
                 {
-                    double q = t.Q, b = t.B; if (t.Out) try { var (oq, ob) = TakeOut(s, t.I, wid, q, b, only); q = -oq; b = -ob; } catch (FinError e) { res.Errors.Add($"سطر {t.N}: {e.Message}"); continue; }
+                    double q = t.Q, b = t.B; if (t.Out) try { var (oq, ob) = TakeOut(s, t.I, wid, q, b, only); q = -oq; b = -ob; } catch (FinError e) { res.Errors.Add($"سطر {t.N}: {e.Message}"); continue; } else if (!only) Pair2(s, t.I, ref q, ref b);
                     Ins(s, t.D, t.I, wid, q, b, t.K, t.Nt, Session.Name); res.New++; res.Preview.Add($"{t.C} — {t.K} — {(b != 0 ? b : q):0.##} — {t.D:yyyy-MM-dd}");
                 }
                 if (apply) s.Commit();

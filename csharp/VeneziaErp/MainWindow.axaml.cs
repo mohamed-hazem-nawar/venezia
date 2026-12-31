@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         PointerWheelChangedEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
         KeyDownEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
         var idleTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromSeconds(30) };
-        idleTimer.Tick += (_, _) => { if (Session.Current == null || KioskWindow.Open > 0) return; int mins = Data.Fin.IdleMinutes(); if (mins > 0 && (System.DateTime.Now - lastActive).TotalMinutes > mins) SignOut($"خروج أوتوماتيك بعد {mins} دقيقة من غير شغل"); };
+        idleTimer.Tick += (_, _) => { if (Session.Current == null || KioskWindow.Open > 0) return; if (!Session.StillActive()) { SignOut("المدير أوقف الحساب ده"); return; } int mins = Data.Fin.IdleMinutes(); if (mins > 0 && (System.DateTime.Now - lastActive).TotalMinutes > mins) SignOut($"خروج أوتوماتيك بعد {mins} دقيقة من غير شغل"); };
         idleTimer.Start();
     }
 
@@ -204,12 +204,12 @@ public partial class MainWindow : Window
         return result;
     }
 
-    private async Task<bool> ConfirmAsync(string title, string msg)
+    private async Task<bool> ConfirmAsync(string title, string msg, string yesText = "نعم", string noText = "إلغاء", string color = "#C0392B")
     {
         bool yes = false;
         var dlg = new Window { Title = title, Width = 440, SizeToContent = SizeToContent.Height, FlowDirection = FlowDirection.RightToLeft, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var ok = new Button { Content = "نعم", Background = new SolidColorBrush(Color.Parse("#C0392B")), Foreground = Brushes.White };
-        var cancel = new Button { Content = "إلغاء", Margin = new Thickness(8, 0, 0, 0) };
+        var ok = new Button { Content = yesText, Background = new SolidColorBrush(Color.Parse(color)), Foreground = Brushes.White };
+        var cancel = new Button { Content = noText, Margin = new Thickness(8, 0, 0, 0) };
         ok.Click += (_, _) => { yes = true; dlg.Close(); };
         cancel.Click += (_, _) => { yes = false; dlg.Close(); };
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };

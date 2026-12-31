@@ -47,6 +47,6 @@ public partial class MainWindow
         });
         var add = Ui.Btn("➕ إضافة الصنف", "green", Add); var del = Ui.Btn("شيل السطر المحدد", "", () => { if (t.SelectedRow is { } r) { lines.RemoveAll(l => l.Code == r[0]); Show(); } }); var bar = new WrapPanel(); foreach (var x in new Control[] { add, del, bl }) { x.Margin = new Avalonia.Thickness(0, 0, 10, 0); bar.Children.Add(x); }
         d.Body.Children.Add(f); d.Body.Children.Add(bar); d.Body.Children.Add(er); d.Body.Children.Add(t); d.Body.Children.Add(why); d.Body.Children.Add(Ui.Hint("التحويل من أو إلى مخزن التصدير بيستنى موافقة المبيعات المحلية والتصدير قبل ما الرصيد يتحرك.")); Show();
-        bool ok = owner == null ? await ShowForm(d) : await d.Ask(owner); if (!ok) return false; Bell(); if (doc != null && await Ask(msg + "\n\nتطبع ورقة التحويل دلوقتي؟", "تم")) Doc(doc); return true;
+        bool ok = owner == null ? await ShowForm(d) : await d.Ask(owner); if (!ok) return false; Bell(); if (doc != null && await ConfirmAsync("تم", msg + "\n\nتطبع ورقة التحويل دلوقتي؟", "طباعة", "مش دلوقتي", "#0F766E")) Doc(doc); return true;
     }
 }

@@ -28,6 +28,10 @@ public static class Session
         return l.Count > 0 ? l[0] : null;
     }
     public static bool Login(string name, string pw) { if (Find(name) is not { } f || !Check(pw, f.Hash)) return false; Current = f.U; return true; }
+    /// <summary>المدير وقّف الحساب والموظف فاتح: بيخرج في خلال نص دقيقة. السيرفر واقف = مانخرّجش حد.</summary>
+    public static bool StillActive() { try { if (Current == null) return true; using var s = new Fin.Sess(); return s.Num("SELECT COUNT(*) FROM users WHERE id=@i AND active=1", ("i", Current.Id)) > 0; } catch { return true; } }
+    /// <summary>باسورده صح بس حسابه موقوف — عشان الرسالة تقوله الحقيقة.</summary>
+    public static bool Stopped(string name, string pw) { using var s = new Fin.Sess(); return s.All("SELECT pw_hash FROM users WHERE LOWER(username)=LOWER(@u) AND active=0", r => r.Str(0), ("u", name.Trim())).Any(h => Check(pw, h)); }
     public static bool VerifyPassword(string pw) => Current != null && Find(Current.Username) is { } f && Check(pw, f.Hash);
     /// <summary>خروج محطة الكارت لما تفتح لوحدها مع ويندوز: أي حساب نشط مدير أو معاه إعدادات/بوابة.</summary>
     public static bool AnyBoss(string pw) { if (pw == "") return false; using var s = new Fin.Sess(); return s.All("SELECT is_admin,perms,pw_hash FROM users WHERE active=1", r => (A: r.Lng(0) != 0, P: r.Str(1).Split(','), H: r.Str(2))).Any(u => (u.A || u.P.Contains("settings") || u.P.Contains("security_gate")) && Check(pw, u.H)); }
