@@ -16,6 +16,8 @@ public static partial class Fin
         /// <summary>شجرة الشاشات زي قايمة البرنامج: القسم ← (عنوان فرعي؟، الاسم).</summary>
         public static readonly (string Head, (bool Sub, string Name)[] Items)[] Tree = P.GetProperty("tree").EnumerateArray().Select(x => (x[0].GetString()!, x[1].EnumerateArray().Select(y => (y[0].GetString() == "__sub__", y[1].GetString()!)).ToArray())).ToArray();
         static readonly Dictionary<string, string[]> Req = P.GetProperty("req").EnumerateObject().ToDictionary(x => x.Name, x => A(x.Value)); static readonly string[] SalesP = A(P.GetProperty("sales"));
+        /// <summary>شاشات الدور الجاهز = شاشات قسمه بس (security.ROLE_CYCLES) — أي حاجة زيادة المدير بيعلّمها بإيده.</summary>
+        public static HashSet<string> RoleScreens(string role) { var cy = P.GetProperty("role_cycles").TryGetProperty(role, out var c) ? A(c) : Array.Empty<string>(); var own = Tree.Where(t => cy.Contains(t.Head)).SelectMany(t => t.Items).Where(i => !i.Sub).Select(i => i.Name).ToHashSet(); own.IntersectWith(ScreensFor(Roles.First(r => r.Name == role).Keys)); return own; }
         public static HashSet<string> ScreensFor(IEnumerable<string> perms)
         { var p = perms.ToHashSet(); return Tree.SelectMany(t => t.Items).Where(i => !i.Sub).Select(i => i.Name).Where(n => Req.TryGetValue(n, out var r) && r.Any(p.Contains) || P.GetProperty("special").TryGetProperty(n, out var s) && (s.ValueKind == JsonValueKind.Array ? A(s).Any(p.Contains) : s.GetString() switch { "all" => true, "sales" => SalesP.Any(p.Contains), "inv" => p.Contains("inv_view") || p.Contains("inv_edit"), _ => false })).ToHashSet(); }
 
@@ -30,7 +32,7 @@ public static partial class Fin
             using (var s = new Sess(true))
             {
                 bool was = id != 0 && s.Num("SELECT COUNT(*) FROM users WHERE id=@i AND is_admin=1", ("i", id)) > 0; if ((admin || was) && Session.Current?.IsAdmin != true) throw new FinError("المدير بس اللي يعمل مدير أو يعدّل بيانات مدير.");
-                if (id == 0) { if (s.One("SELECT id FROM users WHERE username=@u", ("u", name)) != null) throw new FinError("اسم المستخدم ده موجود"); s.Insert("users", ("username", name), ("full_name", full.Trim()), ("pw_hash", Session.Hash(pw)), ("is_admin", admin), ("perms", pr), ("screen_perms", sc), ("active", active), ("created_at", DateTime.Now), ("review_shifts", ""), ("email", ""), ("job_title", ""), ("inv_scope", "both"), ("photo", "")); }
+                if (id == 0) { if (s.One("SELECT id FROM users WHERE LOWER(username)=LOWER(@u)", ("u", name)) != null) throw new FinError("اسم المستخدم ده موجود"); s.Insert("users", ("username", name), ("full_name", full.Trim()), ("pw_hash", Session.Hash(pw)), ("is_admin", admin), ("perms", pr), ("screen_perms", sc), ("active", active), ("created_at", DateTime.Now), ("review_shifts", ""), ("email", ""), ("job_title", ""), ("inv_scope", "both"), ("photo", "")); }
                 else { if (!(admin && active) && s.Num("SELECT COUNT(*) FROM users WHERE id<>@i AND is_admin=1 AND active=1", ("i", id)) == 0) throw new FinError("لازم يفضل مدير واحد نشط على الأقل"); s.Exec("UPDATE users SET full_name=@f,is_admin=@a,perms=@p,screen_perms=@s,active=@t WHERE id=@i", ("f", full.Trim()), ("a", admin), ("p", pr), ("s", sc), ("t", active), ("i", id)); if (pw != "") s.Exec("UPDATE users SET pw_hash=@h WHERE id=@i", ("h", Session.Hash(pw)), ("i", id)); }
                 s.Commit();
             }

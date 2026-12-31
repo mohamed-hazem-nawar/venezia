@@ -27,7 +27,7 @@ public partial class MainWindow
             btns.Add(Ui.Btn("🚫 تفعيل / تعطيل", "", () => { if (Need(p!, "اختار مخزن الأول") is { } r) Safe(() => { Wh.SetActive(r.L("id"), r.L("active") == 0); p!.Reload(); Say("اتغيّرت الحالة ✓"); return Task.CompletedTask; }); }));
         }
         btns.Add(Ref(() => p));
-        p = new FinPage(this, "المخازن", "مخازن الشركة — الـ6 الأساسية بالإضافة لأي مخازن مخصّصة تضيفها. الأرصدة والحركة التفصيلية في شاشات المخازن وأرصدة المخزون.", Amber, "إدارة المخازن", btns.ToArray()).Search("بحث باسم المخزن…").FilterRow();
+        p = new FinPage(this, "المخازن", "مخازن الشركة — الـ6 الأساسية بالإضافة لأي مخازن مخصّصة تضيفها. الأرصدة والحركة التفصيلية في شاشات المخازن وأرصدة المخزون.", Amber, "إدارة المخازن", btns.ToArray()).Search("بحث باسم المخزن…").FilterRow().View(p_Print(() => p));
         p.NoRec = true;
         var b = p.Table(new[] { FinPage.S("المخزن", 300, "name", "b"), FinPage.S("النوع", 170, "kindlabel"), FinPage.F("الرصيد", 140, r => Ui.Qty(r.D("balance")), "m"), FinPage.F("الحالة", 110, r => r.L("active") != 0 ? "نشط" : "معطل", "s") });
         p.Reload = () =>

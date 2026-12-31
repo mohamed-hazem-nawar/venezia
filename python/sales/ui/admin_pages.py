@@ -298,7 +298,7 @@ class UserDialog(QDialog):
         if not keys and name.startswith("—"): return   # «بدون» = سيب اللي معلّم زي ما هو
         self.admin.setChecked(False)
         for k, c in self.cb.items(): c.setChecked(k in keys)   # يعلّم صلاحيات الإجراءات بتاعة الدور
-        scrns = _SP.screens_for_perms(set(keys))               # ويعلّم شاشات الدور أوتوماتيك
+        scrns = _SP.role_screens(name)                          # ويعلّم شاشات قسم الدور بس
         for t, c in self.scrn.cb.items(): c.setChecked(t in scrns)
         self.scrn.load_acts(set(), "edit_records" in keys)
 

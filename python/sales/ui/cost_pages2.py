@@ -330,8 +330,8 @@ class ProductMeterCostPage(QWidget):
 
 # ============================================================ الخلطات المعيارية (Recipes)
 class RecipeDialog(QDialog):
-    def __init__(self, user, parent=None):
-        super().__init__(parent); self.user = user; self.setWindowTitle("خلطة معيارية")
+    def __init__(self, user, parent=None, recipe=None):
+        super().__init__(parent); self.user = user; self.recipe = recipe; self.setWindowTitle("تعديل خلطة" if recipe else "خلطة معيارية")
         self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(560)
         v = QVBoxLayout(self); v.addWidget(theme.h2("خلطة معيارية ومكوّناتها بالنسب"))
         f = QFormLayout()
@@ -343,11 +343,14 @@ class RecipeDialog(QDialog):
         self.rows_in = []
         g = QGridLayout()
         g.addWidget(QLabel("الخامة"), 0, 0); g.addWidget(QLabel("النسبة %"), 0, 1); g.addWidget(QLabel("سعر الوحدة"), 0, 2)
-        for i in range(6):
+        comp = (recipe or {}).get("components") or []
+        for i in range(max(6, len(comp))):
             nm = QLineEdit(); pc = QDoubleSpinBox(); pc.setRange(0, 100); pc.setDecimals(2)
             pr = QDoubleSpinBox(); pr.setRange(0, 1e6); pr.setDecimals(2)
             g.addWidget(nm, i + 1, 0); g.addWidget(pc, i + 1, 1); g.addWidget(pr, i + 1, 2)
+            if i < len(comp): nm.setText(comp[i].get("name", "")); pc.setValue(float(comp[i].get("pct") or 0)); pr.setValue(float(comp[i].get("price") or 0))
             self.rows_in.append((nm, pc, pr))
+        if recipe: self.code.setText(recipe["code"]); self.name.setText(recipe["name"] or ""); self.kind.setCurrentText(recipe["kind"] or "جسم")
         v.addLayout(g)
         bb = QHBoxLayout(); bb.addStretch(); bb.addWidget(theme.btn("💾 حفظ", "primary", self._save))
         bb.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(bb)
@@ -355,7 +358,7 @@ class RecipeDialog(QDialog):
     def _save(self):
         comp = [dict(name=nm.text().strip(), pct=pc.value(), price=pr.value())
                 for nm, pc, pr in self.rows_in if nm.text().strip() and pc.value() > 0]
-        try: cst.save_recipe(self.code.text(), self.name.text(), self.kind.currentText(), comp)
+        try: cst.save_recipe(self.code.text(), self.name.text(), self.kind.currentText(), comp, rid=self.recipe["id"] if self.recipe else None)
         except ValueError as e: theme.warn(self, str(e)); return
         self.accept()
 
@@ -366,7 +369,7 @@ class RecipesPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; self.can = _can(user); v = cw.page_layout(self)
         head = [theme.btn("↻ تحديث", "", self.reload)]
-        if self.can: head = [theme.btn("➕ خلطة جديدة", "primary", self._add)] + head
+        if self.can: head = [theme.btn("➕ خلطة جديدة", "primary", self._add), theme.btn("✏️ تعديل المكوّنات", "", self._edit)] + head
         v.addWidget(cw.banner(self.TITLE, "الخلطات المعيارية (جسم/بطانة/جليز/حبر) ومكوّناتها وتكلفتها للوحدة", head, BLUE))
         self.k = cw.Kpis(1); v.addWidget(self.k)
         self.t = cw.table(["كود الخلطة", "الاسم", "النوع", "المكوّنات (الخامة ونسبتها)", "تكلفة الوحدة"], (140, 180, 90, 420, 130))
@@ -382,6 +385,11 @@ class RecipesPage(QWidget):
 
     def _add(self):
         if RecipeDialog(self.user, self).exec(): self.reload()
+
+    def _edit(self):
+        rid = cw.current_id(self.t); r = next((x for i, x in enumerate(self.rows) if rid in (i, str(i))), None)
+        if not r: theme.info(self, "اختر خلطة من القائمة."); return
+        if RecipeDialog(self.user, self, r).exec(): self.reload()
 
 
 # ============================================================ رقابة وتدقيق التكاليف (نظرة شاملة)

@@ -52,7 +52,7 @@ public static partial class Fin
 
         public static (long Id, string Number, string Status) SavePermit(long id, DateOnly date, long customer, string payment, string saleType, string notes, string channel, double rate, List<Line> lines, bool submit, string user, Dictionary<string, string>? extra = null)
         {
-            if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "").ToList(); foreach (var l in clean) { if (l.Qty == 0) l.Qty = Cycle.M2(l.Boxes, l.Mpb); l.Qty = Q2(l.Qty); }
+            if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "").ToList(); foreach (var l in clean) { if (l.Qty == 0) l.Qty = Cycle.M2(l.Boxes, l.Mpb); l.Qty = Services.R3(l.Qty); }
             clean = clean.Where(l => l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("التصريح فاضي — ضيف صنف بعدد كراتين");
             using var s = new Sess(true); bool ex = channel == "export";
             if (ex) { var bad = clean.Where(l => l.ItemId != 0 && Services.CanonSorting(s.One("SELECT sorting FROM items WHERE id=@i", ("i", l.ItemId)) as string) is not ("أول" or "ثاني")).Select(l => l.Code).ToList(); if (bad.Count > 0) throw new FinError($"التصدير فرز أول وثاني بس — الأصناف دي مينفعش: {string.Join("، ", bad.Take(8))}"); }
@@ -219,7 +219,7 @@ public static partial class Fin
         {
             var i = Rs(s, IM, IS + " WHERE i.id=@i", ("i", id))[0]; if (i.S("kind") != "sale") throw new FinError("اختار فاتورة مبيعات"); if (i.S("status") != "نهائية") throw new FinError("المرتجع بيتعمل على فاتورة نهائية بس");
             var done = s.All("SELECT l.code,SUM(l.qty) FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id WHERE i.ref_invoice_id=@i AND i.status<>@x GROUP BY l.code", r => (r.Str(0), r.Dbl(1)), ("i", id), ("x", "ملغاة")).ToDictionary(x => x.Item1, x => x.Item2);
-            var L = ILines(s, id); foreach (var l in L) { double q = l.D("qty"), used = Math.Min(q, done.GetValueOrDefault(l.S("code"))); done[l.S("code")] = done.GetValueOrDefault(l.S("code")) - used; l["left"] = Math.Max(0, Q2(q - used)); l["bpm"] = q != 0 ? l.D("boxes") / q : 0; } return (i, L);
+            var L = ILines(s, id); foreach (var l in L) { double q = l.D("qty"), used = Math.Min(q, done.GetValueOrDefault(l.S("code"))); done[l.S("code")] = done.GetValueOrDefault(l.S("code")) - used; l["left"] = Math.Max(0, Services.R3(q - used)); l["bpm"] = q != 0 ? l.D("boxes") / q : 0; } return (i, L);
         }
         public static (long Id, string Number) CreateReturn(long invoice, Dictionary<long, double> qtys, DateOnly date, string notes, string status, string user)
         {

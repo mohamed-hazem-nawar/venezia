@@ -24,7 +24,7 @@ public static class Session
     public static bool NoUsers() { using var s = new Fin.Sess(); return s.Num("SELECT COUNT(*) FROM users") == 0; }
     static (User U, string Hash)? Find(string name)
     {
-        using var s = new Fin.Sess(); var l = s.All("SELECT id,username,full_name,is_admin,perms,screen_perms,pw_hash FROM users WHERE username=@u AND active=1", r => (new User(r.Lng(0), r.Str(1), r.Str(2), r.Lng(3) != 0, r.Str(4).Split(',', StringSplitOptions.RemoveEmptyEntries), r.Str(5).Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet()), r.Str(6)), ("u", name.Trim()));
+        using var s = new Fin.Sess(); var l = s.All("SELECT id,username,full_name,is_admin,perms,screen_perms,pw_hash FROM users WHERE LOWER(username)=LOWER(@u) AND active=1 ORDER BY CASE WHEN username=@u THEN 0 ELSE 1 END", r => (new User(r.Lng(0), r.Str(1), r.Str(2), r.Lng(3) != 0, r.Str(4).Split(',', StringSplitOptions.RemoveEmptyEntries), r.Str(5).Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet()), r.Str(6)), ("u", name.Trim()));
         return l.Count > 0 ? l[0] : null;
     }
     public static bool Login(string name, string pw) { if (Find(name) is not { } f || !Check(pw, f.Hash)) return false; Current = f.U; return true; }

@@ -208,7 +208,7 @@ public class FilterTable : Border
             var grip = new Border { Width = 7, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Stretch };
             double startW = 0, startX = 0; bool dragging = false;
             grip.PointerPressed += (_, e) => { dragging = true; startW = _colW[col].Value; startX = e.GetPosition(this).X; e.Pointer.Capture(grip); e.Handled = true; };
-            grip.PointerMoved += (_, e) => { if (dragging) { _userSized = true; _colW[col].Value = Math.Clamp(startW + (startX - e.GetPosition(this).X), 45, 650); FitColumns(); } };
+            grip.PointerMoved += (_, e) => { if (dragging) { _userSized = true; _colW[col].Value = Math.Clamp(startW + (e.GetPosition(this).X - startX), 45, 650); FitColumns(); } };
             grip.PointerReleased += (_, e) => { if (dragging) { dragging = false; e.Pointer.Capture(null); e.Handled = true; } };
 
             var cellG = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -298,8 +298,8 @@ public class FilterTable : Border
         return b;
     }
 
-    static bool IsGreen(object? v) => v is string s && s is "نهائية" or "Valid" or "معتمد" or "خرجت" or "معتمد للفوترة" or "تمت الفوترة" or "مصروف بالكامل" or "نشط" or "معتمد ✓" or "موجّه ✓" or "محصّل" or "مسجلة" or "مفعّل" or "مسدّد" or "دائن له" or "على رأس العمل" or "بالداخل" or "حضور" or "✓ خرج" or "مرتجعة" or "بدون تأخير";
-    static bool IsRed(object? v) => v is "Invalid" or "Rejected" or "Error" or "مرفوض" or "مرتد" or "ملغي" or "ملغاة" or "موقوف" or "مدين عليه";
+    static bool IsGreen(object? v) => v is string s && s is "نهائية" or "Valid" or "معتمد" or "خرجت" or "معتمد للفوترة" or "تمت الفوترة" or "مصروف بالكامل" or "نشط" or "معتمد ✓" or "موجّه ✓" or "محصّل" or "مسجلة" or "مفعّل" or "مسدّد" or "دائن له" or "على رأس العمل" or "بالداخل" or "حضور" or "✓ خرج" or "مرتجعة" or "بدون تأخير" or "متوفر" or "مكتمل" or "مسعّر" or "مطابق ✓" or "سارية";
+    static bool IsRed(object? v) => v is "Invalid" or "Rejected" or "Error" or "مرفوض" or "مرتد" or "ملغي" or "ملغاة" or "موقوف" or "مدين عليه" or "ملغى" or "سالب" or "نافد" or "مفقودة";
     static readonly FuncValueConverter<object?, IBrush> StatusBg = new(v => v is string { Length: > 0 } ? (IsRed(v) ? new SolidColorBrush(Color.Parse("#FEE2E2")) : IsGreen(v) ? new SolidColorBrush(Color.Parse("#E6F7EC")) : new SolidColorBrush(Color.Parse("#FFF4E6"))) : Brushes.Transparent);
     static readonly FuncValueConverter<object?, IBrush> StatusFg = new(v => IsRed(v) ? new SolidColorBrush(Color.Parse("#B91C1C")) : IsGreen(v) ? new SolidColorBrush(Color.Parse("#1F9D55")) : new SolidColorBrush(Color.Parse("#C77700")));
 

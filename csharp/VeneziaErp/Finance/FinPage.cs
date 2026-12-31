@@ -48,8 +48,15 @@ public sealed class FinPage : UserControl
         outer.Children.Add(_scroll);     // الجدول ياخد باقي الارتفاع ويسكرول
         Content = outer;
         // الجدول بياخد أغلب ارتفاع الشاشة مهما كان مقاسها، والباقي بالسكرول
-        SizeChanged += (_, e) => { double h = e.NewSize.Height; if (h > 60) foreach (var b in Tables) b.T.Height = Math.Clamp(h * .74, 300, 900); };
+        _scroll.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => FitTables(_scroll), DispatcherPriority.Background); Kpi.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => FitTables(_scroll), DispatcherPriority.Background);
         _t.Tick += (_, _) => { _t.Stop(); Reload(); };
+    }
+    double _rest;
+    /// <summary>الجدول بياخد بالظبط المساحة الباقية: سكرول واحد جوّه الجدول، والعناوين والسكرول الأفقي ظاهرين دايمًا.</summary>
+    void FitTables(ScrollViewer sv)
+    {
+        double h = sv.Bounds.Height; if (h < 60) return; bool one = Tables.Count == 1 || _tabs != null && Tables.All(t => t.Host.Parent is TabItem || t.Host.Parent is not Panel);
+        foreach (var b in Tables) { if (!one && Tables.Count(t => t.Host.IsVisible && t.Host.Parent == Root) > 1) { b.T.Height = Math.Clamp(h * .74, 220, 900); continue; } if (b.Host.IsEffectivelyVisible && b.T.Bounds.Height > 0) _rest = Root.Bounds.Height - b.T.Bounds.Height; b.T.Height = Math.Max(200, h - _rest - 2); }
     }
     public string Query => (Q?.Text ?? "").Trim(); public DateOnly? D1 => Dr?.D1; public DateOnly? D2 => Dr?.D2;
     public FinPage Search(string ph) { Q = new TextBox { Watermark = "🔍 " + ph, Width = 330, Margin = new Thickness(0, 0, 10, 7) }; Q.TextChanged += (_, _) => { _t.Stop(); _t.Start(); }; Filter.Children.Add(Q); return this; }

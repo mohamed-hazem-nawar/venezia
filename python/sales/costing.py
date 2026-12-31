@@ -36,16 +36,38 @@ def _unit(section):
     return wh.KIND_UNIT.get(SECTION_KIND.get(section, "raw"), "وحدة")
 
 
+def step(bal, avg, q, cost):
+    """وارد على المتوسط المرجح المتحرك: (الرصيد، المتوسط، سعر الحركة). الرصيد السالب مالوش قيمة فمايدخلش في المتوسط."""
+    p = cost if cost else avg; base = max(bal, 0.0)
+    return bal + q, (base * avg + q * p) / (base + q), p
+
+
+def avg_of(s, item_id, wid):
+    """متوسط الصنف الحالي في المخزن (جوه نفس الجلسة) — بينتقل مع التحويل."""
+    bal = avg = 0.0
+    for q, c in s.execute(select(StockMove.qty, StockMove.unit_cost).where(StockMove.warehouse_id == wid, StockMove.item_id == item_id).order_by(StockMove.date, StockMove.id)):
+        q = float(q or 0)
+        if q > 0: bal, avg, _ = step(bal, avg, q, float(c or 0))
+        else: bal += q
+    return r4(avg)
+
+
+def is_issue(kind):
+    """منصرف فعلي للإنتاج/الأقسام — مش تحويل ولا تسوية جرد ولا إلغاء مشتريات (زي الأستاذ بالظبط)."""
+    return not any(x in (kind or "") for x in ("تحويل", "تسوية", "جرد", "مشتريات"))
+
+
+# وارد على مخزن الإنتاج التام بس مش إنتاج جديد
+NOT_PRODUCTION = ("أول المدة", "افتتاحي", "إلغاء", "استرجاع", "مرتجع", "تسوية", "جرد", "تحويل", "مشتريات")
+
+
 def _value(moves):
     """متوسط مرجح متحرك + رصيد من [(qty, unit_cost)] مرتّبة زمنياً. qty: موجب=وارد، سالب=منصرف.
     الوارد المسعّر يحرّك المتوسط؛ الوارد غير المسعّر يدخل بالمتوسط الحالي؛ المنصرف بالمتوسط الحالي."""
     bal = avg = 0.0
     for q, cost in moves:
         if q > 0:
-            p = cost if cost else avg
-            nb = bal + q
-            avg = (bal * avg + q * p) / nb if nb > 0 else avg
-            bal = nb
+            bal, avg, _ = step(bal, avg, q, cost)
         else:
             bal += q
     return r4(bal), r4(avg)
@@ -124,8 +146,7 @@ def item_card(item_id, section="خامات") -> tuple[dict, list[dict]]:
         for m in ms:
             q = float(m.qty or 0); cost = float(m.unit_cost or 0)
             if q > 0:
-                p = cost if cost else avg; nb = bal + q
-                avg = (bal * avg + q * p) / nb if nb > 0 else avg; bal = nb
+                bal, avg, p = step(bal, avg, q, cost)
                 val = r2(q * p); priced = bool(cost)
             else:
                 bal += q; val = r2(q * avg); priced = True
@@ -253,14 +274,13 @@ def _costed_moves(section, direction):
                 mid, _, date, qty, cost, kind, notes, ref, supplier, code, name = r
                 qty = float(qty or 0); cost = float(cost or 0)
                 if qty > 0:
-                    p = cost if cost else avg; nb = bal + qty
-                    avg = (bal * avg + qty * p) / nb if nb > 0 else avg; bal = nb
+                    bal, avg, p = step(bal, avg, qty, cost)
                     if direction == "in":
                         out.append(dict(id=mid, date=date, code=code, name=name, qty=r4(qty), unit=unit,
                                         unit_cost=r4(p), value=r2(qty * p), priced=bool(cost), permit=ref or "",
                                         supplier=supplier or "", kind=kind or "وارد"))
                 else:
-                    if direction == "out":
+                    if direction == "out" and is_issue(kind):
                         out.append(dict(id=mid, date=date, code=code, name=name, qty=r4(-qty), unit=unit,
                                         unit_cost=r4(avg), value=r2(-qty * avg), dept=notes or "غير محدّد",
                                         permit=ref or "", kind=kind or "صرف"))
@@ -353,6 +373,8 @@ def production_totals(rows) -> dict:
 
 
 def add_production(date, line, design, size, first=0, second=0, commercial=0, fourth=0, notes="", user_name=""):
+    if min(r4(x) for x in (first, second, commercial, fourth)) < 0: raise ValueError("الكمية ماينفعش بالسالب")
+    if not any(r4(x) for x in (first, second, commercial, fourth)): raise ValueError("اكتب كمية فرز واحد على الأقل")
     with db.session() as s:
         p = ProductionRun(date=date or dt.date.today(), line=(line or "").strip(), design=(design or "").strip(),
                           size=(size or "").strip(), first=r4(first), second=r4(second), commercial=r4(commercial),
@@ -417,7 +439,8 @@ def cps_reconcile(d1=None, d2=None) -> dict:
     fin = wh.wh_by_kind("finished"); added = 0.0
     if fin:
         with db.session() as s:
-            st = select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.warehouse_id == fin["id"], StockMove.qty > 0)
+            st = select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.warehouse_id == fin["id"], StockMove.qty > 0,
+                                                                                  *[~func.coalesce(StockMove.kind, "").contains(k) for k in NOT_PRODUCTION])
             if d1: st = st.where(StockMove.date >= d1)
             if d2: st = st.where(StockMove.date <= d2)
             added = float(s.scalar(st) or 0)
@@ -439,12 +462,20 @@ def recipes_list() -> list[dict]:
         return out
 
 
-def save_recipe(code, name="", kind="جسم", components=None, notes=""):
+def save_recipe(code, name="", kind="جسم", components=None, notes=None, rid=None):
+    """rid = تعديل خلطة موجودة. من غيره = خلطة جديدة، والكود الموجود مرفوض (عشان مكوّنات القديمة ماتتمسحش)."""
     code = (code or "").strip()
     if not code: raise ValueError("اكتب كود الخلطة")
     with db.session() as s:
-        r = s.scalar(select(Recipe).where(Recipe.code == code)) or Recipe(code=code)
+        components = [c for c in (components or []) if (c.get("name") or "").strip() and float(c.get("pct") or 0) > 0]
+        if not components: raise ValueError("اكتب خامة واحدة على الأقل ونسبتها")
+        tot = sum(float(c["pct"]) for c in components)
+        if tot > 100.01: raise ValueError(f"مجموع النسب {tot:g}% — مينفعش يعدّي 100%")
+        if s.scalar(select(Recipe.id).where(Recipe.code == code, Recipe.id != (rid or 0))): raise ValueError(f"الكود «{code}» موجود لخلطة تانية — لو عايز تغيّرها اختارها ودوس «تعديل المكوّنات»")
+        r = s.get(Recipe, rid) if rid else Recipe()
+        if r is None: raise ValueError("الخلطة مش موجودة")
+        r.code = code
         r.name = (name or "").strip(); r.kind = kind
-        r.components = json.dumps(components or [], ensure_ascii=False); r.notes = (notes or "").strip()
+        r.components = json.dumps(components or [], ensure_ascii=False); r.notes = (notes if notes is not None else r.notes or "").strip()
         if not r.id: s.add(r)
         s.commit(); return r.id

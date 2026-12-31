@@ -316,6 +316,13 @@ _SALES_PERMS = {"inv_view", "inv_edit", "permits", "permit_approve", "cash_sales
                 "invoice_issue", "delivery_review", "warehouse_issue", "price_bulk", "reports"}
 
 
+def role_screens(role):
+    """شاشات الدور الجاهز: شاشات قسمه بس."""
+    from .security import ROLE_BUNDLES, ROLE_CYCLES
+    own = {t for head, items in nav_tree() if head in ROLE_CYCLES.get(role, ()) for k, t in items if k == "screen"}
+    return own & screens_for_perms(set(ROLE_BUNDLES.get(role, [])))
+
+
 def screens_for_perms(perms, is_admin=False):
     """الشاشات اللي مستخدم بصلاحيات الإجراءات دي (perms) يشوفها افتراضياً —
     عشان اختيار الدور يأشّر شاشاته، ولرجوع المستخدم القديم. الأدمن = كل الشاشات."""

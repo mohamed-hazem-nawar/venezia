@@ -1076,6 +1076,7 @@ def clinic_list(search=None, limit=300):
 
 
 def save_clinic(emp_id, complaint, diagnosis="", treatment="", rest_days=0, date=None, user="", vid=None):
+    if date and date > dt.date.today(): raise ValueError("تاريخ الزيارة ماينفعش يبقى في المستقبل")
     with db.session() as s:
         v = s.get(ClinicVisit, vid) if vid else None
         if not v:

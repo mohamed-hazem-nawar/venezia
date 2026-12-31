@@ -634,6 +634,7 @@ def _stock_postings(s):
     المخزون أصل، ومايبقاش مصروف غير لما يتصرف. [(تاريخ، مستند، مدين، دائن، قيمة، بيان)]"""
     from itertools import groupby
     from .models import StockMove, Item, Warehouse
+    from .costing import step
     out = []
     for w in s.scalars(select(Warehouse).where(Warehouse.kind.in_(list(STOCK_ACCOUNTS))).order_by(Warehouse.id)):
         stock, used = STOCK_ACCOUNTS[w.kind]
@@ -644,7 +645,7 @@ def _stock_postings(s):
             for _, day, mid, qty, cost, kind, ref, notes, name in g:
                 qty = float(qty or 0); cost = float(cost or 0); kind = kind or ""
                 if qty > 0:
-                    p = cost if cost else avg; nb = bal + qty; avg = (bal * avg + qty * p) / nb if nb > 0 else avg; bal = nb; v = round(qty * p, 2)
+                    bal, avg, p = step(bal, avg, qty, cost); v = round(qty * p, 2)
                 else: bal += qty; v = round(-qty * avg, 2)
                 if not v: continue
                 if "أول المدة" in kind or "افتتاحي" in kind: other = AC_OPEN

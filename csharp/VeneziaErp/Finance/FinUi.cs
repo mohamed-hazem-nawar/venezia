@@ -15,14 +15,15 @@ public static class Ui
     public static IBrush C(string hex) => new SolidColorBrush(Color.Parse(hex));
     /// <summary>الأرقام السالبة لازم علامة اتجاه عشان الناقص يبان على الشمال وسط النص العربي.</summary>
     public static string Money(double v) => v < 0 ? "\u200E" + Fin.M(v) : Fin.M(v);
-    public static string Qty(double v) => v == 0 ? "0" : v.ToString("#,##0.##", CultureInfo.InvariantCulture);
+    public static string Qty(double v) => v == 0 ? "0" : (v < 0 ? "\u200E" : "") + v.ToString("#,##0.##", CultureInfo.InvariantCulture);
     /// <summary>الأمتار المربعة: 3 خانات (القيمة الدقيقة) — #204.</summary>
-    public static string Qty3(double v) => v == 0 ? "0" : v.ToString("#,##0.###", CultureInfo.InvariantCulture);
+    public static string Qty3(double v) => v == 0 ? "0" : (v < 0 ? "\u200E" : "") + v.ToString("#,##0.###", CultureInfo.InvariantCulture);
 
     public static Button Btn(string text, string kind, Action run)
     {
         var (bg, fg, br) = kind switch { "primary" => ("#2B6CFF", "#FFFFFF", "#2B6CFF"), "green" => ("#15803D", "#FFFFFF", "#15803D"), "blue" => ("#1D4ED8", "#FFFFFF", "#1D4ED8"), "danger" => ("#C0392B", "#FFFFFF", "#C0392B"), "amber" => ("#B45309", "#FFFFFF", "#B45309"), "excel" => ("#F0FDF4", "#166534", "#BBF7D0"), _ => ("#FFFFFF", "#334155", "#CBD5E1") };
         var b = new Button { Content = text, Background = C(bg), Foreground = C(fg), BorderBrush = C(br), BorderThickness = new Thickness(1), Padding = new Thickness(13, 8), CornerRadius = new CornerRadius(8), FontWeight = FontWeight.SemiBold, FontSize = 13, Margin = new Thickness(0, 0, 7, 7) };
+        foreach (var st in new[] { "PointerOver", "Pressed" }) { b.Resources["ButtonBackground" + st] = C(bg == "#FFFFFF" ? "#EEF2F7" : bg); b.Resources["ButtonForeground" + st] = C(fg); b.Resources["ButtonBorderBrush" + st] = C(fg == "#FFFFFF" ? "#0F172A" : fg); }      // الماوس فوق الزرار: نفس لونه بإطار أغمق
         b.Click += (_, _) => run(); return b;
     }
     public static TextBlock Text(string t, double size = 13, string color = "#1C2635", bool bold = false) => new() { Text = t, FontSize = size, Foreground = C(color), FontWeight = bold ? FontWeight.Bold : FontWeight.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -37,8 +38,9 @@ public static class Ui
     public static void Kpis(Grid host, params (string Label, string Value, string Color)[] items)
     {
         host.Children.Clear(); host.ColumnDefinitions.Clear(); int i = 0;
-        foreach (var (l, v, c) in items)
+        foreach (var (l, v, c0) in items)
         {
+            string c = v.TrimStart('\u200E').StartsWith('-') ? "#B91C1C" : c0;      // الرقم السالب أحمر دايمًا
             host.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
             var b = new Border { Background = Brushes.White, BorderBrush = C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Margin = new Thickness(i == 0 ? 0 : 5, 0, i == items.Length - 1 ? 0 : 5, 0), ClipToBounds = true,
                 Child = new DockPanel { Children = { new Border { Width = 5, Background = C(c), [DockPanel.DockProperty] = Dock.Left }, new StackPanel { Margin = new Thickness(11, 4), Children = { Text(v, 16.5, c, true), Text(l, 12.5, "#64748B") } } } } };

@@ -47,7 +47,7 @@ public static partial class Fin
             s.Exec("UPDATE warehouses SET name=@n WHERE id=@i", ("n", name), ("i", id)); s.Commit();
         }
         public static void SetActive(long id, bool active) { using var s = new Sess(true); s.Exec("UPDATE warehouses SET active=@a WHERE id=@i", ("a", active), ("i", id)); s.Commit(); }
-        public static List<string> ItemLabels() { using var s = new Sess(); return s.All("SELECT code,name FROM items ORDER BY code" + Top(6000), r => $"{r.Str(0)} — {r.Str(1)}"); }
+        public static List<string> ItemLabels() { using var s = new Sess(); return s.All("SELECT code,name,size,sorting FROM items ORDER BY code", r => $"{r.Str(0)} — {string.Join(" ", new[] { r.Str(1), r.Str(2), r.Str(3) }.Where(x => x != ""))}"); }
         public static (long Id, string Code, string Name) Item(string text)
         { string c = text.Split(" — ")[0].Trim(); if (c == "") throw new FinError("اختار الصنف الأول"); using var s = new Sess(); var l = s.All("SELECT id,code,name FROM items WHERE code=@c", r => (r.Lng(0), r.Str(1), r.Str(2)), ("c", c)); return l.Count > 0 ? l[0] : throw new FinError($"الصنف «{text}» مش موجود في دليل الأصناف"); }
 
@@ -57,22 +57,29 @@ public static partial class Fin
             double T(string sg) => R(Math.Abs(s.Num($"SELECT COALESCE(SUM(boxes),0) FROM stock_moves WHERE warehouse_id=@w AND date=@d AND (qty{sg}0 OR boxes{sg}0)", ("w", wid), ("d", Today))));
             return new Row { ["n"] = (long)r.Count, ["boxes"] = R(r.Sum(x => x.B)), ["low"] = (long)r.Count(x => V(x) > 0 && V(x) <= 10), ["out"] = (long)r.Count(x => Math.Abs(x.Q) < .001 && Math.Abs(x.B) < .001), ["tin"] = T(">"), ["tout"] = T("<") };
         }
+        /// <summary>منصرف اليوم من المبيعات (محلي/تصدير/دعاية) من غير الإذون اللي اتلغت النهارده؛ والإجمالي = كل اللي خرج من المخزن (finished_today_sales).</summary>
         public static double[] TodaySales(long wid)
         {
-            using var s = new Sess(); double P(params string[] k) => R(s.Num("SELECT COALESCE(SUM(-boxes),0) FROM stock_moves WHERE warehouse_id=@w AND date=@d AND qty<0" + (k.Length == 0 ? "" : " AND (" + string.Join(" OR ", k.Select((_, i) => $"kind LIKE @k{i}")) + ")"), k.Select((x, i) => ($"k{i}", (object?)$"%{x}%")).Append(("w", wid)).Append(("d", (object?)Today)).ToArray()));
-            return new[] { P("مبيعات", "تسليم", "محلي"), P("تصدير"), P("دعاية"), P() };
+            using var s = new Sess(); double loc = 0, exp = 0, pro = 0, tot = 0; var docs = new Dictionary<(string T, string K), double>();
+            foreach (var m in s.All("SELECT kind,notes,boxes,invoice_id FROM stock_moves WHERE warehouse_id=@w AND date=@d", r => (K: r.Str(0), N: r.Str(1), B: r.IsDBNull(2) ? 0 : r.Dbl(2), I: r.IsDBNull(3) ? 0L : r.Lng(3)), ("w", wid), ("d", Today)))
+            {
+                if (m.B < 0) tot -= m.B; if (m.K.Contains("دعاية")) { pro -= m.B; continue; }
+                (string, string)? k = m.K is "صرف تسليم" or "إلغاء صرف" or "استرجاع صرف" ? ("d", string.Join(" / ", m.N.Split(" / ").Take(2))) : m.I != 0 && !m.K.Contains("مرتجع") ? ("i", m.I.ToString()) : null; if (k is { } x) docs[x] = docs.GetValueOrDefault(x) - m.B;
+            }
+            foreach (var (k, b) in docs) { if (b <= 0) continue; var ch = k.T == "d" ? s.One("SELECT p.channel FROM permits p JOIN deliveries d ON d.permit_id=p.id WHERE d.number=@n", ("n", k.K.Split(" / ")[^1])) : s.One("SELECT channel FROM invoices WHERE id=@n", ("n", long.Parse(k.K))); if (ch as string == "export") exp += b; else loc += b; }
+            return new[] { R(loc), R(exp), R(pro), R(tot) };
         }
         public static List<Row> Moves(long wid, string dir, DateOnly? d1, DateOnly? d2, string q)
         {
             var w = new W().And("m.warehouse_id=@w", ("w", wid)).From("m.date", d1).To("m.date", d2).Like(q, "i.code", "i.name", "m.notes", "m.kind", "m.supplier", "m.ref_no"); if (dir != "") w.And(dir == "in" ? "(m.qty>0 OR m.boxes>0)" : "(m.qty<0 OR m.boxes<0)"); using var s = new Sess();
             var l = Rs(s, "id:i date:d kind qty:n boxes:n notes user code name supplier ref_no unit_cost:n", "SELECT m.id,m.date,m.kind,m.qty,m.boxes,m.notes,m.created_by,i.code,i.name,m.supplier,m.ref_no,m.unit_cost FROM stock_moves m JOIN items i ON i.id=m.item_id" + w.Sql + " ORDER BY m.date DESC,m.id DESC" + Top(1000), w.Ps);
-            foreach (var r in l) { r["value"] = R(Math.Abs(r.D("boxes") != 0 ? r.D("boxes") : r.D("qty")) * r.D("unit_cost")); r["number"] = r.S("ref_no") != "" ? r.S("ref_no") : $"{(r.D("qty") >= 0 ? "IN" : "OUT")}-{r.L("id")}"; } return l;
+            foreach (var r in l) { r["value"] = R(Math.Abs(r.D("boxes") != 0 ? r.D("boxes") : r.D("qty")) * r.D("unit_cost")); r["number"] = r.S("ref_no") != "" ? r.S("ref_no") : $"{(r.D("qty") < 0 || r.D("boxes") < 0 ? "OUT" : "IN")}-{r.L("id")}"; } return l;
         }
         public static List<Row> Balances(long wid, string q, string st)
         {
             var w = new W().And("m.warehouse_id=@w", ("w", wid)).Like(q, "i.code", "i.name"); using var s = new Sess();
             var l = Rs(s, "id:i code name size group qty:n boxes:n", "SELECT i.id,i.code,i.name,i.size,i.kind,SUM(m.qty),SUM(m.boxes) FROM stock_moves m JOIN items i ON i.id=m.item_id" + w.Sql + " GROUP BY i.id,i.code,i.name,i.size,i.kind ORDER BY i.code", w.Ps);
-            foreach (var r in l) { double b = R(r.D("boxes")), y = R(r.D("qty")); r["boxes"] = b; r["qty"] = y; r["state"] = Math.Abs(b) < .001 && Math.Abs(y) < .001 ? "نافد" : (b != 0 ? b : y) <= 10 ? "منخفض" : "متوفر"; } return st == "" ? l : l.Where(r => r.S("state") == st).ToList();
+            foreach (var r in l) { double b = R(r.D("boxes")), y = R(r.D("qty")); r["boxes"] = b; r["qty"] = y; r["state"] = b < -.001 || y < -.001 ? "سالب" : Math.Abs(b) < .001 && Math.Abs(y) < .001 ? "نافد" : (b != 0 ? b : y) <= 10 ? "منخفض" : "متوفر"; } return st == "" ? l : l.Where(r => r.S("state") == st).ToList();
         }
         public static (double Open, double In, double Out, double Bal, List<Row> Rows) BinCard(long item, long wid, DateOnly? d1, DateOnly? d2)
         {
@@ -88,28 +95,47 @@ public static partial class Fin
                 .Select(g => new Row { ["group"] = g.Key, ["items"] = (long)g.Count(), ["qty"] = R(g.Sum(x => x.D("qty"))), ["boxes"] = R(g.Sum(x => x.D("boxes"))), ["value"] = R(g.Sum(x => Math.Abs(x.D("boxes") != 0 ? x.D("boxes") : x.D("qty")) * cost.GetValueOrDefault(x.L("id")))) }).OrderByDescending(r => r.D("value")).ToList();
         }
         static bool CountsOnly(Sess s, long wid) => s.One("SELECT kind FROM warehouses WHERE id=@i", ("i", wid)) is string k && k != "" && k != "finished";
+        public static readonly string[] OpeningKinds = { "رصيد أول المدة", "رصيد افتتاحي" };
+        static (double Q, double B) StockOf(Sess s, long item, long wid) { var r = s.All("SELECT COALESCE(SUM(qty),0),COALESCE(SUM(boxes),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", x => (x.Dbl(0), x.Dbl(1)), ("i", item), ("w", wid))[0]; return (R4(r.Item1), R4(r.Item2)); }
+        /// <summary>اللي هيخرج من المخزن (أرقام موجبة) — ممنوع يعدّي الرصيد (services.take_out). بيكمّل المتر من الكراتين والعكس بنسبة رصيد الصنف.</summary>
+        static (double Q, double B) TakeOut(Sess s, long item, long wid, double qty, double boxes, bool only)
+        {
+            qty = Math.Abs(qty); boxes = Math.Abs(boxes); var (bq, bb) = StockOf(s, item, wid); string code = s.One("SELECT code FROM items WHERE id=@i", ("i", item)) as string ?? item.ToString();
+            if (only) { double n = boxes != 0 ? boxes : qty, bal = bq != 0 && bb != 0 ? Math.Min(bq, bb) : bq != 0 ? bq : bb; if (n > bal + 1e-4) throw new FinError($"رصيد الصنف {code} في المخزن {bal:N2} بس — مينفعش يخرج {n:N2}"); return (qty != 0 ? qty : boxes, boxes != 0 ? boxes : qty); }
+            if (boxes > bb + 1e-4) throw new FinError($"رصيد الصنف {code} في المخزن {bb:N2} كرتونة بس — مينفعش يخرج {boxes:N2}");
+            if (qty > bq + 1e-4 && (boxes == 0 || bq > 0)) throw new FinError($"رصيد الصنف {code} في المخزن {bq:N2} م² بس — مينفعش يخرج {qty:N2} م²");
+            if (boxes != 0 && qty == 0 && bq > 0) qty = Logic.Services.R3(bq * boxes / bb); else if (qty != 0 && boxes == 0 && bb > 0) boxes = R(bb * qty / bq); return (qty, boxes);
+        }
+        static void Ins(Sess s, DateOnly date, long item, long wid, double qty, double boxes, string kind, string notes, string user, string supplier = "", string refNo = "", double cost = 0) =>
+            s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", wid), ("qty", qty), ("boxes", boxes), ("kind", kind), ("invoice_id", null), ("notes", notes), ("created_by", user), ("created_at", DateTime.Now), ("supplier", supplier.Trim()), ("ref_no", refNo.Trim()), ("unit_cost", cost));
+        /// <summary>رصيد أول المدة رقم واحد لكل صنف في المخزن: الجديد بيحل محل القديم (services.put_opening). بيرجّع القديم.</summary>
+        static (double Q, double B)? PutOpening(Sess s, long item, long wid, double qty, double boxes, DateOnly date, string notes, string user, bool only, string kind = "رصيد أول المدة")
+        {
+            if (qty < 0 || boxes < 0) throw new FinError("رصيد أول المدة ماينفعش بالسالب"); if (qty == 0 && boxes == 0) throw new FinError("اكتب الكمية"); if (only) { if (qty == 0) qty = boxes; if (boxes == 0) boxes = qty; }
+            var old = s.All("SELECT id,qty,boxes,date FROM stock_moves WHERE item_id=@i AND warehouse_id=@w AND kind IN (@a,@b) ORDER BY id", r => (Id: r.Lng(0), Q: r.IsDBNull(1) ? 0 : r.Dbl(1), B: r.IsDBNull(2) ? 0 : r.Dbl(2), D: Date(r, 3)), ("i", item), ("w", wid), ("a", OpeningKinds[0]), ("b", OpeningKinds[1]));
+            foreach (var o in old) if (o.D is { } od && od.Year != date.Year) throw new FinError($"الصنف له رصيد أول المدة سنة {od.Year} ورصيده مكمّل منه — لو عايز تغيّره امسح القديم الأول");
+            if (old.Count == 0) { Ins(s, date, item, wid, qty, boxes, kind, notes, user); return null; }
+            double oq = old.Sum(x => x.Q), ob = old.Sum(x => x.B); var (bq, bb) = StockOf(s, item, wid); if (bq - oq + qty < -1e-3 || bb - ob + boxes < -1e-3) throw new FinError("الصنف اتصرف منه أكتر من الرصيد الجديد — هيبقى بالسالب");
+            s.Exec("UPDATE stock_moves SET date=@d,qty=@q,boxes=@b,notes=@n,created_by=@u WHERE id=@id", ("d", date), ("q", qty), ("b", boxes), ("n", notes), ("u", user), ("id", old[0].Id)); foreach (var o in old.Skip(1)) s.Exec("DELETE FROM stock_moves WHERE id=@id", ("id", o.Id)); return (oq, ob);
+        }
         public static void AddMove(long item, long wid, double qty, double boxes, string kind, DateOnly date, string notes, string user, string supplier = "", string refNo = "", double cost = 0)
         {
-            if (item == 0 || wid == 0) throw new FinError("اختار الصنف والمخزن"); if (qty == 0 && boxes == 0) throw new FinError("اكتب الكمية"); using var s = new Sess(true); if (qty == 0 && CountsOnly(s, wid)) qty = boxes;      // مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
-            s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", wid), ("qty", qty), ("boxes", boxes), ("kind", kind), ("invoice_id", null), ("notes", notes), ("created_by", user), ("created_at", DateTime.Now), ("supplier", supplier.Trim()), ("ref_no", refNo.Trim()), ("unit_cost", cost)); s.Commit();
+            if (item == 0 || wid == 0) throw new FinError("اختار الصنف والمخزن"); if (qty == 0 && boxes == 0) throw new FinError("اكتب الكمية"); if (qty * boxes < 0) throw new FinError("الكمية والكراتين لازم يبقوا الاتنين وارد أو الاتنين منصرف"); (double Q, double B)? was = null; bool open = OpeningKinds.Contains(kind);
+            using (var s = new Sess(true))
+            {
+                bool only = CountsOnly(s, wid); if (only) { if (qty == 0) qty = boxes; if (boxes == 0) boxes = qty; }      // مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
+                if (open) was = PutOpening(s, item, wid, qty, boxes, date, notes, user, only, kind);
+                else { if (qty < 0 || boxes < 0) { var (q, b) = TakeOut(s, item, wid, qty, boxes, only); qty = -q; boxes = -b; } Ins(s, date, item, wid, qty, boxes, kind, notes, user, supplier, refNo, cost); } s.Commit();
+            }
+            if (was is { } o) { using var s = new Sess(); Audit("استبدال رصيد أول المدة", s.One("SELECT code FROM items WHERE id=@i", ("i", item)) as string ?? "", $"كان {(o.B != 0 ? o.B : o.Q):N2} وبقى {(boxes != 0 ? boxes : qty):N2}", user); }
         }
-        /// <summary>تحويل رصيد صنف من مخزن لمخزن (حركتين مربوطتين: صادر -qty من المصدر + وارد +qty للهدف) — بيتأكد إن رصيد المصدر يكفي. نقل transfer_stock من البايثون.</summary>
+        /// <summary>تحويل بين مخزنين (حركتين مربوطتين) — transfer_stock: مايعدّيش الرصيد، والتكلفة بتتنقل مع الصنف.</summary>
         public static void Transfer(long item, long fromWid, long toWid, double qty, double boxes, string user, DateOnly date, string notes)
         {
-            if (item == 0) throw new FinError("اختار الصنف");
-            if (fromWid == 0 || toWid == 0) throw new FinError("اختار المخزن المصدر والهدف");
-            if (fromWid == toWid) throw new FinError("المخزن المصدر والهدف لازم يكونوا مختلفين");
-            if (qty <= 0 && boxes <= 0) throw new FinError("اكتب الكمية");
-            using var s = new Sess(true);
-            double bal = Convert.ToDouble(s.One("SELECT COALESCE(SUM(qty),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", ("i", item), ("w", fromWid)) ?? 0.0);
-            if (qty > bal + 0.0001) throw new FinError($"الرصيد في المخزن المصدر ({bal:N2} م²) أقل من كمية التحويل ({qty:N2} م²)");
-            string nt = string.IsNullOrWhiteSpace(notes) ? "تحويل بين المخازن" : notes.Trim();
-            double fq = qty, tq = qty;                                   // مخازن العدد: الكمية = العدد (زي AddMove)
-            if (fq == 0 && CountsOnly(s, fromWid)) fq = boxes;
-            if (tq == 0 && CountsOnly(s, toWid)) tq = boxes;
-            s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", fromWid), ("qty", -fq), ("boxes", -boxes), ("kind", "تحويل صادر"), ("invoice_id", null), ("notes", nt), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0));
-            s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", toWid), ("qty", tq), ("boxes", boxes), ("kind", "تحويل وارد"), ("invoice_id", null), ("notes", nt), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0));
-            s.Commit();
+            if (item == 0) throw new FinError("اختار الصنف"); if (fromWid == 0 || toWid == 0) throw new FinError("اختار المخزن المصدر والهدف"); if (fromWid == toWid) throw new FinError("المخزن المصدر والهدف لازم يكونوا مختلفين"); if (qty < 0 || boxes < 0 || qty == 0 && boxes == 0) throw new FinError("اكتب الكمية");
+            using var s = new Sess(true); bool src = CountsOnly(s, fromWid), dst = CountsOnly(s, toWid); var (oq, ob) = TakeOut(s, item, fromWid, qty, boxes, src); double n = ob != 0 ? ob : oq; var (iq, ib) = dst ? (n, n) : src ? (0.0, n) : (oq, ob);       // مخزن العدد: الكمية = العدد
+            double cost = src && dst ? Cost.AvgOf(s, item, fromWid) : 0; string nt = string.IsNullOrWhiteSpace(notes) ? "تحويل بين المخازن" : notes.Trim();
+            Ins(s, date, item, fromWid, -oq, -ob, "تحويل صادر", nt, user); Ins(s, date, item, toWid, iq, ib, "تحويل وارد", nt, user, cost: cost); s.Commit();
         }
 
         /// <summary>آخر 300 حركة تحويل بين المخازن (للعرض) — صادر/وارد، بالقيم المطلقة.</summary>
@@ -131,6 +157,11 @@ public static partial class Fin
                 using var s = new Sess(true); s.Insert("stock_moves", ("date", Today), ("item_id", item), ("warehouse_id", wid), ("qty", R(actual - rq)), ("boxes", R(actual - c.Bal)), ("kind", "تسوية جرد"), ("invoice_id", null), ("notes", $"جرد فعلي: كان {bk:0.##} وبقى {actual:0.##}"), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0)); s.Commit(); return $"اتعملت تسوية بالفرق {actual - bk:+0.##;-0.##} ✓";
             }
             double now = boxes ? c.Bal : R(c.Rows.Count > 0 ? c.Rows[^1].D("running_qty") : 0), d = R(actual - now); if (Math.Abs(d) < .001) return "الرصيد مطابق — مفيش تسوية";
+            if (!boxes)      // المتر اتظبط → الكراتين معاه
+            {
+                using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), bd = mpb > 0 ? R(actual / mpb - StockOf(s, item, wid).B) : 0;
+                Ins(s, Today, item, wid, d, bd, "تسوية جرد", $"جرد فعلي: كان {now:0.##} وبقى {actual:0.##}", user); s.Commit(); return $"اتعملت تسوية بالفرق {d:+0.##;-0.##} م²{(bd != 0 ? $" و{bd:+0.##;-0.##} كرتونة" : "")} ✓";
+            }
             AddMove(item, wid, boxes ? 0 : d, boxes ? d : 0, "تسوية جرد", Today, $"جرد فعلي: كان {now:0.##} وبقى {actual:0.##}", user); return $"اتعملت تسوية بالفرق {d:+0.##;-0.##} ✓";
         }
         public static List<Row> Custody(string q, string st) { var w = new W().Like(q, "number", "recipient", "item_desc", "serial"); if (st != "") w.And("status=@s", ("s", st)); using var s = new Sess(); return Rs(s, "id:i number date:d recipient recipient_type role item_desc count:i serial status", "SELECT id,number,date,recipient,recipient_type,role,item_desc,count,serial,status FROM custodies" + w.Sql + " ORDER BY date DESC,id DESC", w.Ps); }
@@ -146,19 +177,37 @@ public static partial class Fin
         public static List<Row> Registry(string t, string q) { var g = Reg[t]; var w = new W().Like(q, g.Fields.Select(f => f.Item1).ToArray()); using var s = new Sess(); var l = Rs(s, g.Map, $"SELECT {g.Cols} FROM {t}" + w.Sql + " ORDER BY id DESC", w.Ps); foreach (var r in l) r["state"] = r.B("active") ? "مفعّل" : "موقوف"; return l; }
         public static void AddRegistry(string t, Func<string, string> v, string user) { var g = Reg[t]; if (v("name") == "") throw new FinError("اكتب الاسم"); using var s = new Sess(true); s.Insert(t, g.Fields.Select(f => (f.Item1, (object?)v(f.Item1))).Append(("active", true)).Append(("created_by", user)).Append(("created_at", (object?)DateTime.Now)).ToArray()); s.Commit(); }
 
-        /// <summary>استيراد رصيد أول المدة أو حركات (import_opening / import_moves).</summary>
+        /// <summary>تاريخ من ملف: فاضي = الافتراضي، ومكتوب غلط = خطأ (strict_date).</summary>
+        static DateOnly Day(string t, DateOnly def) { t = t.Trim().Split(' ')[0]; if (t == "") return def; foreach (var f in new[] { "yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy", "yyyy/MM/dd", "yyyy/M/d", "yyyy-M-d" }) if (DateOnly.TryParseExact(t, f, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return d; throw new FinError($"التاريخ «{t}» مش مفهوم — اكتبه سنة-شهر-يوم"); }
+        /// <summary>استيراد رصيد أول المدة أو حركات (import_opening / import_moves). أول المدة بيتبدّل مش بيتجمع، والمنصرف مايعدّيش الرصيد. المعاينة بتجرّب وترجع من غير حفظ.</summary>
         public static Func<string, bool, ImpResult> Import(long wid, bool moves) => (path, apply) =>
         {
-            var res = new ImpResult(); using var s = new Sess(apply); int n = 1; bool only = CountsOnly(s, wid);
-            foreach (var row in ReadSheet(path))
+            var res = new ImpResult(); var log = new List<(string C, double A, double B)>();
+            using (var s = new Sess(true))
             {
-                n++; string G(params string[] k) => k.Select(x => row.GetValueOrDefault(x, "").Trim()).FirstOrDefault(x => x != "") ?? ""; string code = G("كود الصنف", "الكود", "كود"); if (code == "") { if (row.Values.Any(v => v.Trim() != "")) res.Errors.Add($"سطر {n}: كود الصنف فاضي"); continue; }
-                if (s.One("SELECT id FROM items WHERE code=@c", ("c", code)) is not { } iid) { res.Errors.Add($"سطر {n}: الصنف «{code}» مش موجود في دليل الأصناف"); continue; }
-                string kind = moves ? (G("نوع الحركة", "الحركة") is { Length: > 0 } k0 ? k0 : "إضافة") : "رصيد أول المدة"; int sg = moves && new[] { "صرف", "منصرف", "خصم", "إخراج" }.Any(kind.Contains) ? -1 : 1; double b = sg * Dn(G("الكمية", "العدد", "الكراتين", "الرصيد")), q = sg * Dn(G("م²", "المتر", "م2", "المتر المربع"));
-                if (b == 0 && q == 0) { res.Errors.Add($"سطر {n}: مفيش كمية"); continue; } if (q == 0 && only) q = b; var d = DateOnly.TryParse(G("التاريخ").Split(' ')[0], CultureInfo.InvariantCulture, out var dd) ? dd : moves ? Today : new DateOnly(Today.Year, 1, 1); res.New++; res.Preview.Add($"{code} — {kind} — {b:0.##} — {d:yyyy-MM-dd}");
-                if (apply) s.Insert("stock_moves", ("date", d), ("item_id", iid), ("warehouse_id", wid), ("qty", q), ("boxes", b), ("kind", kind), ("invoice_id", null), ("notes", moves ? (G("البيان", "ملاحظة", "الجهة") is { Length: > 0 } nt ? nt : "استيراد حركة") : "رصيد أول المدة (استيراد)"), ("created_by", Session.Name), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0));
+                int n = 1; bool only = CountsOnly(s, wid); var seen = new HashSet<long>(); var todo = new List<(DateOnly D, bool Out, int N, long I, string C, string K, double B, double Q, string Nt)>();
+                foreach (var row in ReadSheet(path))
+                {
+                    n++; string G(params string[] k) => k.Select(x => row.GetValueOrDefault(x, "").Trim()).FirstOrDefault(x => x != "") ?? ""; string code = G("كود الصنف", "الكود", "كود"); if (code == "") { if (row.Values.Any(v => v.Trim() != "")) res.Errors.Add($"سطر {n}: كود الصنف فاضي"); continue; }
+                    if (s.One("SELECT id FROM items WHERE code=@c", ("c", code)) is not { } io) { res.Errors.Add($"سطر {n}: الصنف «{code}» مش موجود في دليل الأصناف"); continue; } long iid = Convert.ToInt64(io);
+                    double b = ToNumber(G("الكمية", "العدد", "الكراتين", "الرصيد")), q = ToNumber(G("م²", "المتر", "م2", "المتر المربع"));
+                    try
+                    {
+                        if (b < 0 || q < 0) throw new FinError("الكمية بالسالب — اكتبها موجبة"); if (b == 0 && q == 0) throw new FinError("مفيش كمية"); var d = Day(G("التاريخ"), moves ? Today : new DateOnly(Today.Year, 1, 1));
+                        if (moves) { string kd = G("نوع الحركة", "الحركة") is { Length: > 0 } k0 ? k0 : "إضافة"; if (only) { if (q == 0) q = b; if (b == 0) b = q; } todo.Add((d, new[] { "صرف", "منصرف", "خصم", "إخراج" }.Any(kd.Contains), n, iid, code, kd, b, q, G("البيان", "ملاحظة", "الجهة") is { Length: > 0 } nt ? nt : "استيراد حركة")); continue; }
+                        if (seen.Contains(iid)) throw new FinError("مكرر في الملف — لازم سطر واحد لكل صنف"); var was = PutOpening(s, iid, wid, q, b, d, "رصيد أول المدة (استيراد)", Session.Name, only); seen.Add(iid);
+                        if (was is { } o) { res.Updated++; log.Add((code, o.B != 0 ? o.B : o.Q, b != 0 ? b : q)); } else res.New++; res.Preview.Add($"{code} — رصيد أول المدة — {(b != 0 ? b : q):0.##}{(was is { } z ? $" (بدل {(z.B != 0 ? z.B : z.Q):0.##})" : "")} — {d:yyyy-MM-dd}");
+                    }
+                    catch (FinError e) { res.Errors.Add($"سطر {n}: {code}: {e.Message}"); }
+                }
+                foreach (var t in todo.OrderBy(x => x.D).ThenBy(x => x.Out).ThenBy(x => x.N))      // بترتيب التاريخ، والوارد قبل المنصرف
+                {
+                    double q = t.Q, b = t.B; if (t.Out) try { var (oq, ob) = TakeOut(s, t.I, wid, q, b, only); q = -oq; b = -ob; } catch (FinError e) { res.Errors.Add($"سطر {t.N}: {e.Message}"); continue; }
+                    Ins(s, t.D, t.I, wid, q, b, t.K, t.Nt, Session.Name); res.New++; res.Preview.Add($"{t.C} — {t.K} — {(b != 0 ? b : q):0.##} — {t.D:yyyy-MM-dd}");
+                }
+                if (apply) s.Commit();
             }
-            if (apply) s.Commit(); return res;
+            if (apply) foreach (var (c, a, b) in log) Audit("استبدال رصيد أول المدة", c, $"كان {a:N2} وبقى {b:N2}", Session.Name); return res;
         };
     }
     public static double Dn(string t) => double.TryParse(t.Replace(",", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
@@ -175,10 +224,16 @@ public static partial class Fin
     {
         public static readonly string[] Sections = { "خامات", "قطع غيار", "كرتون", "تعبئة", "زيوت" }; public static string Kind(string sec) => sec switch { "قطع غيار" => "spare", "كرتون" => "carton", "تعبئة" => "packaging", "زيوت" => "oils", _ => "raw" };
         /// <summary>المتوسط المرجح المتحرك: الوارد المسعّر بيحرّكه، غير المسعّر بيدخل بالمتوسط الحالي، والمنصرف بالمتوسط.</summary>
+        /// <summary>وارد على المتوسط المرجح (costing.step): الرصيد السالب مالوش قيمة فمايدخلش في المتوسط.</summary>
+        public static (double Bal, double Avg, double P) Step(double bal, double avg, double q, double cost) { double p = cost != 0 ? cost : avg, b = Math.Max(bal, 0); return (bal + q, (b * avg + q * p) / (b + q), p); }
+        internal static double AvgOf(Sess s, long item, long wid) { double bal = 0, avg = 0; foreach (var (q, c) in s.All("SELECT qty,unit_cost FROM stock_moves WHERE warehouse_id=@w AND item_id=@i ORDER BY date,id", r => (r.IsDBNull(0) ? 0 : r.Dbl(0), r.IsDBNull(1) ? 0 : r.Dbl(1)), ("w", wid), ("i", item))) if (q > 0) (bal, avg, _) = Step(bal, avg, q, c); else bal += q; return R4(avg); }
+        /// <summary>منصرف فعلي للإنتاج/الأقسام — مش تحويل ولا جرد ولا إلغاء مشتريات (زي الأستاذ).</summary>
+        static bool IsIssue(string kind) => !new[] { "تحويل", "تسوية", "جرد", "مشتريات" }.Any(kind.Contains);
+        static readonly string[] NotProduction = { "أول المدة", "افتتاحي", "إلغاء", "استرجاع", "مرتجع", "تسوية", "جرد", "تحويل", "مشتريات" };
         static List<Row> Moves(string sec, long item = 0)
         {
             using var s = new Sess(); var l = Rs(s, "id:i item:i date:d qty:n cost:n kind notes ref supplier code name size grp", "SELECT m.id,m.item_id,m.date,m.qty,m.unit_cost,m.kind,m.notes,m.ref_no,m.supplier,i.code,i.name,i.size,i.kind FROM stock_moves m JOIN items i ON i.id=m.item_id WHERE m.warehouse_id=@w" + (item != 0 ? " AND m.item_id=@i" : "") + " ORDER BY m.item_id,m.date,m.id", ("w", Wh.Id(Kind(sec))), ("i", item));
-            double bal = 0, avg = 0; long cur = 0; foreach (var r in l) { if (r.L("item") != cur) { cur = r.L("item"); bal = avg = 0; } double q = r.D("qty"), c = r.D("cost"); if (q > 0) { double p = c != 0 ? c : avg, nb = bal + q; if (nb > 0) avg = (bal * avg + q * p) / nb; bal = nb; r["price"] = p; r["priced"] = c != 0; } else { r["price"] = avg; r["priced"] = true; bal += q; } r["bal"] = bal; r["avg"] = avg; } return l;
+            double bal = 0, avg = 0; long cur = 0; foreach (var r in l) { if (r.L("item") != cur) { cur = r.L("item"); bal = avg = 0; } double q = r.D("qty"), c = r.D("cost"); if (q > 0) { (bal, avg, double p) = Step(bal, avg, q, c); r["price"] = p; r["priced"] = c != 0; } else { r["price"] = avg; r["priced"] = true; bal += q; } r["bal"] = bal; r["avg"] = avg; } return l;
         }
         public static List<Row> Items(string sec, string q = "") => Moves(sec).GroupBy(r => r.L("item")).Select(g => { var r = g.Last(); double b = R4(r.D("bal")), a = R4(r.D("avg")); return new Row { ["id"] = r.L("item"), ["code"] = r.S("code"), ["name"] = r.S("name"), ["grp"] = r.S("grp") != "" ? r.S("grp") : r.S("size"), ["unit"] = Wh.Unit(Kind(sec)), ["balance"] = b, ["avg"] = a, ["value"] = R(b * a) }; }).Where(r => q == "" || r.S("code").Contains(q, StringComparison.OrdinalIgnoreCase) || r.S("name").Contains(q, StringComparison.OrdinalIgnoreCase)).OrderBy(r => r.S("code"), StringComparer.Ordinal).ToList();
         public static List<Row> Unpriced(string sec) { using var s = new Sess(); var l = Rs(s, "id:i date:d permit party qty:n code name", "SELECT m.id,m.date,m.ref_no,m.supplier,m.qty,i.code,i.name FROM stock_moves m JOIN items i ON i.id=m.item_id WHERE m.warehouse_id=@w AND m.qty>0 AND (m.unit_cost=0 OR m.unit_cost IS NULL) ORDER BY m.date DESC,m.id DESC" + Top(3000), ("w", Wh.Id(Kind(sec)))); foreach (var r in l) r["unit"] = Wh.Unit(Kind(sec)); return l; }
@@ -186,7 +241,7 @@ public static partial class Fin
         public static void Price(long move, double cost) { cost = R4(cost); if (cost <= 0) throw new FinError("اكتب سعر الوحدة"); using var s = new Sess(true); if (s.Exec("UPDATE stock_moves SET unit_cost=@c WHERE id=@i AND qty>0", ("c", cost), ("i", move)) == 0) throw new FinError("دي مش حركة وارد"); s.Commit(); }
         public static List<Row> Card(string sec, long item) { var l = Moves(sec, item); foreach (var r in l) { double q = r.D("qty"); r["value"] = R(q * r.D("price")); r["price"] = R4(q > 0 ? r.D("cost") : r.D("avg")); r["bal"] = R4(r.D("bal")); r["avg"] = R4(r.D("avg")); } return l; }
         static bool In(Row r, DateOnly? a, DateOnly? b) => (a == null || r.Dt("date") >= a) && (b == null || r.Dt("date") <= b);
-        public static List<Row> Issues(string sec, DateOnly? d1, DateOnly? d2) => Moves(sec).Where(r => r.D("qty") <= 0 && In(r, d1, d2)).OrderByDescending(r => r.Dt("date")).ThenByDescending(r => r.L("id")).Select(r => { double q = R4(-r.D("qty")); r["value"] = R(-r.D("qty") * r.D("avg")); r["qty"] = q; r["unit_cost"] = R4(r.D("avg")); r["dept"] = r.S("notes") != "" ? r.S("notes") : "غير محدّد"; return r; }).ToList();
+        public static List<Row> Issues(string sec, DateOnly? d1, DateOnly? d2) => Moves(sec).Where(r => r.D("qty") <= 0 && IsIssue(r.S("kind")) && In(r, d1, d2)).OrderByDescending(r => r.Dt("date")).ThenByDescending(r => r.L("id")).Select(r => { double q = R4(-r.D("qty")); r["value"] = R(-r.D("qty") * r.D("avg")); r["qty"] = q; r["unit_cost"] = R4(r.D("avg")); r["dept"] = r.S("notes") != "" ? r.S("notes") : "غير محدّد"; return r; }).ToList();
         public static List<Row> Receipts(string sec, DateOnly? d1, DateOnly? d2) => Moves(sec).Where(r => r.D("qty") > 0 && In(r, d1, d2)).OrderByDescending(r => r.Dt("date")).ThenByDescending(r => r.L("id")).Select(r => { r["value"] = R(r.D("qty") * r.D("price")); r["unit_cost"] = R4(r.D("price")); return r; }).ToList();
         public static List<Row> Depts(string sec, DateOnly? d1, DateOnly? d2) { var l = Issues(sec, d1, d2).GroupBy(r => r.S("dept")).Select(g => new Row { ["dept"] = g.Key, ["count"] = (long)g.Count(), ["qty"] = R4(g.Sum(x => x.D("qty"))), ["value"] = R(g.Sum(x => x.D("value"))) }).OrderByDescending(r => r.D("value")).ToList(); double t = l.Sum(r => r.D("value")); foreach (var r in l) r["pct"] = t == 0 ? 0 : r.D("value") / t * 100; return l; }
         public static void EditItem(long id, string code, string name, string grp) { if (code == "" || name == "") throw new FinError("اكتب الكود والاسم"); using var s = new Sess(true); if (s.One("SELECT id FROM items WHERE code=@c AND id<>@i", ("c", code), ("i", id)) != null) throw new FinError("الكود موجود لصنف تاني"); s.Exec("UPDATE items SET code=@c,name=@n,kind=@k WHERE id=@i", ("c", code), ("n", name), ("k", grp), ("i", id)); s.Commit(); }
@@ -198,15 +253,21 @@ public static partial class Fin
         { if (size == "") throw new FinError("اكتب المقاس"); foreach (var x in new[] { cp, cm, cpp, pp, wp }) Pos(x); using var s = new Sess(true); bool ex = s.One("SELECT id FROM cost_bom WHERE size=@s", ("s", size)) != null; var v = new List<(string, object?)> { ("carton_item", item), ("carton_price", R4(cp)), ("carton_meters", R4(cm)), ("cartons_per_pallet", R4(cpp)), ("pallet_price", R4(pp)), ("waste_pct", R4(wp)) }; if (!ex) v.Add(("notes", "")); Up(s, "cost_bom", "size", size, v.ToArray()); s.Commit(); }
         public static List<Row> Recipes() { using var s = new Sess(); var l = Rs(s, "id:i code name kind comp notes", "SELECT id,code,name,kind,components,notes FROM recipes ORDER BY kind,code"); foreach (var r in l) { var a = Js(r.S("comp")) as JsonArray ?? new(); r["comp_txt"] = string.Join(" + ", a.Select(x => $"{x?["name"]} {x?["pct"]}%")); r["cost"] = R(a.Sum(x => Jn(x?["pct"]) / 100 * Jn(x?["price"]))); } return l; }
         static JsonNode? Js(string t) { try { return JsonNode.Parse(t == "" ? "null" : t); } catch (JsonException) { return null; } } static double Jn(JsonNode? n) => Dn(n?.ToString() ?? "");
-        public static void SaveRecipe(string code, string name, string kind, IEnumerable<(string N, double P, double C)> comp)
-        { if (code == "") throw new FinError("اكتب كود الخلطة"); var a = new JsonArray(comp.Where(x => x.N != "" && x.P > 0).Select(x => (JsonNode)new JsonObject { ["name"] = x.N, ["pct"] = x.P, ["price"] = Pos(x.C) }).ToArray()); using var s = new Sess(true); bool ex = s.One("SELECT id FROM recipes WHERE code=@s", ("s", code)) != null; var v = new List<(string, object?)> { ("name", name), ("kind", kind), ("components", a.ToJsonString(Ju)) }; if (!ex) v.Add(("notes", "")); Up(s, "recipes", "code", code, v.ToArray()); s.Commit(); }
+        /// <summary>id = تعديل خلطة موجودة. من غيره = جديدة، والكود الموجود مرفوض عشان مكوّنات القديمة ماتتمسحش (save_recipe).</summary>
+        public static void SaveRecipe(string code, string name, string kind, IEnumerable<(string N, double P, double C)> comp, long id = 0)
+        {
+            if (code == "") throw new FinError("اكتب كود الخلطة"); var l = comp.Where(x => x.N != "" && x.P > 0).ToList(); if (l.Count == 0) throw new FinError("اكتب خامة واحدة على الأقل ونسبتها"); double t = l.Sum(x => x.P); if (t > 100.01) throw new FinError($"مجموع النسب {t:0.##}% — مينفعش يعدّي 100%");
+            var a = new JsonArray(l.Select(x => (JsonNode)new JsonObject { ["name"] = x.N, ["pct"] = x.P, ["price"] = Pos(x.C) }).ToArray()); using var s = new Sess(true); if (s.One("SELECT id FROM recipes WHERE code=@s AND id<>@i", ("s", code), ("i", id)) != null) throw new FinError($"الكود «{code}» موجود لخلطة تانية — لو عايز تغيّرها اختارها ودوس «تعديل المكوّنات»");
+            if (id == 0) s.Insert("recipes", ("code", code), ("name", name), ("kind", kind), ("components", a.ToJsonString(Ju)), ("notes", "")); else s.Exec("UPDATE recipes SET code=@c,name=@n,kind=@k,components=@m WHERE id=@i", ("c", code), ("n", name), ("k", kind), ("m", a.ToJsonString(Ju)), ("i", id)); s.Commit();
+        }
+        public static List<(string N, double P, double C)> Components(Row r) => (Js(r.S("comp")) as JsonArray ?? new()).Select(x => (x?["name"]?.ToString() ?? "", Jn(x?["pct"]), Jn(x?["price"]))).ToList();
         public static List<Row> Designs(string q = "") { var w = new W().And("active=1").Like(q, "code", "name"); using var s = new Sess(); var l = Rs(s, "id:i code name size machine total:n ink:n colors", "SELECT id,code,name,size,machine,total_grmq,ink_cost_m2,colors FROM design_cards" + w.Sql + " ORDER BY code", w.Ps); foreach (var r in l) r["txt"] = Js(r.S("colors")) is JsonObject o ? string.Join(" · ", o.Select(x => $"{x.Key}:{x.Value}")) : ""; return l; }
         public static readonly string[] Inks = { "أزرق", "بيج", "أسود", "وردي", "أصفر", "برتقالي" };
         public static void SaveDesign(string code, string name, string size, string machine, IEnumerable<(string, double)> colors, double inkPrice)
         { if (code == "") throw new FinError("اكتب كود التصميم"); Pos(inkPrice); var o = new JsonObject(); double t = 0; foreach (var (k, v) in colors) if (Pos(v) > 0) { o[k] = v; t += v; } using var s = new Sess(true); bool ex = s.One("SELECT id FROM design_cards WHERE code=@s", ("s", code)) != null; var u = new List<(string, object?)> { ("name", name), ("size", size), ("machine", machine), ("colors", o.ToJsonString(Ju)), ("total_grmq", R4(t)), ("ink_cost_m2", R4(t * inkPrice / 1000)) }; if (!ex) u.Add(("active", true)); Up(s, "design_cards", "code", code, u.ToArray()); s.Commit(); }
         public static List<Row> Census(DateOnly? d1, DateOnly? d2) { var w = new W().From("date", d1).To("date", d2); using var s = new Sess(); var l = Rs(s, "id:i date:d line design size first:n second:n commercial:n fourth:n", "SELECT id,date,line,design,size,[first],[second],commercial,fourth FROM production_runs" + w.Sql + " ORDER BY date DESC,id DESC" + Top(5000), w.Ps); foreach (var r in l) r["total"] = R(r.D("first") + r.D("second") + r.D("commercial") + r.D("fourth")); return l; }
         static void InsRun(Sess s, DateOnly d, string line, string design, string size, double[] v) => s.Insert("production_runs", ("date", d), ("line", line), ("design", design), ("size", size), ("first", R4(v[0])), ("second", R4(v[1])), ("commercial", R4(v[2])), ("fourth", R4(v[3])), ("notes", ""), ("created_by", Session.Name), ("created_at", DateTime.Now));
-        public static void AddRun(DateOnly d, string line, string design, string size, double[] v) { foreach (var x in v) Pos(x); using var s = new Sess(true); InsRun(s, d, line, design, size, v); s.Commit(); }
+        public static void AddRun(DateOnly d, string line, string design, string size, double[] v) { foreach (var x in v) Pos(x); if (v.All(x => R4(x) == 0)) throw new FinError("اكتب كمية فرز واحد على الأقل"); using var s = new Sess(true); InsRun(s, d, line, design, size, v); s.Commit(); }
         public static ImpResult ImportRuns(string path, bool apply) { var res = new ImpResult(); using var s = new Sess(apply); foreach (var r in ReadSheet(path)) { string G(string k) => r.GetValueOrDefault(k, "").Trim(); if (G("التاريخ") == "") continue; var d = DateOnly.TryParse(G("التاريخ").Split(' ')[0], CultureInfo.InvariantCulture, out var x) ? x : Today; var v = new[] { Dn(G("فرز أول م²")), Dn(G("فرز ثاني م²")), Dn(G("تجاري م²")), Dn(G("رابع/كسر م²")) }; res.New++; res.Preview.Add($"{d:yyyy-MM-dd} — {G("الخط")} — {G("التصميم")} — {G("المقاس")} — {v.Sum():0.##}"); if (apply) InsRun(s, d, G("الخط"), G("التصميم"), G("المقاس"), v); } if (apply) s.Commit(); return res; }
         public static Func<string, bool, ImpResult> ImportPrices(string sec) => (path, apply) =>
         {
@@ -215,6 +276,6 @@ public static partial class Fin
             if (apply) s.Commit(); return res;
         };
         public static (double Ink, double Pack, double Total, string Size) Product(string design, string size) { double ink = 0, pack = 0; if (design != "" && Designs().FirstOrDefault(x => x.S("code") == design) is { } d) { ink = d.D("ink"); if (size == "") size = d.S("size"); } if (size != "" && Boms().FirstOrDefault(x => x.S("size") == size) is { } b) pack = b.D("t"); return (R4(ink), R4(pack), R4(ink + pack), size); }
-        public static (double Census, double Added, double Diff) Cps(DateOnly? d1, DateOnly? d2) { double c = R(Census(d1, d2).Sum(r => r.D("total"))); var w = new W().And("warehouse_id=@w", ("w", Wh.Id("finished"))).And("qty>0").From("date", d1).To("date", d2); using var s = new Sess(); double a = R(s.Num("SELECT COALESCE(SUM(qty),0) FROM stock_moves" + w.Sql, w.Ps)); return (c, a, R(c - a)); }
+        public static (double Census, double Added, double Diff) Cps(DateOnly? d1, DateOnly? d2) { double c = R(Census(d1, d2).Sum(r => r.D("total"))); var w = new W().And("warehouse_id=@w", ("w", Wh.Id("finished"))).And("qty>0").From("date", d1).To("date", d2); foreach (var x in NotProduction.Select((k, i) => (k, i))) w.And($"COALESCE(kind,'') NOT LIKE @np{x.i}", ($"np{x.i}", $"%{x.k}%")); using var s = new Sess(); double a = R(s.Num("SELECT COALESCE(SUM(qty),0) FROM stock_moves" + w.Sql, w.Ps)); return (c, a, R(c - a)); }
     }
 }

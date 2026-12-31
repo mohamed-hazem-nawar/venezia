@@ -271,7 +271,7 @@ def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", dri
             rem = r2(l.boxes - l.delivered_boxes)
             if b > rem + 1e-6: raise ValueError(f"الصنف {l.code}: المطلوب {b:g} كرتونة والباقي في التصريح {rem:g} بس")
             q = l.qty - l.delivered_qty if abs(b - rem) < 1e-6 else m2(b, l.m_per_box)
-            q = r2(q); i += 1
+            q = r3(q); i += 1
             c = calc_line(q, l.unit_price, l.discount_pct, l.vat_rate); calc.append(c)
             d.lines.append(DeliveryLine(line_no=i, permit_line_id=l.id, item_id=l.item_id, code=l.code,
                                         description=l.description, size=l.size, sorting=l.sorting, color=l.color,

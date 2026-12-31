@@ -54,9 +54,9 @@ public static class Costing
             if (q > 0)
             {
                 double p = cost != 0 ? cost : avg;
-                double nb = bal + q;
-                avg = nb > 0 ? (bal * avg + q * p) / nb : avg;
-                bal = nb;
+                double b0 = Math.Max(bal, 0);      // الرصيد السالب مالوش قيمة
+                avg = (b0 * avg + q * p) / (b0 + q);
+                bal += q;
                 value = R2(q * p); priced = cost != 0;
                 rows.Add(new CardRow(m.Date, m.Kind, m.Ref, m.Party, R4(q), R4(cost != 0 ? cost : 0 /*price col*/), priced, value, R4(bal), R4(avg)));
                 // ملاحظة: البايثون بيعرض price = cost وقت الوارد (مش p). نلتزم بنفس العرض:

@@ -13,10 +13,10 @@ from ..models import Item
 GREEN = "#059669"; RED = "#DC2626"; BLUE = "#1D4ED8"; AMBER = "#B45309"; TEAL = "#0F766E"; PURPLE = "#6D28D9"
 
 
-def _items_list(limit=4000):
+def _items_list():
     with db.session() as s:
-        rows = s.execute(select(Item.id, Item.code, Item.name, Item.size).order_by(Item.code).limit(limit)).all()
-    return [(f"{r[1]} — {r[2]}" + (f" ({r[3]})" if r[3] else ""), dict(id=r[0], code=r[1], name=r[2], size=r[3] or "")) for r in rows]
+        rows = s.execute(select(Item.id, Item.code, Item.name, Item.size, Item.sorting).order_by(Item.code)).all()
+    return [(f"{r[1]} — {r[2]}" + (f" ({r[3]})" if r[3] else "") + (f" {r[4]}" if r[4] else ""), dict(id=r[0], code=r[1], name=r[2], size=r[3] or "")) for r in rows]
 
 
 def _pick_item(parent):

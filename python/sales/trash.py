@@ -251,7 +251,11 @@ def restore(tid, user_name=""):
             if _locked(t): raise ValueError(_locked(t))
             p = json.loads(t.payload or "{}"); note = ""
             try:
-                if t.mode == DELETE: _insert(s, p["rows"])
+                if t.mode == DELETE:
+                    _insert(s, p["rows"]); s.flush()
+                    for d in [x["d"] for x in p["rows"] if x.get("t") == "stock_moves" and ((x["d"].get("qty") or 0) < 0 or (x["d"].get("boxes") or 0) < 0)]:      # رجوع صرف
+                        q, b = s.execute(select(func.coalesce(func.sum(M.StockMove.qty), 0), func.coalesce(func.sum(M.StockMove.boxes), 0)).where(M.StockMove.item_id == d["item_id"], M.StockMove.warehouse_id == d["warehouse_id"])).one()
+                        if q < -.001 or b < -.001: raise ValueError("رصيد الصنف دلوقتي مايكفيش يرجّع الصرف ده — هيبقى بالسالب")
                 else:
                     model = _BY_TABLE[t.table_name]; ids = p.get("ids") or [t.row_id]
                     for o in [x for k in range(0, len(ids), 900) for x in s.scalars(select(model).where(model.id.in_(ids[k:k + 900])))]: note = _undo(s, o, p, user_name) or note
@@ -340,7 +344,7 @@ def _undo_delivery(s, d, prev, user):
     if miss: raise ValueError("البضاعة مش كفاية دلوقتي — " + "، ".join(miss[:6]) + ". الإذن لسه موجود في المحذوفات، ورجّعه أول ما الرصيد يكفي.")
     for x in d.lines:
         l = pl.get(x.permit_line_id)
-        if l: l.delivered_boxes = cy.r2(l.delivered_boxes + x.boxes); l.delivered_qty = cy.r2(l.delivered_qty + x.qty)
+        if l: l.delivered_boxes = cy.r2(l.delivered_boxes + x.boxes); l.delivered_qty = cy.r3(l.delivered_qty + x.qty)
         if x.item_id: s.add(M.StockMove(date=dt.date.today(), item_id=x.item_id, warehouse_id=d.warehouse_id, qty=-x.qty, boxes=-x.boxes, kind="استرجاع صرف", notes=f"{d.cp_number} / {d.number}", created_by=user))
     inv = s.get(M.Invoice, d.invoice_id) if d.invoice_id else None
     if inv is not None and inv.status == "ملغاة": inv.status = "مسودة"

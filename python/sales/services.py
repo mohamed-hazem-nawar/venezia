@@ -44,7 +44,7 @@ def create_user(username, password, full_name="", is_admin=False, perms=(), scre
     if not username or len(password) < 4:
         raise ValueError("اسم المستخدم مطلوب والباسورد 4 حروف على الأقل")
     with db.session() as s:
-        if s.scalar(select(User).where(User.username == username)):
+        if s.scalar(select(User.id).where(func.lower(User.username) == username.lower()).limit(1)):
             raise ValueError("اسم المستخدم ده موجود")
         u = User(username=username, full_name=full_name, pw_hash=hash_password(password), is_admin=is_admin,
                  perms=",".join(p for p in perms if p in PERMS), screen_perms=screen_perms or "")
@@ -53,7 +53,8 @@ def create_user(username, password, full_name="", is_admin=False, perms=(), scre
 
 def login(username, password):
     with db.session() as s:
-        u = s.scalar(select(User).where(User.username == username.strip(), User.active == True))  # noqa
+        us = s.scalars(select(User).where(func.lower(User.username) == username.strip().lower(), User.active == True)).all()  # noqa — الحروف الكبيرة والصغيرة زي بعض
+        u = next((x for x in us if x.username == username.strip()), us[0] if us else None)
         if u and check_password(password, u.pw_hash):
             return u
     return None
@@ -652,14 +653,80 @@ def _counts_only(warehouse_id):
     with db.session() as s: w = s.get(Warehouse, int(warehouse_id)); return bool(w and w.kind and w.kind != "finished")
 
 
+OPENING_KINDS = ("رصيد أول المدة", "رصيد افتتاحي")
+
+
+def _stock_of(s, item_id, warehouse_id):
+    """(الكمية، العدد/الكراتين) — رصيد الصنف في المخزن دلوقتي."""
+    q, b = s.execute(select(func.coalesce(func.sum(StockMove.qty), 0), func.coalesce(func.sum(StockMove.boxes), 0))
+                     .where(StockMove.item_id == int(item_id), StockMove.warehouse_id == int(warehouse_id))).one()
+    return round(float(q or 0), 4), round(float(b or 0), 4)
+
+
+def take_out(s, item_id, warehouse_id, qty, boxes, only=None):
+    """اللي هيخرج من المخزن (أرقام موجبة) — ممنوع يعدّي الرصيد. بيرجّع (الكمية، الكراتين) بعد التكملة:
+    مخازن العدد: الكمية = العدد. الإنتاج التام: لو اتكتب كراتين بس، المتر بينزل بنسبتها من رصيد الصنف (والعكس)."""
+    only = _counts_only(warehouse_id) if only is None else only
+    qty = abs(_f(qty)); boxes = abs(_f(boxes)); bq, bb = _stock_of(s, item_id, warehouse_id)
+    code = s.scalar(select(Item.code).where(Item.id == int(item_id))) or item_id
+    if only:
+        n = boxes or qty; bal = min(bq, bb) if bb and bq else (bq or bb)
+        if n > bal + 1e-4: raise ValueError(f"رصيد الصنف {code} في المخزن {bal:,.2f} بس — مينفعش يخرج {n:,.2f}")
+        return (qty or boxes), (boxes or qty)
+    if boxes > bb + 1e-4: raise ValueError(f"رصيد الصنف {code} في المخزن {bb:,.2f} كرتونة بس — مينفعش يخرج {boxes:,.2f}")
+    if qty > bq + 1e-4 and (not boxes or bq > 0): raise ValueError(f"رصيد الصنف {code} في المخزن {bq:,.2f} م² بس — مينفعش يخرج {qty:,.2f} م²")
+    if boxes and not qty and bq > 0: qty = r3(bq * boxes / bb)
+    elif qty and not boxes and bb > 0: boxes = r2(bb * qty / bq)
+    return qty, boxes
+
+
+def put_opening(s, item_id, warehouse_id, qty, boxes, date, notes="رصيد أول المدة", user_name="", kind="رصيد أول المدة"):
+    """رصيد أول المدة رقم واحد لكل صنف في المخزن: لو متسجّل قبل كده الجديد بيحل محل القديم (مش بيتجمع عليه). بيرجّع القديم أو None."""
+    qty = _f(qty); boxes = _f(boxes)
+    if qty < 0 or boxes < 0: raise ValueError("رصيد أول المدة ماينفعش بالسالب")
+    if not qty and not boxes: raise ValueError("اكتب الكمية")
+    if _counts_only(warehouse_id): qty = qty or boxes; boxes = boxes or qty
+    olds = s.scalars(select(StockMove).where(StockMove.item_id == int(item_id), StockMove.warehouse_id == int(warehouse_id),
+                                             StockMove.kind.in_(OPENING_KINDS)).order_by(StockMove.id)).all()
+    other = next((o for o in olds if o.date and o.date.year != date.year), None)
+    if other: raise ValueError(f"الصنف له رصيد أول المدة سنة {other.date.year} ورصيده مكمّل منه — لو عايز تغيّره امسح القديم الأول")
+    oq = sum(float(o.qty or 0) for o in olds); ob = sum(float(o.boxes or 0) for o in olds); bq, bb = _stock_of(s, item_id, warehouse_id)
+    if olds and (bq - oq + qty < -1e-3 or bb - ob + boxes < -1e-3): raise ValueError("الصنف اتصرف منه أكتر من الرصيد الجديد — هيبقى بالسالب")
+    if not olds:
+        s.add(StockMove(date=date, item_id=int(item_id), warehouse_id=int(warehouse_id), qty=qty, boxes=boxes, kind=kind, notes=notes, created_by=user_name)); s.flush(); return None
+    m = olds[0]; m.date = date; m.qty = qty; m.boxes = boxes; m.notes = notes; m.created_by = user_name or m.created_by
+    if len(olds) > 1:
+        from sqlalchemy import delete
+        s.execute(delete(StockMove).where(StockMove.id.in_([o.id for o in olds[1:]])))
+    s.flush(); return oq, ob
+
+
+def strict_date(v, default):
+    """تاريخ من ملف: فاضي = الافتراضي، ومكتوب غلط = خطأ (مش بيتغيّر من غير ما حد ياخد باله)."""
+    if v in (None, ""): return default
+    if isinstance(v, dt.datetime): return v.date()
+    if isinstance(v, dt.date): return v
+    t = _t(v).split(" ")[0]
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try: return dt.datetime.strptime(t, fmt).date()
+        except ValueError: pass
+    raise ValueError(f"التاريخ «{_t(v)}» مش مفهوم — اكتبه سنة-شهر-يوم")
+
+
 def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=None, notes="", user_name="",
                    supplier="", ref_no="", unit_cost=0.0):
     """إضافة رصيد يدوي: «رصيد افتتاحي» / «وارد» / «تسوية» (التسوية ممكن تكون بالسالب).
     supplier/ref_no/unit_cost = بيانات إذن المخازن اللي بتتورّد من موردين."""
     if not item_id or not warehouse_id: raise ValueError("اختار الصنف والمخزن")
     if not _f(qty) and not _f(boxes): raise ValueError("اكتب الكمية")
-    if not _f(qty) and _counts_only(warehouse_id): qty = boxes       # مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
+    qty = _f(qty); boxes = _f(boxes); only = _counts_only(warehouse_id)
+    if only: qty = qty or boxes; boxes = boxes or qty       # مخازن الخامات والقطع: الكمية = العدد (التكاليف بتقرا من الكمية)
+    if qty * boxes < 0: raise ValueError("الكمية والكراتين لازم يبقوا الاتنين وارد أو الاتنين منصرف")
+    if kind in OPENING_KINDS:
+        with db.session() as s: put_opening(s, item_id, warehouse_id, qty, boxes, date or dt.date.today(), notes, user_name, kind); s.commit()
+        return
     with db.session() as s:
+        if qty < 0 or boxes < 0: qty, boxes = (-x for x in take_out(s, item_id, warehouse_id, qty, boxes, only))
         s.add(StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
                         kind=kind, notes=notes, created_by=user_name,
                         supplier=(supplier or "").strip(), ref_no=(ref_no or "").strip(), unit_cost=_f(unit_cost))); s.commit()
@@ -686,15 +753,16 @@ def transfer_stock(item_code, from_wh, to_wh, qty, boxes=0.0, user_name="", date
     if int(from_wh) == int(to_wh): raise ValueError("المخزن المصدر والهدف لازم يكونوا مختلفين")
     if qty <= 0 and boxes <= 0: raise ValueError("اكتب الكمية")
     with db.session() as s:
-        iid = _item_id_by_code(s, item_code) if not str(item_code).isdigit() else int(item_code)
+        iid = _item_id_by_code(s, str(item_code).strip()) or (item_code if isinstance(item_code, int) and s.get(Item, item_code) else None)
         if not iid: raise ValueError(f"الصنف «{item_code}» مش موجود")
-        bal = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == iid, StockMove.warehouse_id == int(from_wh))))
-        if qty > bal + 0.0001:
-            raise ValueError(f"الرصيد في المخزن المصدر ({bal:,.2f} م²) أقل من كمية التحويل ({qty:,.2f} م²)")
+        src, dst = _counts_only(from_wh), _counts_only(to_wh); oq, ob = take_out(s, iid, from_wh, qty, boxes, src)
+        n = ob or oq; iq, ib = (n, n) if dst else ((0.0, n) if src else (oq, ob))       # مخزن العدد: الكمية = العدد
+        from .costing import avg_of
+        cost = avg_of(s, iid, int(from_wh)) if src and dst else 0.0                    # تكلفة الصنف بتتنقل معاه
         d = date or dt.date.today(); nt = (notes or "").strip()
-        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(from_wh), qty=-qty, boxes=-boxes, kind="تحويل صادر",
+        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(from_wh), qty=-oq, boxes=-ob, kind="تحويل صادر",
                         notes=nt or "تحويل بين المخازن", created_by=user_name))
-        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(to_wh), qty=qty, boxes=boxes, kind="تحويل وارد",
+        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(to_wh), qty=iq, boxes=ib, unit_cost=cost, kind="تحويل وارد",
                         notes=nt or "تحويل بين المخازن", created_by=user_name))
         s.commit()
     try:
@@ -720,6 +788,7 @@ def post_stocktake(warehouse_id, counts, user_name="", date=None):
     with db.session() as s:
         for iid, counted in (counts or {}).items():
             counted = _f(counted)
+            if counted < 0: raise ValueError("الرصيد الفعلي ماينفعش بالسالب")
             if only:                                                # العدد والكمية يتظبطوا سوا على الفعلي
                 bq, bb = (r2(x) for x in s.execute(select(func.coalesce(func.sum(StockMove.qty), 0), func.coalesce(func.sum(StockMove.boxes), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))).one())
                 book = bb or bq; diff = r2(counted - book)
@@ -729,7 +798,9 @@ def post_stocktake(warehouse_id, counts, user_name="", date=None):
             book = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))))
             diff = r2(counted - book)
             if abs(diff) < 0.0001: continue
-            s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=diff, boxes=0,
+            mpb = float(s.scalar(select(Item.meters_per_box).where(Item.id == int(iid))) or 0)       # الكراتين بتتظبط مع المتر
+            bdiff = r2(counted / mpb - _stock_of(s, iid, warehouse_id)[1]) if mpb > 0 else 0
+            s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=diff, boxes=bdiff,
                             kind="تسوية جرد", notes=f"جرد: الفعلي {counted:,.2f} − الدفتري {book:,.2f}", created_by=user_name))
             n += 1; total_diff += diff
         s.commit()
@@ -811,7 +882,7 @@ def stock_moves(item_code="", warehouse_id=None, d1=None, d2=None):
 def import_stock(path, kind="رصيد افتتاحي", user_name=""):
     """ملف فيه: كود الصنف، المخزن، الكمية م2 (واختياري الكراتين). المخزن الفاضي = المخزن الرئيسي."""
     pick = lambda row, *names: next((row[c] for c in names if c in row and row[c] not in (None, "")), None)
-    added, errors = 0, []
+    added, errors = 0, []; seen = set()
     with db.session() as s:
         items = {i.code: i.id for i in s.scalars(select(Item))}
         whs = {w.name: w.id for w in s.scalars(select(Warehouse))}; dflt = default_warehouse_id(s)
@@ -822,8 +893,15 @@ def import_stock(path, kind="رصيد افتتاحي", user_name=""):
             if not wid: errors.append(f"صف {n}: المخزن «{wn}» مش موجود"); continue
             qty, boxes = _f(pick(row, "الكمية م2", "الكمية", "الرصيد")), _f(pick(row, "الكراتين"))
             if not qty and not boxes: continue
-            s.add(StockMove(date=_date(pick(row, "التاريخ")) if pick(row, "التاريخ") else dt.date.today(), item_id=iid, warehouse_id=wid,
-                            qty=qty, boxes=boxes, kind=kind, notes=_t(pick(row, "ملاحظات")), created_by=user_name)); added += 1
+            try:
+                if qty < 0 or boxes < 0: raise ValueError("الكمية بالسالب")
+                day = strict_date(pick(row, "التاريخ"), dt.date.today())
+                if kind in OPENING_KINDS:
+                    if (iid, wid) in seen: raise ValueError("الصنف مكرر في الملف لنفس المخزن")
+                    seen.add((iid, wid)); put_opening(s, iid, wid, qty, boxes, day, _t(pick(row, "ملاحظات")), user_name, kind)
+                else: s.add(StockMove(date=day, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes, kind=kind, notes=_t(pick(row, "ملاحظات")), created_by=user_name))
+            except ValueError as e: errors.append(f"صف {n}: {code}: {e}"); continue
+            added += 1
         s.commit()
     return dict(added=added, errors=errors)
 
@@ -843,7 +921,7 @@ def returnable_lines(invoice_id):
             for l in r.lines: done[l.code] = done.get(l.code, 0) + l.qty
         out = []
         for l in inv.lines:
-            used = min(l.qty, done.get(l.code, 0)); done[l.code] = done.get(l.code, 0) - used; left = r2(l.qty - used)
+            used = min(l.qty, done.get(l.code, 0)); done[l.code] = done.get(l.code, 0) - used; left = r3(l.qty - used)
             out.append(dict(line_id=l.id, item_id=l.item_id, code=l.code, gs1=l.gs1, description=l.description, size=l.size,
                             sorting=l.sorting, color=l.color, sold=l.qty, left=max(0.0, left), unit_price=l.unit_price,
                             discount_pct=l.discount_pct, vat_rate=l.vat_rate,

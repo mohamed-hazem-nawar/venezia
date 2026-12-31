@@ -24,7 +24,6 @@
     <Style Selector="Button.cyc.on">
       <Setter Property="Background" Value="{StaticResource BlueBrush}"/>
       <Setter Property="Foreground" Value="White"/>
-      <Setter Property="FontWeight" Value="Bold"/>
     </Style>
     <!-- زر الشاشة (sub tab) -->
     <Style Selector="Button.tab">
@@ -37,10 +36,9 @@
       <Setter Property="FontSize" Value="12.5"/>
     </Style>
     <Style Selector="Button.tab.on">
-      <Setter Property="Background" Value="#EAF1FF"/>
+      <Setter Property="Background" Value="#CFE0FF"/>
       <Setter Property="Foreground" Value="{StaticResource BlueBrush}"/>
-      <Setter Property="BorderBrush" Value="#CFE0FF"/>
-      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="BorderBrush" Value="{StaticResource BlueBrush}"/>
     </Style>
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="{StaticResource BlueBrush}"/>

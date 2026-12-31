@@ -76,7 +76,11 @@ public static partial class Fin
                 var t = One(s, tid); label = $"{t.Kind}: {t.Title}"; if (t.Back) throw new FinError("السجل ده رجع قبل كده"); if (Locked(t.Table, t.Mode, t.Kind, t.Payload) is { Length: > 0 } why) throw new FinError(why); var p = Pay(t.Payload);
                 try
                 {
-                    if (t.Mode == Del) Insert(s, p.GetProperty("rows"));
+                    if (t.Mode == Del)
+                    {
+                        Insert(s, p.GetProperty("rows")); foreach (var x in p.GetProperty("rows").EnumerateArray().Where(x => x.GetProperty("t").GetString() == "stock_moves").Select(x => x.GetProperty("d")))      // رجوع صرف: الرصيد لازم يكفي
+                        { double V(string k) => x.TryGetProperty(k, out var e) && e.ValueKind == JsonValueKind.Number ? e.GetDouble() : 0; if (V("qty") >= 0 && V("boxes") >= 0) continue; var b = s.All("SELECT COALESCE(SUM(qty),0),COALESCE(SUM(boxes),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", r => (r.Dbl(0), r.Dbl(1)), ("i", (long)V("item_id")), ("w", (long)V("warehouse_id")))[0]; if (b.Item1 < -.001 || b.Item2 < -.001) throw new FinError("رصيد الصنف دلوقتي مايكفيش يرجّع الصرف ده — هيبقى بالسالب"); }
+                    }
                     else foreach (long id in p.TryGetProperty("ids", out var ids) ? ids.EnumerateArray().Select(x => x.GetInt64()).ToList() : new List<long> { t.Row }) note = Undo(s, t.Table, id, p.GetProperty("field").GetString()!, PrevOf(t.Payload), user);
                     s.Exec("UPDATE trash SET restored_at=@t, restored_by=@u WHERE id=@i", ("t", DateTime.Now), ("u", Cut(user, 60)), ("i", tid)); s.Commit();
                 }
@@ -126,7 +130,7 @@ public static partial class Fin
             foreach (var x in dl) if (pl.TryGetValue(x.pl, out var l) && x.b > l.b - l.db + 1e-6) throw new FinError($"الصنف {x.c}: باقي التصريح {G(l.b - l.db)} كرتونة والإذن محتاج {G(x.b)} — اتصرف مكانه إذن تاني. الإذن لسه موجود في المحذوفات.");
             var miss = new List<string>(); foreach (var g in dl.Where(x => x.it != 0).GroupBy(x => x.it)) { double q = g.Sum(x => x.q), b = g.Sum(x => x.b), hq = s.Num("SELECT COALESCE(SUM(qty),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", ("i", g.Key), ("w", d.wh)), hb = s.Num("SELECT COALESCE(SUM(boxes),0) FROM stock_moves WHERE item_id=@i AND warehouse_id=@w", ("i", g.Key), ("w", d.wh)); if (hq < q - .001) miss.Add(b > hb ? $"{g.First().c}: ناقص {G(b - hb)} كرتونة ({M(q - hq)} م²)" : $"{g.First().c}: ناقص {M(q - hq)} م²"); }
             if (miss.Count > 0) throw new FinError("البضاعة مش كفاية دلوقتي — " + string.Join("، ", miss.Take(6)) + ". الإذن لسه موجود في المحذوفات، ورجّعه أول ما الرصيد يكفي.");
-            foreach (var x in dl) { if (pl.TryGetValue(x.pl, out var l)) { l.db = R2(l.db + x.b); l.dq = R2(l.dq + x.q); pl[x.pl] = l; s.Exec("UPDATE permit_lines SET delivered_boxes=@b, delivered_qty=@q WHERE id=@i", ("b", l.db), ("q", l.dq), ("i", x.pl)); } if (x.it != 0) InsMove(s, Today, x.it, d.wh, -x.q, -x.b, "استرجاع صرف", $"{d.cp} / {d.n}", user); }
+            foreach (var x in dl) { if (pl.TryGetValue(x.pl, out var l)) { l.db = R2(l.db + x.b); l.dq = Logic.Services.R3(l.dq + x.q); pl[x.pl] = l; s.Exec("UPDATE permit_lines SET delivered_boxes=@b, delivered_qty=@q WHERE id=@i", ("b", l.db), ("q", l.dq), ("i", x.pl)); } if (x.it != 0) InsMove(s, Today, x.it, d.wh, -x.q, -x.b, "استرجاع صرف", $"{d.cp} / {d.n}", user); }
             if (d.inv != 0) s.Exec("UPDATE invoices SET status=@a WHERE id=@i AND status=@b", ("a", "مسودة"), ("b", "ملغاة"), ("i", d.inv)); s.Exec("UPDATE deliveries SET status=@v WHERE id=@i", ("v", prev != "" ? prev : d.inv != 0 ? "بانتظار الخروج" : "بانتظار إذن التسليم والفاتورة"), ("i", id));
             s.Exec("UPDATE permits SET status=@v WHERE id=@i", ("v", pl.Values.All(l => l.db >= l.b - 1e-6) ? "مصروف بالكامل" : "مصروف جزئي"), ("i", d.p));
         }

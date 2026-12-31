@@ -70,7 +70,7 @@ def moves(wid, direction=None, d1=None, d2=None, q="", limit=1000):
                             user=r[6] or "", at=r[7], code=r[8], name=r[9], size=r[10] or "",
                             supplier=r[11] or "", ref_no=r[12] or "", unit_cost=cost,
                             value=_r2(abs(boxes or r[3] or 0) * cost),
-                            number=(r[12] or f"{'IN' if (r[3] or 0) >= 0 else 'OUT'}-{r[0]}")))
+                            number=(r[12] or f"{'OUT' if (r[3] or 0) < 0 or (r[4] or 0) < 0 else 'IN'}-{r[0]}")))
         return out
 
 
@@ -87,7 +87,7 @@ def balances(wid, q="", status=""):
         rows = []
         for r in s.execute(sel):
             qty = _r2(r[5]); boxes = _r2(r[6])
-            st = "نافد" if (abs(qty) < 0.001 and abs(boxes) < 0.001) else ("منخفض" if (boxes or qty) <= 10 else "متوفر")
+            st = "سالب" if qty < -0.001 or boxes < -0.001 else "نافد" if (abs(qty) < 0.001 and abs(boxes) < 0.001) else ("منخفض" if (boxes or qty) <= 10 else "متوفر")
             if status and st != status: continue
             rows.append(dict(item_id=r[0], code=r[1], name=r[2], size=r[3] or "", group=r[4] or "",
                              qty=qty, boxes=boxes, state=st))
@@ -126,20 +126,27 @@ def bin_card(item_id, wid, d1=None, d2=None):
 
 
 def finished_today_sales():
-    """لمخزن الإنتاج التام: إجمالي منصرف اليوم من المبيعات مقسوم (محلي/تصدير/دعاية) بالكراتين والمتر."""
-    w = wh_by_kind("finished")
-    if not w: return dict(local=(0, 0), export=(0, 0), promo=(0, 0), total=(0, 0))
-    today = dt.date.today()
+    """لمخزن الإنتاج التام: منصرف اليوم من المبيعات (محلي/تصدير/دعاية) بالكراتين والمتر — من غير الإذون اللي اتلغت النهارده.
+    الإجمالي = كل اللي خرج من المخزن النهارده (نفس رقم «منصرف اليوم»)."""
+    from .models import Delivery, Permit, Invoice
+    out = dict(local=[0, 0], export=[0, 0], promo=[0, 0], total=[0, 0]); w = wh_by_kind("finished")
+    if not w: return {k: tuple(v) for k, v in out.items()}
     with db.session() as s:
-        def pick(kinds):
-            r = s.execute(select(func.coalesce(func.sum(-StockMove.boxes), 0), func.coalesce(func.sum(-StockMove.qty), 0)).where(
-                StockMove.warehouse_id == w["id"], StockMove.date == today, StockMove.qty < 0,
-                or_(*[StockMove.kind.contains(k) for k in kinds]))).first()
-            return (_r2(r[0]), _r2(r[1]))
-        local = pick(["مبيعات", "تسليم", "محلي"]); export = pick(["تصدير"]); promo = pick(["دعاية"])
-        tot = s.execute(select(func.coalesce(func.sum(-StockMove.boxes), 0), func.coalesce(func.sum(-StockMove.qty), 0)).where(
-            StockMove.warehouse_id == w["id"], StockMove.date == today, StockMove.qty < 0)).first()
-    return dict(local=local, export=export, promo=promo, total=(_r2(tot[0]), _r2(tot[1])))
+        rows = s.execute(select(StockMove.kind, StockMove.notes, StockMove.boxes, StockMove.qty, StockMove.invoice_id)
+                         .where(StockMove.warehouse_id == w["id"], StockMove.date == dt.date.today())).all()
+        docs = {}
+        for kind, notes, b, q, inv in rows:
+            kind = kind or ""; b = b or 0; q = q or 0
+            if b < 0 or q < 0: out["total"][0] -= min(b, 0); out["total"][1] -= min(q, 0)
+            if "دعاية" in kind: out["promo"][0] -= b; out["promo"][1] -= q; continue
+            key = ("d", " / ".join((notes or "").split(" / ")[:2])) if kind in ("صرف تسليم", "إلغاء صرف", "استرجاع صرف") else ("i", inv) if inv and "مرتجع" not in kind else None
+            if key: x = docs.setdefault(key, [0, 0]); x[0] -= b; x[1] -= q
+        for (t, k), (b, q) in docs.items():
+            if b <= 0 and q <= 0: continue
+            ch = (s.scalar(select(Permit.channel).join(Delivery, Delivery.permit_id == Permit.id).where(Delivery.number == k.split(" / ")[-1])) if t == "d"
+                  else s.scalar(select(Invoice.channel).where(Invoice.id == k)))
+            x = out["export" if ch == "export" else "local"]; x[0] += b; x[1] += q
+    return {k: (_r2(v[0]), _r2(v[1])) for k, v in out.items()}
 
 
 # ───────────────────────────────── مميزات مخزن قطع الغيار: عهد / معدات / موردين / مقاولون
@@ -254,21 +261,28 @@ def group_report(wid, q=""):
 _pick = lambda row, *names: next((row[c] for c in names if c in row and row[c] not in (None, "")), None)
 
 
+def _log_opening(items, user_name=""):
+    try:
+        from .hr import log_action
+        for code, old, new in items: log_action("استبدال رصيد أول المدة", str(code), f"كان {old:,.2f} وبقى {new:,.2f}", user_name or None)
+    except Exception: pass
+
+
 def set_opening(item_id, wid, boxes=0.0, qty=0.0, date=None, user_name=""):
-    """تسجيل رصيد أول المدة لصنف يدويًا (حركة kind=«رصيد أول المدة»)."""
-    from .services import add_stock_move
-    d = date or dt.date(dt.date.today().year, 1, 1)
-    add_stock_move(item_id, wid, qty, boxes, kind="رصيد أول المدة", date=d,
-                   notes="رصيد أول المدة", user_name=user_name)
+    """تسجيل رصيد أول المدة لصنف يدويًا — لو متسجّل قبل كده بيتبدّل بالجديد."""
+    from .services import put_opening, _f
+    with db.session() as s:
+        if not s.get(Item, item_id): raise ValueError("اختار الصنف")
+        old = put_opening(s, item_id, wid, qty, boxes, date or dt.date(dt.date.today().year, 1, 1), user_name=user_name); code = s.get(Item, item_id).code; s.commit()
+    if old: _log_opening([(code, old[1] or old[0], _f(boxes) or _f(qty))], user_name)
 
 
 def import_opening(wid):
-    """استيراد أرصدة أول المدة من Excel: أعمدة كود الصنف / الكمية / م² / التاريخ.
+    """استيراد أرصدة أول المدة من Excel: أعمدة كود الصنف / الكمية / م² / التاريخ. اللي متسجّل قبل كده بيتبدّل (استيراد نفس الملف مرتين مايضاعفش).
     يرجّع importer(path, apply) المتوافق مع import_dialog.run."""
-    from .services import _rows, _t, _f, _date, _counts_only
+    from .services import _rows, _t, _f, strict_date, put_opening
     def importer(path, apply=True):
-        only = _counts_only(wid)                             # مخزن بالعدد: الكمية = العدد
-        new = 0; errors = []; preview = []
+        new = updated = 0; errors = []; preview = []; seen = set(); log = []
         with db.session() as s:
             for n, row in enumerate(_rows(path, ("كود الصنف",)), start=2):
                 code = _t(_pick(row, "كود الصنف", "الكود", "كود"))
@@ -280,26 +294,31 @@ def import_opening(wid):
                     errors.append(f"سطر {n}: الصنف «{code}» مش موجود في دليل الأصناف"); continue
                 boxes = _f(_pick(row, "الكمية", "العدد", "الكراتين", "الرصيد")) or 0
                 qty = _f(_pick(row, "المتر", "م2", "م²", "المتر المربع")) or 0
-                d = _date(_pick(row, "التاريخ")) or dt.date(dt.date.today().year, 1, 1)
                 if not boxes and not qty:
                     errors.append(f"سطر {n}: مفيش كمية"); continue
-                if only: qty = qty or boxes; boxes = boxes or qty
-                preview.append(dict(code=code, boxes=boxes, qty=qty, date=str(d))); new += 1   # يتحسب في المعاينة كمان (عشان نافذة الاستيراد تعرض العدد الصح)
-                if apply:
-                    s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
-                                    kind="رصيد أول المدة", notes="رصيد أول المدة (استيراد)"))
+                if iid in seen: errors.append(f"سطر {n}: الصنف «{code}» مكرر في الملف — لازم سطر واحد لكل صنف"); continue
+                try:
+                    d = strict_date(_pick(row, "التاريخ"), dt.date(dt.date.today().year, 1, 1))
+                    old = put_opening(s, iid, wid, qty, boxes, d, "رصيد أول المدة (استيراد)")
+                except ValueError as e: errors.append(f"سطر {n}: {code}: {e}"); continue
+                seen.add(iid)
+                if old: updated += 1; log.append((code, old[1] or old[0], boxes or qty))
+                else: new += 1
+                preview.append(dict(code=code, boxes=boxes, qty=qty, date=str(d)))
             if apply: s.commit()
-        return dict(new=new, updated=0, errors=errors, preview=preview)
+            else: s.rollback()                              # المعاينة مابتكتبش حاجة
+        if apply: _log_opening(log)
+        return dict(new=new, updated=updated, errors=errors, preview=preview)
     return importer
 
 
 def import_moves(wid):
     """استيراد حركات مخزنية (وارد/منصرف) للمخزن: كود الصنف / نوع الحركة / الكمية / م² / التاريخ / البيان.
-    نوع الحركة لو فيه «صرف/منصرف/خصم» → منصرف (−)، غير كده وارد (+)."""
-    from .services import _rows, _t, _f, _date, _counts_only
+    نوع الحركة لو فيه «صرف/منصرف/خصم» → منصرف (−)، غير كده وارد (+). المنصرف مايعدّيش الرصيد."""
+    from .services import _rows, _t, _f, strict_date, take_out, _counts_only
     def importer(path, apply=True):
         only = _counts_only(wid)                             # مخزن بالعدد: الكمية = العدد
-        new = 0; errors = []; preview = []
+        new = 0; errors = []; preview = []; todo = []
         with db.session() as s:
             for n, row in enumerate(_rows(path, ("كود الصنف",)), start=2):
                 code = _t(_pick(row, "كود الصنف", "الكود", "كود"))
@@ -311,17 +330,21 @@ def import_moves(wid):
                     errors.append(f"سطر {n}: الصنف «{code}» مش موجود في دليل الأصناف"); continue
                 kind = _t(_pick(row, "نوع الحركة", "الحركة")) or "إضافة"
                 sign = -1 if any(w in kind for w in ("صرف", "منصرف", "خصم", "إخراج")) else 1
-                boxes = (_f(_pick(row, "الكمية", "العدد", "الكراتين")) or 0) * sign
-                qty = (_f(_pick(row, "المتر", "م2", "م²", "المتر المربع")) or 0) * sign
-                d = _date(_pick(row, "التاريخ")) or dt.date.today()
-                note = _t(_pick(row, "البيان", "ملاحظة", "الجهة")) or ""
+                boxes = _f(_pick(row, "الكمية", "العدد", "الكراتين")) or 0; qty = _f(_pick(row, "المتر", "م2", "م²", "المتر المربع")) or 0
+                if boxes < 0 or qty < 0: errors.append(f"سطر {n}: {code}: الكمية بالسالب — اكتبها موجبة ونوع الحركة هو اللي بيحدد"); continue
                 if not boxes and not qty:
                     errors.append(f"سطر {n}: مفيش كمية"); continue
+                try: d = strict_date(_pick(row, "التاريخ"), dt.date.today())
+                except ValueError as e: errors.append(f"سطر {n}: {code}: {e}"); continue
                 if only: qty = qty or boxes; boxes = boxes or qty
-                preview.append(dict(code=code, kind=kind, boxes=boxes, qty=qty, date=str(d))); new += 1   # يتحسب في المعاينة كمان
-                if apply:
-                    s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
-                                    kind=kind, notes=note or "استيراد حركة"))
+                todo.append((d, -sign, n, iid, code, kind, boxes, qty, _t(_pick(row, "البيان", "ملاحظة", "الجهة")) or ""))
+            for d, out, n, iid, code, kind, boxes, qty, note in sorted(todo, key=lambda x: x[:3]):      # بترتيب التاريخ، والوارد قبل المنصرف
+                if out > 0:
+                    try: qty, boxes = (-x for x in take_out(s, iid, wid, qty, boxes, only))
+                    except ValueError as e: errors.append(f"سطر {n}: {e}"); continue
+                s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes, kind=kind, notes=note or "استيراد حركة")); s.flush()
+                preview.append(dict(code=code, kind=kind, boxes=boxes, qty=qty, date=str(d))); new += 1
             if apply: s.commit()
+            else: s.rollback()                              # المعاينة مابتكتبش حاجة
         return dict(new=new, updated=0, errors=errors, preview=preview)
     return importer

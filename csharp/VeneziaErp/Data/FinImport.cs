@@ -11,6 +11,8 @@ public static partial class Fin
     public sealed class ImpResult { public int New, Updated; public List<string> Errors = new(); public List<string> Preview = new(); }
     public static string Norm(string? s) { s = s ?? ""; foreach (var (a, b) in new[] { ("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ة", "ه"), ("ى", "ي"), ("ـ", ""), ("\u200f", ""), ("\u200e", ""), ("\ufeff", "") }) s = s.Replace(a, b); s = Regex.Replace(s, "[\u064B-\u0652]", ""); s = Regex.Replace(s, "[*:：]+", " "); return Regex.Replace(s, @"\s+", " ").Trim().ToLowerInvariant(); }
     /// <summary>to_number: 1,250.50 / ١٢٥٠٫٥ / «250 ج.م» / (100) سالب.</summary>
+    /// <summary>رقم كاتبه المستخدم: حروف أو فاضي = خطأ، مش صفر.</summary>
+    public static double NumOr(string? t, string what) { string x = (t ?? "").Trim(); if (x == "" || !x.Any(char.IsDigit) || x.Any(char.IsLetter)) throw new FinError($"{what}: «{x}» مش رقم"); return ToNumber(x); }
     public static double ToNumber(object? v)
     {
         if (v is double d) return d; if (v == null) return 0; var sb = new StringBuilder(); foreach (char c in v.ToString()!) sb.Append(c is >= '٠' and <= '٩' ? (char)(c - '٠' + '0') : c is >= '۰' and <= '۹' ? (char)(c - '۰' + '0') : c == '٫' ? '.' : c == '٬' ? ',' : c); string s = sb.ToString().Trim(); bool neg = s.StartsWith('(') && s.EndsWith(')'); s = Regex.Replace(s, @"[^\d.,\-]", ""); int cm = s.Count(c => c == ',');

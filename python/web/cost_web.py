@@ -12,8 +12,8 @@ f4 = lambda k: (lambda r: f"{r[k]:,.4f}")
 
 # المفتاح: (اسم الشاشة، قسم التكاليف) — نفس ترتيب القايمة في البرنامج
 ITEMS = {"cost_spare_items": ("الأرصدة والتكاليف الافتتاحية", "قطع غيار"), "cost_spare_card": ("كارتة الصنف المالية (قطع غيار)", "قطع غيار"), "cost_raw_items": ("دليل وتسعير الخامات", "خامات"), "cost_raw_card": ("كارتة صنف الخامات", "خامات"),
-         "cost_carton_items": ("دليل وأرصدة أصناف الكرتون", "كرتون"), "cost_carton_card": ("كارتة صنف المهمات والتعبئة", "كرتون"), "cost_oil_items": ("دليل وتقييم أصناف الزيوت", "زيوت"), "cost_oil_card": ("كارتة الصنف بالمتوسط", "زيوت")}
-PRICING = {"cost_spare_pricing": ("تسعير أذونات الإضافة (قطع غيار)", "قطع غيار"), "cost_raw_pricing": ("تسعير أذونات الخامات", "خامات"), "cost_carton_pricing": ("تسعير أذونات إضافة الكرتون", "كرتون"), "cost_tools_pricing": ("تسعير إضافة الأدوات والمطبوعات", "كرتون"), "cost_oil_pricing": ("تسعير أذونات الزيوت", "زيوت")}
+         "cost_carton_items": ("دليل وأرصدة أصناف الكرتون", "كرتون"), "cost_carton_card": ("كارتة صنف المهمات والتعبئة", "تعبئة"), "cost_oil_items": ("دليل وتقييم أصناف الزيوت", "زيوت"), "cost_oil_card": ("كارتة الصنف بالمتوسط", "زيوت")}
+PRICING = {"cost_spare_pricing": ("تسعير أذونات الإضافة (قطع غيار)", "قطع غيار"), "cost_raw_pricing": ("تسعير أذونات الخامات", "خامات"), "cost_carton_pricing": ("تسعير أذونات إضافة الكرتون", "كرتون"), "cost_tools_pricing": ("تسعير إضافة الأدوات والمطبوعات", "تعبئة"), "cost_oil_pricing": ("تسعير أذونات الزيوت", "زيوت")}
 ISSUES = {"cost_spare_issues": ("بيان تكلفة منصرف قطع الغيار", "قطع غيار"), "cost_carton_issues": ("تسعير منصرف الكرتون والمهمات", "كرتون"), "cost_issues": ("أذونات منصرف التكاليف", "قطع غيار")}
 RECEIPTS = {"cost_receipts": ("سجل أذونات وتوريدات المخزن", "كرتون"), "cost_oil_receipts": ("سجل أذون الإضافة والصرف (زيوت)", "زيوت")}
 BOM = {"cost_meter_calc": "حاسبة تكلفة المتر المربع", "cost_bom": "معايير تكلفة التعبئة للمتر"}
@@ -107,10 +107,11 @@ def p_recipes(key):
     title = RECIPES[key]
     def page(a, u):
         rows = cst.recipes_list(); ed = can(u)
-        tb = table([("كود الخلطة", "code", "b"), ("الاسم", "name", "r"), ("النوع", "kind", "s"), ("المكوّنات (الخامة ونسبتها)", "comp_txt", "r"), ("تكلفة الوحدة", "cost_per_unit", "m")], rows)
+        tb = table([("كود الخلطة", "code", "b"), ("الاسم", "name", "r"), ("النوع", "kind", "s"), ("المكوّنات (الخامة ونسبتها)", "comp_txt", "r"), ("تكلفة الوحدة", "cost_per_unit", "m")], rows, data=lambda r: dict(code=r["code"], name=r["name"] or "", kind=r["kind"], **{f"{k}{i}": c.get(v, "") for i, c in enumerate(r["components"][:6], 1) for k, v in (("n", "name"), ("p", "pct"), ("c", "price"))}))
         comp = [x for i in range(1, 7) for x in (dict(name=f"n{i}", label=f"الخامة {i}"), dict(name=f"p{i}", label="النسبة %", type="signed"), dict(name=f"c{i}", label="سعر الوحدة", type="signed"))]
-        return ctx(key, title, "الخلطات المعيارية (جسم/بطانة/جليز/حبر) ومكوّناتها وتكلفتها للوحدة", BLUE, [("عدد الخلطات", f"{len(rows):,}", BLUE)], [tb], banner=([modal("➕ خلطة جديدة", "rc", "primary")] if ed else []) + [REFRESH], view=True, view_export=True, export_title="الخلطات", tools=[PR],
-                   modals=[dict(id="rc", title="خلطة معيارية", action="recipe", wide=True, hint="تكلفة الخلطة = مجموع (النسبة × السعر). لو الكود موجود الخلطة بتتحدّث.", fields=[dict(name="code", label="كود الخلطة", required=True, ph="REC-BODY-STD"), dict(name="name", label="اسم الخلطة"), dict(name="kind", label="النوع", type="select", options=["جسم", "بطانة", "جليز", "حبر", "أخرى"])] + comp)] if ed else [])
+        fs = [dict(name="code", label="كود الخلطة", required=True, ph="REC-BODY-STD"), dict(name="name", label="اسم الخلطة"), dict(name="kind", label="النوع", type="select", options=["جسم", "بطانة", "جليز", "حبر", "أخرى"])] + comp; H_ = "تكلفة الخلطة = مجموع (النسبة × السعر). المجموع مايعدّيش 100%."
+        return ctx(key, title, "الخلطات المعيارية (جسم/بطانة/جليز/حبر) ومكوّناتها وتكلفتها للوحدة", BLUE, [("عدد الخلطات", f"{len(rows):,}", BLUE)], [tb], banner=([modal("➕ خلطة جديدة", "rc", "primary")] if ed else []) + [REFRESH], view=True, view_export=True, export_title="الخلطات", tools=([modal("✏️ تعديل المكوّنات", "re", "primary", row=True, need="اختر خلطة من القايمة")] if ed else []) + [PR],
+                   modals=[dict(id="rc", title="خلطة معيارية", action="recipe", wide=True, hint=H_, fields=fs), dict(id="re", title="تعديل الخلطة", action="recipe_edit", row=True, rowtext="{code} — {name}", wide=True, hint=H_, fields=[dict(x, bind=x["name"]) for x in fs])] if ed else [])
     return page
 
 
@@ -172,9 +173,9 @@ def a_census(f, u): cst.add_production(pdate(f.get("date"), dt.date.today()), f.
 def a_design(f, u): cst.save_design(f.get("code"), f.get("name"), f.get("size"), f.get("machine") or "V3", {c: _x(f, f"k{i}") for i, c in enumerate(INK) if _x(f, f"k{i}") > 0}, _x(f, "ink")); return "اتحفظت بطاقة التصميم ✓"
 
 
-def a_recipe(f, u):
+def a_recipe(f, u, edit=False):
     comp = [dict(name=(f.get(f"n{i}") or "").strip(), pct=_x(f, f"p{i}"), price=_x(f, f"c{i}")) for i in range(1, 7) if (f.get(f"n{i}") or "").strip() and _x(f, f"p{i}") > 0]
-    cst.save_recipe(f.get("code"), f.get("name"), f.get("kind") or "جسم", comp); return "اتحفظت الخلطة ✓"
+    cst.save_recipe(f.get("code"), f.get("name"), f.get("kind") or "جسم", comp, rid=F._rid(f) if edit else None); return "اتعدّلت الخلطة ✓" if edit else "اتحفظت الخلطة ✓"
 
 
 def _sheet(path):
@@ -200,7 +201,7 @@ def install(nav, key_group):
     for d, mk in ((ITEMS, p_items), (PRICING, p_pricing), (ISSUES, p_issues), (RECEIPTS, p_receipts), (BOM, p_bom), (RECIPES, p_recipes), (CENSUS, p_census)):
         for k in d: F.BUILD[k] = mk(k)
     F.BUILD.update(cost_designs=p_designs, cost_pool=p_pool, cost_product_meter=p_product_meter, cost_cps_match=p_cps, cost_audit=p_audit)
-    for ks, act, fn in ((ITEMS, "item", a_item), (PRICING, "price", a_price), (BOM, "bom", a_bom), (CENSUS, "census", a_census), (RECIPES, "recipe", a_recipe), (("cost_designs",), "design", a_design)):
+    for ks, act, fn in ((ITEMS, "item", a_item), (PRICING, "price", a_price), (BOM, "bom", a_bom), (CENSUS, "census", a_census), (RECIPES, "recipe", a_recipe), (RECIPES, "recipe_edit", lambda f, u: a_recipe(f, u, True)), (("cost_designs",), "design", a_design)):
         for k in ks: F.ACTIONS[(k, act)] = (EDIT, fn)
     for k, (t, sec) in ITEMS.items():
         nm = "import_cost_" + k; setattr(fi, nm, _imp_prices(sec)); F.IMPORTS[k] = (t, nm, EDIT, (["كود الصنف", "اسم الصنف (للمعلومية)", "سعر الوحدة"], [["SP-1001", "صنف من المخزن", 125.0]], ("بيسعّر حركات الوارد غير المسعّرة للصنف.",), {}))

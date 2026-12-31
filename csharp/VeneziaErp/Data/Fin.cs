@@ -448,7 +448,7 @@ public static partial class Fin
             foreach (var m in s.All("SELECT m.item_id,m.date,m.id,m.qty,m.unit_cost,m.kind,m.ref_no,m.notes,i.name FROM stock_moves m JOIN items i ON i.id=m.item_id WHERE m.warehouse_id=@w ORDER BY m.item_id,m.date,m.id", r => (it: r.Lng(0), d: Date(r, 1), id: r.Lng(2), q: r.IsDBNull(3) ? 0 : r.Dbl(3), c: r.IsDBNull(4) ? 0 : r.Dbl(4), k: r.Str(5), rf: r.Str(6), nt: r.Str(7), n: r.Str(8)), ("w", w.id)))
             {
                 if (m.it != item) { item = m.it; bal = avg = 0; } double v;
-                if (m.q > 0) { double p = m.c != 0 ? m.c : avg, nb = bal + m.q; avg = nb > 0 ? (bal * avg + m.q * p) / nb : avg; bal = nb; v = R(m.q * p); } else { bal += m.q; v = R(-m.q * avg); }
+                if (m.q > 0) { (bal, avg, double p) = Cost.Step(bal, avg, m.q, m.c); v = R(m.q * p); } else { bal += m.q; v = R(-m.q * avg); }
                 if (v == 0) continue; bool isIn = m.q > 0; string other = m.k.Contains("أول المدة") || m.k.Contains("افتتاحي") ? AcOpen : m.k.Contains("تسوية") || m.k.Contains("جرد") ? AcCount : m.k.Contains("تحويل") ? AcTransfer : m.k.Contains("مشتريات") ? AcClear : m.k.Contains("مرتجع") ? (isIn ? used : AcClear) : isIn ? AcClear : used;
                 o.Add((m.d, m.rf != "" ? m.rf : $"حركة {m.id}", isIn ? stock : other, isIn ? other : stock, v, $"{(m.k != "" ? m.k : isIn ? "وارد" : "صرف")} — {m.n}", other == used ? m.nt : ""));
             }
