@@ -354,7 +354,9 @@ public static partial class Fin
             cin = s.Num("SELECT COALESCE(SUM(amount),0) FROM cash_moves WHERE status=@s AND direction=@d" + u, B(("s", "مسجل"), ("d", "وارد"))),
             cout = s.Num("SELECT COALESCE(SUM(amount),0) FROM cash_moves WHERE status=@s AND direction=@d" + u, B(("s", "مسجل"), ("d", "منصرف"))),
             sup = s.Num("SELECT COALESCE(SUM(amount),0) FROM supplier_payments WHERE status=@s AND method=@m" + u, B(("s", "مسجل"), ("m", "نقدي")));   // دفعات الموردين النقدي بتخصم من الخزنة
-        return R(pin + cin - exp - cout - sup);
+        // #211: قيود اليومية اللي بتلمس الخزنة النقدية تتحسب في الكاش الفعلي (مدين = وارد، دائن = منصرف) عشان الدفتر يطابق الخزينة
+        double jcash = s.Num("SELECT COALESCE(SUM(l.debit-l.credit),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status=@s AND l.account=@a" + (until == null ? "" : " AND e.date<=@u"), B(("s", "مسجل"), ("a", AcCash)));
+        return R(pin + cin + jcash - exp - cout - sup);
     }
     public static List<Row> CashLedger(DateOnly d1, DateOnly d2)
     {
@@ -365,6 +367,8 @@ public static partial class Fin
             rows.AddRange(s.All("SELECT p.date,p.number,c.name,p.amount FROM payments p JOIN customers c ON c.id=p.customer_id WHERE p.status=@s AND p.method=@m AND p.currency='EGP' AND p.date>=@a AND p.date<=@b", r => X(Date(r, 0), r.Str(1), $"تحصيل نقدي — {r.Str(2)}", r.Dbl(3), 0), ("s", "مسجل"), ("m", "نقدي"), ("a", d1), ("b", d2)));
             rows.AddRange(s.All("SELECT date,number,category,notes,amount FROM expenses WHERE status=@s AND method=@m AND approved=1 AND date>=@a AND date<=@b", r => X(Date(r, 0), r.Str(1), $"مصروف — {r.Str(2)}" + (r.Str(3) != "" ? $" ({r.Str(3)})" : ""), 0, r.Dbl(4)), ("s", "مسجل"), ("m", "نقدي"), ("a", d1), ("b", d2)));
             rows.AddRange(s.All("SELECT date,number,reason,direction,amount FROM cash_moves WHERE status=@s AND date>=@a AND date<=@b", r => X(Date(r, 0), r.Str(1), r.Str(2), r.Str(3) == "وارد" ? r.Dbl(4) : 0, r.Str(3) == "منصرف" ? r.Dbl(4) : 0), ("s", "مسجل"), ("a", d1), ("b", d2)));
+            // #211: قيود اليومية على حساب الخزنة النقدية تظهر في يومية حركة الخزينة (مدين = وارد، دائن = منصرف)
+            rows.AddRange(s.All("SELECT e.date,e.number,e.description,l.debit,l.credit FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status=@s AND l.account=@ac AND e.date>=@a AND e.date<=@b", r => X(Date(r, 0), r.Str(1), r.Str(2) == "" ? "قيد يومية" : r.Str(2), r.Dbl(3), r.Dbl(4)), ("s", "مسجل"), ("ac", AcCash), ("a", d1), ("b", d2)));
         }
         rows = rows.OrderBy(r => r.Dt("date")).ThenBy(r => r.S("ref"), StringComparer.Ordinal).ToList();
         double bal = CashBalance(d1.AddDays(-1)); var o = new List<Row> { X(d1, "", "رصيد أول المدة", 0, 0) }; o[0]["bal"] = bal;

@@ -286,8 +286,8 @@ def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=
 
 
 def cash_balance(until=None) -> float:
-    """الكاش في الخزنة = تحصيل نقدي + وارد يدوي − مصروفات نقدي − منصرف يدوي − دفعات الموردين النقدي"""
-    from .models import SupplierPayment
+    """الكاش في الخزنة = تحصيل نقدي + وارد يدوي + قيود يومية على الخزنة − مصروفات نقدي − منصرف يدوي − دفعات الموردين النقدي"""
+    from .models import SupplierPayment, JournalEntry, JournalLine
     with db.session() as s:
         f = lambda q: float(s.scalar(q) or 0)
         pin = select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.status == "مسجل", Payment.method == "نقدي", Payment.currency == "EGP")
@@ -295,11 +295,15 @@ def cash_balance(until=None) -> float:
         cin = select(func.coalesce(func.sum(CashMove.amount), 0)).where(CashMove.status == "مسجل", CashMove.direction == "وارد")
         cout = select(func.coalesce(func.sum(CashMove.amount), 0)).where(CashMove.status == "مسجل", CashMove.direction == "منصرف")
         sup = select(func.coalesce(func.sum(SupplierPayment.amount), 0)).where(SupplierPayment.status == "مسجل", SupplierPayment.method == "نقدي")
+        # #211: قيود اليومية على حساب الخزنة النقدية تتحسب في الكاش الفعلي (مدين = وارد، دائن = منصرف)
+        jcash = select(func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), 0)).select_from(JournalLine).join(
+            JournalEntry, JournalEntry.id == JournalLine.entry_id).where(JournalEntry.status == "مسجل", JournalLine.account == AC_CASH)
         if until:
             sup = sup.where(SupplierPayment.date <= until)
             pin = pin.where(Payment.date <= until); exp = exp.where(Expense.date <= until)
             cin = cin.where(CashMove.date <= until); cout = cout.where(CashMove.date <= until)
-        return round(f(pin) + f(cin) - f(exp) - f(cout) - f(sup), 2)
+            jcash = jcash.where(JournalEntry.date <= until)
+        return round(f(pin) + f(cin) + f(jcash) - f(exp) - f(cout) - f(sup), 2)
 
 
 def cash_ledger(d1, d2) -> list[dict]:
@@ -318,6 +322,11 @@ def cash_ledger(d1, d2) -> list[dict]:
         for m in s.scalars(select(CashMove).where(CashMove.status == "مسجل", CashMove.date >= d1, CashMove.date <= d2)):
             rows.append(dict(date=m.date, ref=m.number, desc=m.reason, vin=m.amount if m.direction == "وارد" else 0.0,
                              vout=m.amount if m.direction == "منصرف" else 0.0))
+        # #211: قيود اليومية على حساب الخزنة النقدية تظهر في يومية حركة الخزينة (مدين = وارد، دائن = منصرف)
+        from .models import JournalEntry, JournalLine
+        for jl, je in s.execute(select(JournalLine, JournalEntry).join(JournalEntry, JournalEntry.id == JournalLine.entry_id).where(
+                JournalEntry.status == "مسجل", JournalLine.account == AC_CASH, JournalEntry.date >= d1, JournalEntry.date <= d2)):
+            rows.append(dict(date=je.date, ref=je.number, desc=je.description or "قيد يومية", vin=jl.debit or 0.0, vout=jl.credit or 0.0))
     rows.sort(key=lambda r: (r["date"], r["ref"]))
     bal = cash_balance(d1 - dt.timedelta(days=1)); out = [dict(date=d1, ref="", desc="رصيد أول المدة", vin=0.0, vout=0.0, bal=bal)]
     for r in rows: bal += r["vin"] - r["vout"]; r["bal"] = round(bal, 2); out.append(r)
