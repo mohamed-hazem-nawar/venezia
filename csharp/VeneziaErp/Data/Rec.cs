@@ -42,7 +42,9 @@ public static partial class Fin
         public static bool CanAct(string screen, string act, string table = "")
         {
             var u = Session.Current; if (u == null) return false; if (u.IsAdmin) return true; screen = ScreenOf(screen);
-            if (u.Screens.Contains(Mark)) return u.Screens.Contains(Token(screen, act)); if (table is "customers" or "items" or "users") return Session.Has(table); return act == EditAct && Session.Has("edit_records");
+            if (u.Screens.Contains(Mark)) return u.Screens.Contains(Token(screen, act)); if (table is "customers" or "items" or "users") return Session.Has(table);
+            // المسودة/المرفوض: اللي بيعمل التصاريح هو اللي بيعدّلها (نافذة التصريح نفسها بتقفل أي حالة تانية) — زي «فتح / تعديل» في البايثون
+            if (table == "permits" && act == EditAct && screen.StartsWith("تصاريح مبيعات")) return Session.Has("edit_records") || Session.Has(screen.Contains("نقدي") ? new[] { "permits", "cash_sales" } : screen.Contains("تصدير") ? new[] { "permits", "export_sales" } : new[] { "permits" }); return act == EditAct && Session.Has("edit_records");
         }
         public static bool CanSee(string screen) => Session.CanSee(ScreenOf(screen), Perms.GetValueOrDefault(ScreenOf(screen)) ?? Array.Empty<string>());
         public static string TableOf(string screen) => ByScreen.GetValueOrDefault(ScreenOf(screen), "");

@@ -107,7 +107,7 @@ public static partial class Fin
         static Row DFixRow(Row r) { r["before_tax"] = Q2(r.D("subtotal") - r.D("discount")); r["channel_name"] = Ch(r.S("channel")); if (r.D("rate") == 0) r["rate"] = 1.0; return r; }
         public static List<Row> Deliveries(DateOnly? d1 = null, DateOnly? d2 = null, string status = "", string q = "", string[]? statuses = null, string channel = "local")
         {
-            var w = new W().From("d.date", d1).To("d.date", d2).Like(T(q), "d.number", "d.cp_number", "p.number", "c.name", "d.car", "d.driver"); if (channel != "") w.And("p.channel=@ch", ("ch", channel)); if (status != "") w.And("d.status=@st", ("st", status));
+            var w = new W().From("d.date", d1).To("d.date", d2).Like(T(q), "d.number", "d.cp_number", "p.number", "c.name", "d.car", "d.driver", "COALESCE(i.number,'')"); if (channel != "") w.And("p.channel=@ch", ("ch", channel)); if (status != "") w.And("d.status=@st", ("st", status));
             if (statuses != null) w.And("d.status IN (" + string.Join(",", statuses.Select((_, i) => "@s" + i)) + ")", statuses.Select((x, i) => ("s" + i, (object?)x)).ToArray()); using var s = new Sess(); return Rs(s, DM, DS + w.Sql + " ORDER BY d.id DESC", w.Ps).Select(DFixRow).ToList();
         }
         public static (Row D, List<Row> Lines) Delivery(long id)

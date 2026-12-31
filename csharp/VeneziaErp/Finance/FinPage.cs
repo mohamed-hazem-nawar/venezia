@@ -103,12 +103,14 @@ public sealed class FinPage : UserControl
         Tools.Children.Add(Ui.Btn("🔍 بحث (F2)", "blue", PickRows)); Tools.Children.Add(Ui.Btn("☑ تحديد الكل", "", () => Active.T.ToggleAllChecks())); Tools.Children.Add(Ui.Btn("🧹 إلغاء التصفية", "", () => { foreach (var t in Tables) t.T.ClearFilters(); if (Q != null) Q.Text = ""; }));
         foreach (var b in extra) Tools.Children.Add(b); Tools.Children.Add(Ui.Btn("تصدير Excel", "excel", Export)); _mk.Click += (_, _) => Active.T.ClearMarks(); ToolTip.SetTip(_mk, "إلغاء التحديد"); _bottomBar.Children.Add(_mk); foreach (var x in new[] { Sum, _cnt }) { x.Margin = new Thickness(8, 0, 4, 0); _bottomBar.Children.Add(x); } return this;
     }
-    public void Print(string sub) { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub, Heads(), rows)); }
-    public Button PrintBtn(string text = "طباعة", Func<string>? sub = null) => Ui.Btn(text, "", () => { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub?.Invoke() ?? "", Heads(), rows)); });
+    public void Print(string sub) { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(TitleNow, sub, Heads(), rows)); }
+    public Button PrintBtn(string text = "طباعة", Func<string>? sub = null) => Ui.Btn(text, "", () => { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(TitleNow, sub?.Invoke() ?? "", Heads(), rows)); });
     string[] Heads() => Active.Cols.Select(c => c.Title).ToArray();
     /// <summary>الظاهر بس بعد التصفية، من غير علامات الاتجاه وعمود الإجراءات.</summary>
     public List<string[]> Clean() => Active.T.VisibleRows.Select(r => r.Take(Active.Cols.Length).Select(c => c.Replace("\u200E", "")).ToArray()).ToList();
-    void Export() => _w.ExportTable(ExportTitle, Heads(), Clean(), Active.Cols.Select(c => c.Kind == "m").ToArray());
+    /// <summary>عنوان الطباعة/التصدير = الشاشة + التبويب المفتوح.</summary>
+    string TitleNow => ExportTitle + (_tabs?.SelectedItem is TabItem { Header: string h } ? $" - {h}" : "");
+    void Export() => _w.ExportTable(TitleNow, Heads(), Clean(), Active.Cols.Select(c => c.Kind == "m").ToArray());
     public async void PickRows()
     {
         var t = Active.T; var rows = t.VisibleRows; if (rows.Count == 0) { _w.Say("مفيش بيانات تختار منها"); return; } var on = t.CheckedRows.ToHashSet(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); var p = new Picker("بحث واختيار", rows.Select(r => (string.Join(" | ", r.Where(c => c != "")), on.Contains(r))).ToList(), true); bool done = false; p.Done += _ => done = true; await p.ShowDialog(_w);

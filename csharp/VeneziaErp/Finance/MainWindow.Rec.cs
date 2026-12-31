@@ -59,6 +59,7 @@ public partial class MainWindow
                 string lb = x.Label + (x.Need ? " *" : "");
                 if (x.Kind == "bool") f.Check(x.Key, x.Label, v == "1"); else if (x.Kind is "num" or "int") f.Text(x.Key, lb, v); else if (x.Kind == "date") f.Text(x.Key, lb, v, "سنة-شهر-يوم  مثلاً 2026-12-29");
                 else if (x.Kind == "long") { var t = f.Text(x.Key, lb, v, wide: true); t.AcceptsReturn = true; t.Height = 70; t.TextWrapping = TextWrapping.Wrap; }
+                else if (r.Table == "items" && x.Key is "kind" or "sorting") f.Select(x.Key, lb, (x.Key == "kind" ? Fin.Sa.Kinds() : Fin.Sa.Grades()).Append(v).Where(o => o != "").Distinct(), v);   // النوع والفرز من القايمة — الجديد من فورمة الصنف
                 else if (x.Options != null && x.Strict) f.Select(x.Key, lb, x.Options, v); else if (x.Options != null) f.Combo(x.Key, lb, () => x.Options, v); else f.Text(x.Key, lb, v);
             }
             var d = new Form($"✏️ تعديل {i.Kind}", i.Fields.Count > 6 ? 720 : 520, "💾 حفظ التعديل", () => { int n = Rec.Update(r.Table, r.Id, i.Fields.ToDictionary(x => x.F.Key, x => x.F.Kind == "bool" ? f.B(x.F.Key) ? "1" : "0" : f.S(x.F.Key)), Session.Name); msg = n > 0 ? $"اتعدّل {n} خانة ✓" : "مفيش حاجة اتغيّرت"; return Task.CompletedTask; });
@@ -82,6 +83,7 @@ public partial class MainWindow
         {
             if (mine != null && b.Content is string t && (t.StartsWith("✏️") || t == "🔒 " + Rec.EditAct)) { p.Tools.Children.Remove(mine); if (t.StartsWith("🔒")) { p.Tools.Children.Insert(i++, b); continue; } p.Tools.Children.Insert(i++, mine); continue; }
             if (b.Content is string dl && dl.StartsWith("🗑") && p.Tools.Children.OfType<Button>().Any(x => x.Content is string c && c.StartsWith("🗑") && c != "🗑 مسح")) continue;      // الشاشة ليها حذف جماعي: المسح المفرد على الصف نفسه
+            if (b.Content is "👁 معاينة") { var vb = Ui.Btn("👁 معاينة", "", () => { var t = p.Active; var c = t.T.CheckedRows.Count == 1 ? t.T.CheckedRows[0] : t.T.SelectedRow; if (c == null) { Say("اختار سطر من الجدول الأول."); return; } int k = t.T.RowButtons?.FindIndex(x => x.Glyph == "👁") ?? -1; if (k >= 0) t.T.RowButtons![k].Run(c); else Safe(() => RecView(screen, Cur())); }); p.Tools.Children.Insert(i++, vb); continue; }   // نفس نافذة 👁 اللي على الصف
             p.Tools.Children.Insert(i++, b);
         }
         foreach (var t in p.Tables) RowActs(p, t, screen, mine);
