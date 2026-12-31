@@ -50,10 +50,12 @@ public static partial class Fin
         static Services.LineCalc Calc(Line l) => Services.CalcLine(l.Qty, l.Price, l.Disc, l.Vat);
         public static (Services.Totals T, double Boxes, double Meters) Totals(IEnumerable<Line> lines) { var l = lines.Where(x => x.Code != "" && x.Qty > 0).ToList(); return (Services.CalcTotals(l.Select(Calc)), Q2(l.Sum(x => x.Boxes)), Q2(l.Sum(x => x.Qty))); }
 
+        /// <summary>أرقام السطر المستحيلة بتتوقف قبل الحفظ (سعر بالسالب، خصم برّه 0–100%).</summary>
+        static void CheckLines(IEnumerable<Line> l) { foreach (var x in l) { if (x.Price < 0) throw new FinError($"الصنف {x.Code}: السعر ماينفعش بالسالب"); if (x.Disc < 0 || x.Disc > 100) throw new FinError($"الصنف {x.Code}: الخصم لازم يكون من 0 لـ 100% (مكتوب {x.Disc:0.##})"); } }
         public static (long Id, string Number, string Status) SavePermit(long id, DateOnly date, long customer, string payment, string saleType, string notes, string channel, double rate, List<Line> lines, bool submit, string user, Dictionary<string, string>? extra = null)
         {
             if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "").ToList(); foreach (var l in clean) { if (l.Qty == 0) l.Qty = Cycle.M2(l.Boxes, l.Mpb); l.Qty = Services.R3(l.Qty); }
-            clean = clean.Where(l => l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("التصريح فاضي — ضيف صنف بعدد كراتين");
+            clean = clean.Where(l => l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("التصريح فاضي — ضيف صنف بعدد كراتين"); CheckLines(clean);
             using var s = new Sess(true); bool ex = channel == "export";
             if (ex) { var bad = clean.Where(l => l.ItemId != 0 && Services.CanonSorting(s.One("SELECT sorting FROM items WHERE id=@i", ("i", l.ItemId)) as string) is not ("أول" or "ثاني")).Select(l => l.Code).ToList(); if (bad.Count > 0) throw new FinError($"التصدير فرز أول وثاني بس — الأصناف دي مينفعش: {string.Join("، ", bad.Take(8))}"); }
             var c = clean.Select(Calc).ToList(); var t = Services.CalcTotals(c); double bx = Q2(clean.Sum(l => l.Boxes)), mt = Q2(clean.Sum(l => l.Qty)); string number, js = extra == null ? "" : JsonSerializer.Serialize(extra.Where(x => x.Value != "").ToDictionary(x => x.Key, x => x.Value), new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
@@ -201,7 +203,7 @@ public static partial class Fin
         }
         public static (long Id, string Number, string Status) SaveInvoice(long id, DateOnly date, long customer, long? wh, string payment, string notes, string status, List<Line> lines, string user)
         {
-            if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "" && l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("الفاتورة فاضية — ضيف صنف بكمية"); var c = clean.Select(Calc).ToList(); var t = Services.CalcTotals(c); using var s = new Sess(true); string number;
+            if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "" && l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("الفاتورة فاضية — ضيف صنف بكمية"); CheckLines(clean); var c = clean.Select(Calc).ToList(); var t = Services.CalcTotals(c); using var s = new Sess(true); string number;
             if (id != 0)
             {
                 var o = s.All("SELECT number,status,delivery_id FROM invoices WHERE id=@i", r => (N: r.Str(0), S: r.Str(1), D: r.IsDBNull(2) ? 0 : r.Lng(2)), ("i", id)).FirstOrDefault(); if (o.S != PDraft) throw new FinError("الفاتورة دي مش مسودة — مينفعش تتعدّل"); number = o.N; if (status == "نهائية" && o.D != 0 && s.One("SELECT status FROM deliveries WHERE id=@i", ("i", o.D)) as string != DInv) status = PDraft;
@@ -223,7 +225,7 @@ public static partial class Fin
         }
         public static (long Id, string Number) CreateReturn(long invoice, Dictionary<long, double> qtys, DateOnly date, string notes, string status, string user)
         {
-            using var s = new Sess(true); if (Db.IsMssql) s.One("SELECT id FROM invoices WITH (UPDLOCK, HOLDLOCK) WHERE id=@i", ("i", invoice)); var (src, all) = Returnable(s, invoice); var lines = new List<Line>();
+            using var s = new Sess(true); if (Db.IsMssql) s.One("SELECT id FROM invoices WITH (UPDLOCK, HOLDLOCK) WHERE id=@i", ("i", invoice)); var (src, all) = Returnable(s, invoice); if (src.Dt("date") is DateOnly sd && date < sd) throw new FinError($"تاريخ المرتجع ({date:yyyy-MM-dd}) قبل تاريخ الفاتورة ({sd:yyyy-MM-dd})"); var lines = new List<Line>();
             foreach (var l in all) { double q = qtys.GetValueOrDefault(l.L("id")); if (q <= 0) continue; if (q > l.D("left") + .0001) throw new FinError($"الصنف {l.S("code")}: المتاح للمرتجع {l.D("left"):0.##} بس"); lines.Add(new Line { ItemId = l.L("item_id"), Code = l.S("code"), Gs1 = l.S("gs1"), Description = l.S("description"), Size = l.S("size"), Sorting = l.S("sorting"), Color = l.S("color"), Boxes = Q2(q * l.D("bpm")), Qty = q, Price = l.D("unit_price"), Disc = l.D("discount_pct"), Vat = l.D("vat_rate") }); }
             if (lines.Count == 0) throw new FinError("اكتب كمية مرتجعة لصنف واحد على الأقل"); var c = lines.Select(Calc).ToList(); string num = No(s, "invoices", "number", Pre(s, "ret_prefix", "R-"), "ret_next");
             long id = s.Insert("invoices", InvHead(num, date, src.L("customer_id"), src["warehouse_id"] as long?, src.S("payment"), status, T(notes) != "" ? T(notes) : $"مرتجع من الفاتورة {src.S("number")}", Services.CalcTotals(c), user, "return", invoice, null, src.S("channel"), src.S("currency") == "" ? "EGP" : src.S("currency"), src.D("rate") == 0 ? 1 : src.D("rate")));
@@ -233,12 +235,12 @@ public static partial class Fin
         // ------------------------------------------------------------------ استعلام المنصرف / بيان المبيعات / كشف الفروق / الأرشيف
         public static List<Row> Inquiry(string item, DateOnly? d1, DateOnly? d2, string q, string sorting, string status, string channel = "local")
         {
-            var w = new W().And("d.status<>@x", ("x", DCan)).And("p.channel=@ch", ("ch", channel)).From("d.date", d1).To("d.date", d2).Like(T(q), "c.name", "d.number", "d.car", "d.cp_number", "p.number"); if (T(item) != "") w.And("(l.code LIKE @it OR l.description LIKE @it)", ("it", $"%{T(item)}%")); if (sorting != "") w.And("l.sorting=@so", ("so", sorting)); if (status != "") w.And("d.status=@st", ("st", status));
+            var w = new W().And("d.status<>@x", ("x", DCan)).And("p.channel=@ch", ("ch", channel)).From("d.date", d1).To("d.date", d2).Like(T(q), "c.name", "d.number", "d.car", "d.cp_number", "p.number"); w.Like(T(item), "l.code", "l.description"); if (sorting != "") w.And("l.sorting=@so", ("so", sorting)); if (status != "") w.And("d.status=@st", ("st", status));
             using var s = new Sess(); return Rs(s, "did:i de cp pe customer name code size sorting color tone mpb:n boxes:n qty:n status date:d car driver exit_at:t created_at:t exit_by created_by", "SELECT d.id,d.number,d.cp_number,p.number,c.name,l.description,l.code,l.size,l.sorting,l.color,l.tone,l.m_per_box,l.boxes,l.qty,d.status,d.date,d.car,d.driver,d.exit_at,d.created_at,d.exit_by,d.created_by FROM delivery_lines l JOIN deliveries d ON d.id=l.delivery_id JOIN customers c ON c.id=d.customer_id JOIN permits p ON p.id=d.permit_id" + w.Sql + " ORDER BY d.id DESC,l.line_no", w.Ps);
         }
         public static (List<Row> Rows, Row Tot) Statement(DateOnly day, DateOnly from, string q, string channel = "local")
         {
-            using var s = new Sess(); var w = new W().And("p.channel=@ch", ("ch", channel)).And("d.status IN (@a,@b,@c)", ("a", DOut), ("b", DOk), ("c", DInv)).From("d.date", from).To("d.date", day); if (T(q) != "") w.And("c.name LIKE @q", ("q", $"%{T(q)}%"));
+            using var s = new Sess(); var w = new W().And("p.channel=@ch", ("ch", channel)).And("d.status IN (@a,@b,@c)", ("a", DOut), ("b", DOk), ("c", DInv)).From("d.date", from).To("d.date", day); w.Like(T(q), "c.name");
             Row New(string n) { var r = new Row { ["customer"] = n, ["t"] = 0.0, ["c"] = 0.0 }; foreach (var k in Sorts) r["t_" + k] = r["c_" + k] = 0.0; return r; } var by = new Dictionary<long, Row>(); var tot = New("الإجمالي");
             foreach (var x in s.All("SELECT d.customer_id,c.name,d.date,l.sorting,l.qty FROM deliveries d JOIN delivery_lines l ON l.delivery_id=d.id JOIN customers c ON c.id=d.customer_id JOIN permits p ON p.id=d.permit_id" + w.Sql, r => (C: r.Lng(0), N: r.Str(1), D: Date(r, 2), S: r.Str(3), Q: r.Dbl(4)), w.Ps))
             { string k = Services.CanonSorting(x.S); if (!Sorts.Contains(k)) k = "رابع"; if (!by.TryGetValue(x.C, out var r)) by[x.C] = r = New(x.N); foreach (var y in new[] { r, tot }) { y["c_" + k] = y.D("c_" + k) + x.Q; y["c"] = y.D("c") + x.Q; if (x.D == day) { y["t_" + k] = y.D("t_" + k) + x.Q; y["t"] = y.D("t") + x.Q; } } }
@@ -259,6 +261,6 @@ public static partial class Fin
             var w = new W().Like(T(q), "number", "ref", "customer").From("date", d1).To("date", d2); if (cust != "") w.And("customer=@cu", ("cu", cust)); if (gov != "") w.And("governorate=@go", ("go", gov)); using var s = new Sess(); var st = Rs(s, "count:i boxes:n meters:n total:n", "SELECT COUNT(*),COALESCE(SUM(boxes),0),COALESCE(SUM(meters),0),COALESCE(SUM(total),0) FROM archive_deliveries" + w.Sql, w.Ps)[0]; w.And("exit_status LIKE @ex", ("ex", "%خرج%")); st["out"] = s.Num("SELECT COUNT(*) FROM archive_deliveries" + w.Sql, w.Ps);
             var v = new W().Like(T(q), "number", "ref", "customer").From("date", d1).To("date", d2); if (cust != "") v.And("customer=@cu", ("cu", cust)); if (gov != "") v.And("governorate=@go", ("go", gov)); return (Rs(s, "id:i number ref customer governorate date:d boxes:n meters:n before_tax:n total:n exit_status responsible", "SELECT id,number,ref,customer,governorate,date,boxes,meters,before_tax,total,exit_status,responsible FROM archive_deliveries" + v.Sql + " ORDER BY date DESC,id DESC" + Top(2000), v.Ps), st);
         }
-        public static List<string> Distinct(string table, string col) { if (!System.Text.RegularExpressions.Regex.IsMatch(table + col, "^[a-z_]+$")) throw new FinError("عمود مش معروف"); using var s = new Sess(); return s.All($"SELECT DISTINCT {col} FROM {table}", r => r.Str(0)).Where(x => x != "").OrderBy(x => x, StringComparer.Ordinal).ToList(); }
+        public static List<string> Distinct(string table, string col, bool active = false) { if (!System.Text.RegularExpressions.Regex.IsMatch(table + col, "^[a-z_]+$")) throw new FinError("عمود مش معروف"); using var s = new Sess(); return s.All($"SELECT DISTINCT {col} FROM {table}{(active ? " WHERE active=1" : "")}", r => r.Str(0)).Where(x => x != "").OrderBy(x => x, StringComparer.Ordinal).ToList(); }
     }
 }

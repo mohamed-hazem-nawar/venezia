@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         // الشاشة الصغيرة: أسماء الشاشات صفين بس (وبسكرول) والباقي للجدول؛ وأقل من المقاس المقروء يطلع سكرول للنافذة كلها
         MinWidth = 640; MinHeight = 420; var tabs = this.FindControl<ScrollViewer>("TabScroll")!; var body = this.FindControl<DockPanel>("Body")!;
         Content = null; Content = Fit.Scroll(body, 940, 560);
-        SizeChanged += (_, e) => tabs.MaxHeight = e.NewSize.Height < 860 ? 72 : 190;
+        SizeChanged += (_, e) => tabs.MaxHeight = e.NewSize.Height < 600 ? 66 : e.NewSize.Height < 860 ? 98 : 190;
         // لو الاتصال فشل (SQL Server مش موصول/بيانات غلط) → نفتح شاشة الاتصال بدل ما البرنامج يقع.
         try
         {

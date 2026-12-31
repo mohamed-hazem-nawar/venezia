@@ -43,7 +43,7 @@ public class ItemDialog : Window
 
         // ===== الهيدر الكحلي =====
         var hTitle = new TextBlock { Text = ttl, FontSize = 19, FontWeight = FontWeight.Bold, Foreground = Brushes.White };
-        var hSub = new TextBlock { Text = "اكتب بيانات الصنف — الكود مطلوب، والباقي زيّ ما في جدول الأصناف",
+        var hSub = new TextBlock { Text = readOnly ? "عرض بس — للتعديل استخدم زرار ✎ من الجدول" : gs1Only ? "تعديل الباركود بس" : "اكتب بيانات الصنف — الكود مطلوب، والباقي زيّ ما في جدول الأصناف",
                                    FontSize = 12, Foreground = new SolidColorBrush(C("#94A3B8")), Margin = new Thickness(0, 3, 0, 0) };
         var hInner = new StackPanel { Spacing = 0 };
         hInner.Children.Add(hTitle); hInner.Children.Add(hSub);
@@ -129,9 +129,8 @@ public class ItemDialog : Window
 
         if (readOnly)   // معاينة: كل الحقول مقفولة للقراءة بس
         {
-            foreach (var w in _text.Values) w.IsEnabled = false;
-            foreach (var w in _num.Values) w.IsEnabled = false;
-            _active.IsEnabled = false; foreach (var w in _cft.Values) w.IsEnabled = false; foreach (var w in _cfl.Values) w.IsEnabled = false;
+            foreach (var w in _text.Values.Concat(_num.Values).Concat(_cft.Values)) { w.IsReadOnly = true; w.Foreground = new SolidColorBrush(C("#0F172A")); w.Background = new SolidColorBrush(C("#F8FAFC")); w.Watermark = "—"; }
+            _active.IsHitTestVisible = false; _active.Focusable = false; foreach (var w in _cfl.Values) w.IsHitTestVisible = false; return;
         }
     }
 
@@ -145,7 +144,7 @@ public class ItemDialog : Window
     {
         try
         {
-            var v = _text.ToDictionary(k => k.Key, k => (object?)(k.Value.Text ?? "")); foreach (var (k, w) in _num) { double d = Data.Fin.ToNumber(w.Text); if (d < 0) throw new Data.FinError("الأرقام ماينفعش بالسالب"); v[k] = d; } v["active"] = _active.IsChecked == true;
+            var v = _text.ToDictionary(k => k.Key, k => (object?)(k.Value.Text ?? "")); foreach (var (k, w) in _num) { string nt = (w.Text ?? "").Trim(); if (nt != "" && (!nt.Any(char.IsDigit) || nt.Any(char.IsLetter))) throw new Data.FinError($"«{nt}» مش رقم — راجع المتر/الكرتونة والسعر"); double d = Data.Fin.ToNumber(nt); if (d < 0) throw new Data.FinError("الأرقام ماينفعش بالسالب"); v[k] = d; } v["active"] = _active.IsChecked == true;
             var cf = _cft.ToDictionary(k => "item:" + k.Key, k => (k.Value.Text ?? "").Trim()); foreach (var (l, w) in _cfl) cf["item:" + l] = w.SelectedItem as string ?? ""; Data.Fin.Sa.SaveItem(_itemId, v, cf, Session.Name); Saved = true; Close();
         }
         catch (Data.FinError e) { _err.Text = e.Message; }

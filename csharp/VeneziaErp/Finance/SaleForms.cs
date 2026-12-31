@@ -69,6 +69,8 @@ public sealed class SaleGrid : StackPanel
     public void Set(IEnumerable<Row> lines) { _rows.Clear(); _body.Children.Clear(); foreach (var l in lines) Add(l); if (!_ro) { Add(); if (_rows.Count == 1) { Add(); Add(); } } Total(); }
     public List<Sa.Line> Lines() => _rows.Where(r => r.L.Code != "").Select(r => r.L).ToList();
     public bool Pending => _rows.Any(r => (r.Code.Text ?? "").Trim() != r.L.Code);
+    /// <summary>أول خانة رقم مكتوب فيها حروف (كانت بتتحسب صفر من غير ما حد ياخد باله).</summary>
+    public string BadNumber { get { foreach (var r in _rows.Where(r => r.L.Code != "")) foreach (var (n, t) in new[] { ("الكراتين", r.Boxes), ("الأمتار", r.Qty), ("السعر", r.Price), ("الخصم", r.Disc) }) if ((t.Text ?? "").Trim() is var x && x != "" && (!x.Any(char.IsDigit) || x.Any(char.IsLetter))) return $"الصنف {r.L.Code}: {n} مكتوب «{x}» مش رقم"; return ""; } }
 }
 
 /// <summary>هيكل نافذة المستند: عنوان + أزرار + بيانات + أصناف + ملخص على الجنب.</summary>
@@ -86,10 +88,10 @@ public abstract class SaleWin : Window
         void Lay(double w) { bool nar = w < 1180; Avalonia.Controls.Grid.SetColumn(Side, nar ? 0 : 1); Avalonia.Controls.Grid.SetRow(Side, nar ? 1 : 0); Side.Width = nar ? double.NaN : 300; Side.Margin = nar ? new Thickness(0, 11, 0, 0) : new Thickness(14, 0, 0, 0); Avalonia.Controls.Grid.SetColumn(Btns, w < 1000 ? 0 : 1); Avalonia.Controls.Grid.SetRow(Btns, w < 1000 ? 1 : 0); } Lay(Width); SizeChanged += (_, e) => Lay(e.NewSize.Width);
         Grid_.Changed = Recalc; Grid_.Warn = m => Err.Text = m; KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); else if (e.Key == Key.F2 && !e.Handled && Grid_.IsEnabled && !RO) { e.Handled = true; _ = Grid_.Find(""); } };
     }
-    protected bool RO; protected static Border Card(Control c) => new() { Background = Brushes.White, BorderBrush = Ui.C("#E2E8F0"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(15), Child = c };
+    string _zero = ""; protected bool RO; protected static Border Card(Control c) => new() { Background = Brushes.White, BorderBrush = Ui.C("#E2E8F0"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(15), Child = c };
     protected void Sum(string k, string v) { if (_sum.TryGetValue(k, out var t)) t.Text = v; } protected abstract void Recalc();
     /// <summary>حفظ: الغلط بيظهر جوه النافذة والداتا ماتضيعش.</summary>
-    protected bool Try(Action f) { Err.Text = ""; try { if (Grid_.Pending) throw new FinError("فيه كود صنف مكتوب ولسه متأكدش — دوس Enter عليه أو امسحه."); f(); return true; } catch (FinError e) { Err.Text = e.Message; } catch (Exception e) { Err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; } return false; }
+    protected bool Try(Action f) { Err.Text = ""; try { if (Grid_.Pending) throw new FinError("فيه كود صنف مكتوب ولسه متأكدش — دوس Enter عليه أو امسحه."); if (Grid_.BadNumber is var bn && bn != "") throw new FinError(bn); string z = string.Join("، ", Grid_.Lines().Where(l => l.Qty > 0 && l.Price == 0).Select(l => l.Code)); if (z != "" && _zero != z) { _zero = z; throw new FinError($"⚠ أصناف سعرها صفر: {z}\nلو ده مقصود (عينة مثلاً) دوس الحفظ تاني."); } f(); return true; } catch (FinError e) { Err.Text = e.Message; } catch (Exception e) { Err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; } return false; }
     protected sealed class Cust
     {
         public readonly Dictionary<string, long> Ids = new(); public readonly Ui.Combo Box; public Cust(bool export, long cur) { foreach (var c in Sa.Customers(export, "", true)) Put(c); if (cur != 0 && !Ids.ContainsValue(cur)) Put(Sa.Customer(cur)); Box = new Ui.Combo(() => Ids.Keys, Ids.FirstOrDefault(x => x.Value == cur).Key ?? "", "اكتب اسم العميل أو الوكيل للبحث…", "اختار العميل / الوكيل"); }

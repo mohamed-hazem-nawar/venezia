@@ -35,6 +35,7 @@ public static class Fit
                 if (w is MainWindow) { if (w.Width > sw || w.Height > sh || sw < 1500) w.WindowState = WindowState.Maximized; return; }
                 bool big = w.Bounds.Width > sw || w.Bounds.Height > sh; w.MaxWidth = Math.Min(w.MaxWidth, sw); w.MaxHeight = Math.Min(w.MaxHeight, sh);
                 if (big) { if (w.Width > sw) w.Width = sw; if (w.Height > sh) w.Height = sh; w.Position = new PixelPoint(s.WorkingArea.X + 4, s.WorkingArea.Y + 4); }
+                else { var a = s.WorkingArea; int pw = (int)(w.Bounds.Width * k), ph = (int)((w.Bounds.Height + 34) * k), x = Math.Max(a.X, Math.Min(w.Position.X, a.Right - pw)), y = Math.Max(a.Y, Math.Min(w.Position.Y, a.Bottom - ph)); if (x != w.Position.X || y != w.Position.Y) w.Position = new PixelPoint(x, y); }   // نافذة صغيرة نازلة تحت الشاشة
             }
             catch { /* شاشة من غير بيانات */ }
         });

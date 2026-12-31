@@ -125,11 +125,12 @@ public static partial class Fin
         public W From(string col, DateOnly? d) => d == null ? this : And($"{col}>=@d1", ("d1", d));
         public W To(string col, DateOnly? d) => d == null ? this : And($"{col}<=@d2", ("d2", d));
 /// <summary>بحث: أ/إ/آ = ا، ى = ي، ة = ه، والأرقام العربي = الإنجليزي (نفس FilterTable.Fold).</summary>
+        int _lk;
         public W Like(string? q, params string[] cols)
         {
-            string f = FilterTable.Fold(q); if (f == "") return this; if (f.IndexOfAny(new[] { 'ا', 'ي', 'ه' }) < 0) return And("(" + string.Join(" OR ", cols.Select(c => c + " LIKE @q")) + ")", ("q", $"%{f}%"));
-            var m = new[] { ("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه") }; var ps = m.SelectMany((x, i) => new[] { ("qf" + i, (object?)x.Item1), ("qt" + i, (object?)x.Item2) }).Append(("q", $"%{f}%")).ToArray();
-            string N(string c) { for (int i = 0; i < m.Length; i++) c = $"REPLACE({c},@qf{i},@qt{i})"; return c; } return And("(" + string.Join(" OR ", cols.Select(c => N(c) + " LIKE @q")) + ")", ps);
+            string f = FilterTable.Fold(q), k = _lk == 0 ? "" : "_" + _lk; if (f == "") return this; _lk++; if (f.IndexOfAny(new[] { 'ا', 'ي', 'ه' }) < 0) return And("(" + string.Join(" OR ", cols.Select(c => $"{c} LIKE @q{k}")) + ")", ("q" + k, $"%{f}%"));
+            var m = new[] { ("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه") }; var ps = m.SelectMany((x, i) => new[] { ($"qf{i}{k}", (object?)x.Item1), ($"qt{i}{k}", (object?)x.Item2) }).Append(("q" + k, $"%{f}%")).ToArray();
+            string N(string c) { for (int i = 0; i < m.Length; i++) c = $"REPLACE({c},@qf{i}{k},@qt{i}{k})"; return c; } return And("(" + string.Join(" OR ", cols.Select(c => $"{N(c)} LIKE @q{k}")) + ")", ps);
         }
         public string Sql => _w.Count == 0 ? "" : " WHERE " + string.Join(" AND ", _w);
         public (string, object?)[] Ps => _p.ToArray();

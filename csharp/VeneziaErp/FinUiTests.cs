@@ -26,7 +26,7 @@ static partial class FinUiTests
     static IEnumerable<T> All<T>(ILogical? r = null) where T : class => (r ?? Host).GetLogicalDescendants().OfType<T>();
     static Button B(string t, ILogical? r = null, bool exact = false) => All<Button>(r).First(b => b.Content is string s && (exact ? s == t : s.Contains(t)) && b.IsEffectivelyVisible);
     static bool Has(string t) => All<Button>().Any(b => b.Content is string s && s.Contains(t)); static void Raise(Button b) { if (!b.IsEffectivelyEnabled) throw new Exception("الزرار مقفول: " + b.Content); b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); }
-    static void Click(string t, ILogical? r = null) => Raise(B(t, r));
+    static void Click(string t, ILogical? r = null) { if (r == null && Host.Children.OfType<FinPage>().FirstOrDefault() is { } fp) { fp.Tools.IsVisible = true; Pump(); } Raise(B(t, r)); }
     static string Kp(int i) => ((TextBlock)((StackPanel)((DockPanel)((Border)P.Kpi.Children[i]).Child!).Children[1]).Children[0]).Text!.Replace("\u200E", ""); static double Kn(int i) => double.Parse(Kp(i));
     /// <summary>الحقل بالعنوان بتاعه (Fields).</summary>
     static Control F(string label, ILogical? r = null) => All<StackPanel>(r).First(s => s.Children.Count == 2 && s.Children[0] is TextBlock t && t.Text == label).Children[1] as Control ?? throw new Exception(label);

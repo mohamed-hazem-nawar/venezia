@@ -72,12 +72,15 @@ public static partial class Fin
             foreach (var r in ReadRows(path, ItemHead.Concat(new[] { "كود", "GS1", "الاسم", "التصنيف", "السعه المترية", "السعة المترية", "السعر (ج.م)", "حد الطلب", "الحد الأدنى", "تاريخ الإضافة" }).ToArray()))
             {
                 string code = r.T("كود الصنف", "كود"); if (code == "") { o.Errors.Add($"سطر {r.N}: كود الصنف فاضي"); continue; } if (!seen.Add(code)) o.Errors.Add($"سطر {r.N}: الكود {code} متكرر في الملف (هياخد آخر سطر)");
-                string gs = r.T("باركود GS1", "GS1"), nm = r.T("اسم الصنف", "الاسم"), sz = r.T("المقاس"), cat = r.T("الفئة العامة"), kd = r.T("النوع", "التصنيف"), so = Services.CanonSorting(r.T("الفرز")), sp = r.T("مواصفات التسعير"), co = r.T("اللون"), ad = Cut(r.T("تاريخ الإضافة"), 16); double ti = r.F("البلاطات"), me = r.F("المتر", "السعه المترية", "السعة المترية"), pr = r.F("السعر", "السعر (ج.م)"), us = r.F("السعر بالدولار", "سعر التصدير"), mi = r.F("حد الطلب (م2)", "حد الطلب", "الحد الأدنى"); bool on = r.T("الحالة") != "معطل", old = have.TryGetValue(code, out var h);
+                string gs = r.T("باركود GS1", "GS1"), nm = r.T("اسم الصنف", "الاسم"), sz = r.T("المقاس"), cat = r.T("الفئة العامة"), kd = r.T("النوع", "التصنيف"), so = Services.CanonSorting(r.T("الفرز")), sp = r.T("مواصفات التسعير"), co = r.T("اللون"), ad = Cut(r.T("تاريخ الإضافة"), 16); string? nx = null; foreach (var nc in new[] { "البلاطات", "المتر", "السعه المترية", "السعة المترية", "السعر", "السعر (ج.م)", "السعر بالدولار", "سعر التصدير", "حد الطلب (م2)", "حد الطلب", "الحد الأدنى" }) if (r.T(nc) is var nt && nt != "" && (!nt.Any(char.IsDigit) || nt.StartsWith('-'))) nx = $"{nc} = «{nt}»"; if (nx != null) { o.Errors.Add($"سطر {r.N}: رقم غلط ({nx}) — السطر اتساب"); continue; } double ti = r.F("البلاطات"), me = r.F("المتر", "السعه المترية", "السعة المترية"), pr = r.F("السعر", "السعر (ج.م)"), us = r.F("السعر بالدولار", "سعر التصدير"), mi = r.F("حد الطلب (م2)", "حد الطلب", "الحد الأدنى"); bool on = r.T("الحالة") != "معطل", old = have.TryGetValue(code, out var h);
                 if (!old && nm == "") { o.Errors.Add($"سطر {r.N}: صنف جديد ({code}) من غير اسم"); continue; } o.Preview.Add($"{(old ? "✎ تحديث" : "＋ جديد")}: {code} — {(nm != "" ? nm : h.N)}" + (pr != 0 ? $" — {M(pr)} ج.م" : "") + (us != 0 ? $" — $ {M(us)}" : "")); if (old) o.Updated++; else o.New++;
                 if (!apply) { if (!old) have[code] = (0, nm); continue; }
                 if (!old) { have[code] = (s.Insert("items", ItemCols(code, gs, nm, sz, cat, kd, so, sp, co, ti, me, pr, on, us, mi, ad, "")), nm); continue; }
                 if (pr != 0) Price(s, h.I, pr, "استيراد من Excel", Session.Name, b);
-                s.Exec("UPDATE items SET gs1=@g,name=@n,size=@z,category=@c,kind=@k,sorting=@so,pricing_spec=@sp,color=@co,tiles_per_box=@t,meters_per_box=@m,active=@a,added_at=@ad" + (us != 0 ? ",price_usd=@u" : "") + (mi != 0 ? ",min_stock=@mi" : "") + " WHERE id=@i", ("g", gs), ("n", nm != "" ? nm : h.N), ("z", sz), ("c", cat), ("k", kd), ("so", so), ("sp", sp), ("co", co), ("t", ti), ("m", me), ("a", on), ("ad", ad), ("u", us), ("mi", mi), ("i", h.I));
+                // صنف موجود: العمود الناقص أو الخانة الفاضية ماتمسحش البيانات القديمة
+                var set = new List<string>(); var ps = new List<(string, object?)> { ("i", h.I) }; void U(string c, object? v, bool on2) { if (!on2) return; set.Add($"{c}=@{c}"); ps.Add((c, v)); }
+                U("gs1", gs, gs != ""); U("name", nm, nm != ""); U("size", sz, sz != ""); U("category", cat, cat != ""); U("kind", kd, kd != ""); U("sorting", so, r.T("الفرز") != ""); U("pricing_spec", sp, sp != ""); U("color", co, co != ""); U("tiles_per_box", ti, ti != 0); U("meters_per_box", me, me != 0); U("active", on, r.T("الحالة") != ""); U("added_at", ad, ad != ""); U("price_usd", us, us != 0); U("min_stock", mi, mi != 0);
+                if (set.Count > 0) s.Exec("UPDATE items SET " + string.Join(",", set) + " WHERE id=@i", ps.ToArray());
             }
             if (apply) s.Commit(); return o;
         }
@@ -96,8 +99,16 @@ public static partial class Fin
         }
         public static ImpResult ImportPrices(string path, bool apply)
         {
-            var o = new ImpResult(); using var s = new Sess(true); string b = Batch(); foreach (var r in ReadRows(path, "كود الصنف", "السعر الجديد", "كود", "السعر"))
-            { string c = r.T("كود الصنف", "كود", "الكود", "code"); if (c == "" || Blank(r.Pick("السعر الجديد", "السعر", "price", "new_price"))) continue; double p = Q2(r.F("السعر الجديد", "السعر", "price", "new_price")); var it = s.All("SELECT id,code,name,price FROM items WHERE code=@c OR gs1=@c", x => (I: x.Lng(0), C: x.Str(1), N: x.Str(2), P: Q2(x.Dbl(3))), ("c", c)).FirstOrDefault(); if (it.C == null) { o.Errors.Add($"سطر {r.N}: الكود {c} مش موجود في الأصناف"); continue; } if (p < 0) { o.Errors.Add($"سطر {r.N}: السعر بالسالب"); continue; } if (it.P == p) continue; o.Updated++; o.Preview.Add($"✎ {it.C} — {it.N}: {M(it.P)} ← {M(p)}"); if (apply) Price(s, it.I, p, "استيراد من Excel", Session.Name, b); }
+            var o = new ImpResult(); using var s = new Sess(true); string b = Batch(); var by = new Dictionary<string, (long I, string C, string N, double P)>(); var gs = new Dictionary<string, (long I, string C, string N, double P)>();
+            foreach (var (it, g) in s.All("SELECT id,code,name,price,gs1 FROM items ORDER BY id", x => ((I: x.Lng(0), C: x.Str(1), N: x.Str(2), P: Q2(x.Dbl(3))), x.Str(4)))) { by.TryAdd(it.C, it); if (g != "") gs.TryAdd(g, it); } var seen = new Dictionary<long, int>();
+            foreach (var r in ReadRows(path, "كود الصنف", "السعر الجديد", "كود", "السعر"))
+            {
+                string c = r.T("كود الصنف", "كود", "الكود", "code"); var raw = r.Pick("السعر الجديد", "السعر", "price", "new_price"); if (c == "" || Blank(raw)) continue;
+                if (!by.TryGetValue(c, out var it) && !gs.TryGetValue(c, out it)) { o.Errors.Add($"سطر {r.N}: الكود {c} مش موجود في الأصناف"); continue; }
+                if (raw is string rs && !rs.Any(char.IsDigit)) { o.Errors.Add($"سطر {r.N}: السعر «{rs}» مش رقم ({c})"); continue; } double p = Q2(ToNumber(raw)); if (p < 0) { o.Errors.Add($"سطر {r.N}: السعر بالسالب ({c})"); continue; }
+                if (seen.TryGetValue(it.I, out int was)) { o.Errors.Add($"سطر {r.N}: الكود {c} متكرر (سطر {was}) — اتاخد أول سطر"); continue; } seen[it.I] = r.N; if (it.P == p) continue;
+                o.Updated++; o.Preview.Add($"✎ {it.C} — {it.N}: {M(it.P)} ← {M(p)}{(p == 0 ? "  ⚠ صفر" : "")}"); if (apply) Price(s, it.I, p, "استيراد من Excel", Session.Name, b);
+            }
             if (apply) s.Commit(); return o;
         }
 
@@ -112,10 +123,16 @@ public static partial class Fin
         static (string, object?)[] CIns(string name, string tax, string rt, string extra, string gov, string addr, string phone, string notes, bool active, double lim, string nick, string code, string since, string kind, string country, string cc) => new (string, object?)[] { ("name", name), ("tax_id", tax), ("receiver_type", rt), ("extra", extra), ("governorate", gov), ("address", addr), ("phone", phone), ("notes", notes), ("active", active), ("credit_limit", lim), ("nickname", nick), ("old_code", code), ("since", since), ("kind", kind), ("country", country), ("country_code", cc) };
         public static long SaveCustomer(long id, Func<string, string> v, double limit, bool active, string rtype, Dictionary<string, string> cf, string user)
         {
-            string n = T(v("name")); if (n == "") throw new FinError("الاسم مطلوب"); if (limit < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true);
+            string n = T(v("name")); if (n == "") throw new FinError("الاسم مطلوب"); if (T(v("tax_id")).Any(char.IsLetter)) throw new FinError("الرقم الضريبي / القومي لازم أرقام بس"); if (T(v("phone")).Any(char.IsLetter)) throw new FinError("التليفون فيه حروف"); if (limit < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true);
             if (id == 0) id = s.Insert("customers", CIns(n, T(v("tax_id")), rtype, Dump(cf), T(v("city")), T(v("address")), T(v("phone")), T(v("notes")), active, limit, T(v("nickname")), "", T(v("since")), "local", "", ""));
             else s.Exec("UPDATE customers SET name=@n,tax_id=@t,receiver_type=@r,governorate=@g,address=@a,phone=@p,notes=@o,active=@ac,credit_limit=@l,since=@s,nickname=@k,extra=@x WHERE id=@i", ("n", n), ("t", T(v("tax_id"))), ("r", rtype), ("g", T(v("city"))), ("a", T(v("address"))), ("p", T(v("phone"))), ("o", T(v("notes"))), ("ac", active), ("l", limit), ("s", T(v("since"))), ("k", T(v("nickname"))), ("x", Dump(cf)), ("i", id));
             s.Commit(); Audit("حفظ عميل", n, "", user); return id;
+        }
+        /// <summary>تنبيه قبل الحفظ (مش منع): اسم أو رقم ضريبي متسجل قبل كده، أو عدد أرقام غير 9/14.</summary>
+        public static string CustomerWarn(long id, string name, string tax)
+        {
+            name = T(name); tax = T(tax); var w = new List<string>(); using var s = new Sess(); foreach (var (n, x) in s.All("SELECT name,tax_id FROM customers WHERE kind<>'export' AND id<>@i", r => (r.Str(0), r.Str(1)), ("i", id))) { if (FilterTable.Fold(n) == FilterTable.Fold(name)) w.Add($"• فيه عميل بنفس الاسم: {n}"); else if (tax != "" && x == tax) w.Add($"• الرقم الضريبي ده متسجل للعميل: {n}"); }
+            int d = tax.Count(char.IsDigit); if (tax != "" && d is not (9 or 14)) w.Add($"• الرقم مكتوب {d} رقم — المفروض 9 للشركة أو 14 للرقم القومي"); return string.Join("\n", w.Take(5));
         }
         public static int BulkCredit(string gov, double lim, string user) { if (lim < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true); int n = s.Exec("UPDATE customers SET credit_limit=@l WHERE kind<>'export'" + (T(gov) != "" ? " AND governorate=@g" : ""), ("l", lim), ("g", T(gov))); s.Commit(); Audit("حد ائتمان جماعي", T(gov) == "" ? "كل العملاء" : T(gov), $"{n} عميل — {M(lim)}", user); return n; }
         public static readonly string[] CustHead = { "اسم العميل", "اسم الشهرة", "الرقم الضريبي", "نوع المستلم", "المحافظة", "العنوان", "التليفون", "الكود القديم" };
