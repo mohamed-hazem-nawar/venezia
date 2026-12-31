@@ -61,7 +61,7 @@ public sealed class FinPage : UserControl
     public string Query => (Q?.Text ?? "").Trim(); public DateOnly? D1 => Dr?.D1; public DateOnly? D2 => Dr?.D2;
     public FinPage Search(string ph) { Q = new TextBox { Watermark = "🔍 " + ph, Width = 330, Margin = new Thickness(0, 0, 10, 7) }; Q.TextChanged += (_, _) => { _t.Stop(); _t.Start(); }; Filter.Children.Add(Q); return this; }
     public FinPage Dates(int back, bool all = false) { Dr = new DateRange(back, all, () => Reload()); Dr.Margin = new Thickness(0, 0, 0, 7); Filter.Children.Add(Dr); return this; }
-    public T AddFilter<T>(string label, T c) where T : Control { if (label != "") { var l = Ui.Text(label + " ", bold: true); l.Margin = new Thickness(0, 0, 4, 7); Filter.Children.Add(l); } c.Margin = new Thickness(0, 0, 10, 7); Filter.Children.Add(c); return c; }
+    public T AddFilter<T>(string label, T c) where T : Control { if (label == "") { c.Margin = new Thickness(0, 0, 10, 7); Filter.Children.Add(c); return c; } var l = Ui.Text(label + " ", bold: true); l.Margin = new Thickness(0, 0, 4, 0); l.VerticalAlignment = VerticalAlignment.Center; Filter.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 7), Children = { l, c } }); return c; }   // الاسم مع خانته: مايتفصلوش على سطرين
     public FinPage FilterRow() { (_head ?? Root).Children.Add(Filter); return this; }
     /// <summary>شريط يتثبّت أعلى الترويسة (زي أشرطة الـsub-tabs في الشؤون/المخازن) — بدل Root.Children.Insert(0,…) عشان يفضل ثابت فوق مع الترويسة.</summary>
     public void TopBar(Control c) => (_head ?? Root).Children.Insert(0, c);

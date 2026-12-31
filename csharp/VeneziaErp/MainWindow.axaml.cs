@@ -159,7 +159,7 @@ public partial class MainWindow : Window
         }
         if (Session.Current != null)
         {
-            var u = new Button { Content = $"👤 {(Session.Current.FullName != "" ? Session.Current.FullName : Session.Name)} — خروج ⏻", Margin = new Avalonia.Thickness(0, 0, 6, 6) };
+            var u = new Button { Content = $"👤 {(Session.Current.FullName != "" ? Session.Current.FullName : Session.Name)} — خروج ↩", Margin = new Avalonia.Thickness(0, 0, 6, 6) };
             u.Classes.Add("tab"); u.Click += async (_, _) => { if (await ConfirmAsync("تسجيل خروج", "متأكد إنك عايز تخرج من حسابك؟")) SignOut("خروج"); }; bar.Children.Add(u);
         }
     }
