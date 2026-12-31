@@ -413,7 +413,7 @@ class SettingsPage(QWidget):
         self.w["ci_prefix"] = QLineEdit(sv.get_setting("ci_prefix", "CM")); f2.addRow("بادئة إذن وارد الصندوق (مثلاً CM)", self.w["ci_prefix"])
         self.civnext = QSpinBox(); self.civnext.setRange(1, 99_999_999); self.civnext.setValue(int(sv.get_setting("ci_next", "1") or 1)); f2.addRow("رقم إذن وارد الصندوق الجاي", self.civnext)
         self.vat = QSpinBox(); self.vat.setRange(0, 30); self.vat.setValue(int(float(sv.get_setting("vat_rate", "14")))); self.vat.setSuffix(" %"); f2.addRow("ضريبة القيمة المضافة (على الكل)", self.vat)
-        self.idle = QSpinBox(); self.idle.setRange(0, 240); self.idle.setValue(int(sv.get_setting("idle_logout_min", "15") or 15)); self.idle.setSuffix(" دقيقة")
+        self.idle = QSpinBox(); self.idle.setRange(0, 240); self.idle.setValue(int(sv.get_setting("idle_logout_min", "60") or 60)); self.idle.setSuffix(" دقيقة")
         self.idle.setSpecialValueText("مقفول"); f2.addRow("خروج أوتوماتيك لو الجهاز ساب من غير شغل", self.idle)
         v.addWidget(g2)
         h = QHBoxLayout(); h.addWidget(theme.btn("حفظ الإعدادات", "primary", self.save)); h.addStretch(); v.addLayout(h)

@@ -667,8 +667,8 @@ class MainWindow(QMainWindow):
         return False
 
     def _check_idle(self):
-        try: mins = int(sv.get_setting("idle_logout_min", "15") or 15)
-        except ValueError: mins = 15
+        try: mins = int(sv.get_setting("idle_logout_min", "60") or 60)
+        except ValueError: mins = 60
         if any(type(w).__name__ == "_KioskWindow" and w.isVisible() for w in QApplication.topLevelWidgets()):
             self._last_act = self._time.monotonic(); return          # محطة الكارت بتفضل ساعات من غير حركة
         if mins > 0 and self._time.monotonic() - self._last_act > mins * 60:

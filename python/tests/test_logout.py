@@ -41,6 +41,6 @@ def test_idle(client):
     login(c)
     def back(m):
         with c.session_transaction() as s: s["last"] = time.time() - m * 60
-    back(14); assert "logout" not in (c.get("/").headers.get("Location") or "")
-    back(20); assert "logout" in c.get("/").headers["Location"]
-    back(20); sv.set_settings({"idle_logout_min": "0"}); assert "logout" not in (c.get("/").headers.get("Location") or "")
+    back(55); assert "logout" not in (c.get("/").headers.get("Location") or "")
+    back(65); assert "logout" in c.get("/").headers["Location"]
+    back(65); sv.set_settings({"idle_logout_min": "0"}); assert "logout" not in (c.get("/").headers.get("Location") or "")

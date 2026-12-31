@@ -86,8 +86,8 @@ def _require(perm=None):
 
 def idle_minutes():
     """دقايق الخمول قبل الخروج الأوتوماتيك — نفس إعداد البرنامج (0 = مقفول)."""
-    try: return int(sv.get_setting("idle_logout_min", "15") or 15)
-    except ValueError: return 15
+    try: return int(sv.get_setting("idle_logout_min", "60") or 60)
+    except ValueError: return 60
 
 
 def _idle_check():
