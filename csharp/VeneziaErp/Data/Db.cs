@@ -192,6 +192,11 @@ public static class Db
             id INTEGER PRIMARY KEY, at TEXT, delivery_id INTEGER, delivery_line_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '',
             old_boxes REAL DEFAULT 0, new_boxes REAL DEFAULT 0, reason TEXT DEFAULT '', user TEXT DEFAULT '', status TEXT DEFAULT '', decided_by TEXT DEFAULT '', decided_at TEXT,
             place TEXT DEFAULT '', mgr TEXT DEFAULT '', mgr_by TEXT DEFAULT '', mgr_at TEXT, note TEXT DEFAULT '', seen INTEGER DEFAULT 0);";
+        yield return @"CREATE TABLE IF NOT EXISTS transfer_requests(
+            id INTEGER PRIMARY KEY, number TEXT DEFAULT '', at TEXT, from_id INTEGER, to_id INTEGER, notes TEXT DEFAULT '', user TEXT DEFAULT '', status TEXT DEFAULT '',
+            loc TEXT DEFAULT '', loc_by TEXT DEFAULT '', loc_at TEXT, exp TEXT DEFAULT '', exp_by TEXT DEFAULT '', exp_at TEXT, reason TEXT DEFAULT '', done_at TEXT, seen INTEGER DEFAULT 0);";
+        yield return @"CREATE TABLE IF NOT EXISTS transfer_lines(
+            id INTEGER PRIMARY KEY, request_id INTEGER, item_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '', boxes REAL DEFAULT 0, qty REAL DEFAULT 0, from_before REAL DEFAULT 0, to_before REAL DEFAULT 0);";
         yield return @"CREATE TABLE IF NOT EXISTS account_nodes(
             id INTEGER PRIMARY KEY, name TEXT DEFAULT '', kind TEXT DEFAULT 'main', parent_id INTEGER, active INTEGER DEFAULT 1,
             sort INTEGER DEFAULT 0);";

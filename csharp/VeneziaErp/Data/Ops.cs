@@ -133,10 +133,19 @@ public static partial class Fin
         public static void Transfer(long item, long fromWid, long toWid, double qty, double boxes, string user, DateOnly date, string notes)
         {
             if (item == 0) throw new FinError("اختار الصنف"); if (fromWid == 0 || toWid == 0) throw new FinError("اختار المخزن المصدر والهدف"); if (fromWid == toWid) throw new FinError("المخزن المصدر والهدف لازم يكونوا مختلفين"); if (qty < 0 || boxes < 0 || qty == 0 && boxes == 0) throw new FinError("اكتب الكمية");
-            using var s = new Sess(true); bool src = CountsOnly(s, fromWid), dst = CountsOnly(s, toWid); var (oq, ob) = TakeOut(s, item, fromWid, qty, boxes, src); double n = ob != 0 ? ob : oq; var (iq, ib) = dst ? (n, n) : src ? (0.0, n) : (oq, ob);       // مخزن العدد: الكمية = العدد
-            double cost = src && dst ? Cost.AvgOf(s, item, fromWid) : 0; string nt = string.IsNullOrWhiteSpace(notes) ? "تحويل بين المخازن" : notes.Trim();
-            Ins(s, date, item, fromWid, -oq, -ob, "تحويل صادر", nt, user); Ins(s, date, item, toWid, iq, ib, "تحويل وارد", nt, user, cost: cost); s.Commit();
+            if (Tr.Needs(fromWid, toWid)) throw new FinError("التحويل من أو إلى مخزن التصدير لازم طلب وموافقة المبيعات المحلية والتصدير");
+            using var s = new Sess(true); Pair(s, item, fromWid, toWid, qty, boxes, user, date, notes); s.Commit();
         }
+        static double Pair(Sess s, long item, long fromWid, long toWid, double qty, double boxes, string user, DateOnly date, string notes)
+        {
+            bool src = CountsOnly(s, fromWid), dst = CountsOnly(s, toWid); var (oq, ob) = TakeOut(s, item, fromWid, qty, boxes, src); double n = ob != 0 ? ob : oq; var (iq, ib) = dst ? (n, n) : src ? (0.0, n) : (oq, ob);       // مخزن العدد: الكمية = العدد
+            double cost = src && dst ? Cost.AvgOf(s, item, fromWid) : 0; string nt = string.IsNullOrWhiteSpace(notes) ? "تحويل بين المخازن" : notes.Trim();
+            Ins(s, date, item, fromWid, -oq, -ob, "تحويل صادر", nt, user); Ins(s, date, item, toWid, iq, ib, "تحويل وارد", nt, user, cost: cost); return oq;
+        }
+        internal static void CheckOut(Sess s, long item, long wid, double boxes) => TakeOut(s, item, wid, 0, boxes, CountsOnly(s, wid));
+        internal static (double Qty, double From, double To) MoveOver(Sess s, long item, long from, long to, double boxes, string user, string notes) { double f = StockOf(s, item, from).B, t = StockOf(s, item, to).B; return (Pair(s, item, from, to, 0, boxes, user, Today, notes), f, t); }
+        /// <summary>كذا صنف مرة واحدة: كلهم أو ولا واحد.</summary>
+        public static void TransferAll(List<Tr.Ln> lines, long from, long to, string user, string notes) { if (from == to) throw new FinError("المخزن المصدر والهدف لازم يكونوا مختلفين"); if (Tr.Needs(from, to)) throw new FinError("التحويل ده لازم موافقات"); using var s = new Sess(true); foreach (var l in lines) Pair(s, l.Item, from, to, 0, l.Boxes, user, Today, notes); s.Commit(); }
 
         /// <summary>آخر 300 حركة تحويل بين المخازن (للعرض) — صادر/وارد، بالقيم المطلقة.</summary>
         /// <summary>إذن تحويل: آخر تحويل لنفس الصنف (للطباعة).</summary>

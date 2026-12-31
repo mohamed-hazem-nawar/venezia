@@ -34,7 +34,7 @@ public partial class MainWindow
     List<Row>? SelN(FinPage p, string msg = "حدّد موظف واحد على الأقل من الجدول.") { var l = Sel(p); if (l.Count > 0) return l; Say(msg); return null; }
     Button Bf(string text, string kind, Func<Task> f) => Ui.Btn(text, kind, () => Safe(f));
     async Task<bool> Fm(FinPage? p, string title, Action<Fields> build, Func<Fields, string> save, string hint = "", int cols = 2, double w = 640, string btn = "💾 حفظ")
-    { string m = ""; var f = new Fields(cols); build(f); var d = new Form(title, w, btn, () => { m = save(f); return Task.CompletedTask; }); if (hint != "") d.Body.Children.Add(Ui.Hint(hint)); d.Body.Children.Add(f); if (!await ShowForm(d)) return false; p?.Reload(); if (m != "") Say(m); return true; }
+    { string m = ""; var f = new Fields(cols); build(f); var d = btn == "تمام" ? new Form(title, w, "", null) : new Form(title, w, btn, () => { m = save(f); return Task.CompletedTask; }); if (hint != "") d.Body.Children.Add(Ui.Hint(hint)); d.Body.Children.Add(f); if (!await ShowForm(d)) return false; p?.Reload(); if (m != "") Say(m); return true; }
     async Task SaveX(string name, Action<string> write) { var f = await SavePath(name); if (f == null) return; write(f); OpenFile(f); Say("اتحفظ الملف ✓"); }
     Button ImpB(FinPage p, string page, Func<string, bool, Fin.ImpResult> imp, string text) { var b = ImportBtns(p, page, imp, Array.Empty<string>(), Array.Empty<object>(), Array.Empty<string>())[1]; b.Content = text; return b; }
     Button TplB(string name, string[] head, params object?[][] rows) => Bf("📄 قالب فاضي", "excel", () => SaveX(name, f => Hd.Write(f, new Hd.Sheet("قالب", head, rows.ToList()))));

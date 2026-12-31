@@ -1071,6 +1071,47 @@ CREATE TABLE qty_requests (
 
 --GO--
 
+IF OBJECT_ID(N'transfer_requests', N'U') IS NULL
+CREATE TABLE transfer_requests (
+	id INTEGER NOT NULL IDENTITY, 
+	number NVARCHAR(30) NOT NULL, 
+	at DATETIME NOT NULL, 
+	from_id INTEGER NOT NULL, 
+	to_id INTEGER NOT NULL, 
+	notes NVARCHAR(300) NOT NULL, 
+	[user] NVARCHAR(60) NOT NULL, 
+	status NVARCHAR(30) NOT NULL, 
+	loc NVARCHAR(5) NOT NULL, 
+	loc_by NVARCHAR(60) NOT NULL, 
+	loc_at DATETIME NULL, 
+	exp NVARCHAR(5) NOT NULL, 
+	exp_by NVARCHAR(60) NOT NULL, 
+	exp_at DATETIME NULL, 
+	reason NVARCHAR(300) NOT NULL, 
+	done_at DATETIME NULL, 
+	seen INTEGER NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (number)
+);
+
+--GO--
+
+IF OBJECT_ID(N'transfer_lines', N'U') IS NULL
+CREATE TABLE transfer_lines (
+	id INTEGER NOT NULL IDENTITY, 
+	request_id INTEGER NOT NULL, 
+	item_id INTEGER NOT NULL, 
+	code NVARCHAR(40) NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	boxes FLOAT NOT NULL, 
+	qty FLOAT NOT NULL, 
+	from_before FLOAT NOT NULL, 
+	to_before FLOAT NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
+
 IF OBJECT_ID(N'item_changes', N'U') IS NULL
 CREATE TABLE item_changes (
 	id INTEGER NOT NULL IDENTITY, 
