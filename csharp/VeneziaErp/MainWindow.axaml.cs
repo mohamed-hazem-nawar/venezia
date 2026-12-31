@@ -60,6 +60,15 @@ public partial class MainWindow : Window
             if (e.Key == Avalonia.Input.Key.F2) { if (IsFin(_activeCycle)) { if (this.FindControl<Panel>("TableHost")!.Children.OfType<FinPage>().FirstOrDefault() is { Tables.Count: > 0 } fp) fp.PickRows(); } }
             else if (e.Key == Avalonia.Input.Key.F9) await new ConnectionDialog().ShowDialog(this);
         };
+
+        // خروج تلقائي بعد ربع ساعة خمول (مفيش ماوس ولا كيبورد) — لو المستخدم ساب الجهاز مفتوح
+        var lastActive = System.DateTime.Now;
+        PointerMoved += (_, _) => lastActive = System.DateTime.Now;
+        PointerPressed += (_, _) => lastActive = System.DateTime.Now;
+        KeyDown += (_, _) => lastActive = System.DateTime.Now;
+        var idleTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromMinutes(1) };
+        idleTimer.Tick += (_, _) => { if (Session.Current != null && (System.DateTime.Now - lastActive).TotalMinutes >= 15) { Session.Current = null; ShowCycle(_activeCycle); } };
+        idleTimer.Start();
     }
 
     /// <summary>فتح شاشة معيّنة (للمعاينة): يختار الدورة والشاشة.</summary>

@@ -33,6 +33,17 @@ public class FilterTable : Border
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 
+    /// <summary>عنصر في قايمة فلتر العمود — الحالة في الموديل عشان الـ virtualization يشتغل صح مع عشرات الآلاف.</summary>
+    sealed class FilterItem : INotifyPropertyChanged
+    {
+        public string Val { get; }
+        public string Display { get; }
+        bool _on;
+        public bool On { get => _on; set { if (_on != value) { _on = value; PropertyChanged?.Invoke(this, new(nameof(On))); } } }
+        public FilterItem(string val, bool on) { Val = val; Display = val.Length == 0 ? "(فارغ)" : val; _on = on; }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
     // عرض عمود قابل للتغيير بالسحب — الهيدر وكل الصفوف بيتربطوا بيه فيتحدّثوا لحظيًا
     sealed class ColW : INotifyPropertyChanged
     {
@@ -318,16 +329,30 @@ public class FilterTable : Border
         var distinct = _rows.Select(r => col < r.Length ? (r[col] ?? "") : "").Distinct().OrderBy(x => x).ToList();
         if (distinct.Count <= 1) return;
         var cur = _colAllow.TryGetValue(col, out var a) ? a : null;
+        var items = distinct.Select(v => new FilterItem(v, cur == null || cur.Contains(v))).ToList();
 
-        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(10), MinWidth = 220 };
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(10), MinWidth = 240 };
         panel.Children.Add(new TextBlock { Text = "تصفية: " + _cols[col].Title, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
+        var search = new TextBox { Watermark = "بحث…", FlowDirection = FlowDirection.RightToLeft };
+        panel.Children.Add(search);
         var all = new CheckBox { Content = "تحديد الكل", IsChecked = cur == null };
         panel.Children.Add(all);
-        var boxes = new List<(string Val, CheckBox Cb)>();
-        var listSp = new StackPanel { Spacing = 2 };
-        foreach (var v in distinct) { var cb = new CheckBox { Content = v.Length == 0 ? "(فارغ)" : v, IsChecked = cur == null || cur.Contains(v) }; boxes.Add((v, cb)); listSp.Children.Add(cb); }
-        all.IsCheckedChanged += (_, _) => { foreach (var (_, cb) in boxes) cb.IsChecked = all.IsChecked == true; };
-        panel.Children.Add(new ScrollViewer { Content = listSp, MaxHeight = 260 });
+        // ListBox افتراضي (virtualized): يعرض الظاهر بس، فميهنّجش حتى مع عشرات الآلاف من القيم المميّزة
+        var list = new ListBox { MaxHeight = 260, SelectionMode = SelectionMode.Single };
+        list.ItemsSource = items;
+        list.ItemTemplate = new FuncDataTemplate<FilterItem>((it, _) =>
+        {
+            var cb = new CheckBox { Content = it.Display };
+            cb.Bind(CheckBox.IsCheckedProperty, new Binding(nameof(FilterItem.On)) { Mode = BindingMode.TwoWay, Source = it });
+            return cb;
+        }, true);
+        panel.Children.Add(list);
+        search.TextChanged += (_, _) =>
+        {
+            var q = (search.Text ?? "").Trim();
+            list.ItemsSource = q.Length == 0 ? items : items.Where(i => i.Val.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        };
+        all.IsCheckedChanged += (_, _) => { foreach (var it in items) it.On = all.IsChecked == true; };
 
         var flyout = new Flyout();
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
@@ -335,8 +360,8 @@ public class FilterTable : Border
         var clearCol = new Button { Content = "إلغاء فلتر العمود" }; StyleBtn(clearCol);
         apply.Click += (_, _) =>
         {
-            var chosen = boxes.Where(bx => bx.Cb.IsChecked == true).Select(bx => bx.Val).ToHashSet();
-            if (chosen.Count == boxes.Count) _colAllow.Remove(col); else _colAllow[col] = chosen;
+            var chosen = items.Where(i => i.On).Select(i => i.Val).ToHashSet();
+            if (chosen.Count == items.Count) _colAllow.Remove(col); else _colAllow[col] = chosen;
             BuildHeader(); Rebuild(); flyout.Hide();
         };
         clearCol.Click += (_, _) => { _colAllow.Remove(col); BuildHeader(); Rebuild(); flyout.Hide(); };
