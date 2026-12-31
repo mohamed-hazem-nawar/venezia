@@ -1045,6 +1045,31 @@ CREATE TABLE permits (
 
 --GO--
 
+IF OBJECT_ID(N'qty_requests', N'U') IS NULL
+CREATE TABLE qty_requests (
+	id INTEGER NOT NULL IDENTITY, 
+	at DATETIME NOT NULL, 
+	batch NVARCHAR(40) NOT NULL, 
+	delivery_id INTEGER NOT NULL, 
+	invoice_id INTEGER NULL, 
+	delivery_line_id INTEGER NOT NULL, 
+	code NVARCHAR(40) NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	old_boxes FLOAT NOT NULL, 
+	new_boxes FLOAT NOT NULL, 
+	reason NVARCHAR(300) NOT NULL, 
+	[user] NVARCHAR(60) NOT NULL, 
+	status NVARCHAR(30) NOT NULL, 
+	decided_by NVARCHAR(60) NOT NULL, 
+	decided_at DATETIME NULL, 
+	place NVARCHAR(60) NOT NULL, 
+	note NVARCHAR(300) NOT NULL, 
+	seen INTEGER NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
+
 IF OBJECT_ID(N'item_changes', N'U') IS NULL
 CREATE TABLE item_changes (
 	id INTEGER NOT NULL IDENTITY, 

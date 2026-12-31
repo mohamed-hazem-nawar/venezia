@@ -188,6 +188,10 @@ public static class Db
         yield return @"CREATE TABLE IF NOT EXISTS item_changes(
             id INTEGER PRIMARY KEY, at TEXT, item_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '', side TEXT DEFAULT '', action TEXT DEFAULT '',
             field TEXT DEFAULT '', old_value TEXT DEFAULT '', new_value TEXT DEFAULT '', user TEXT DEFAULT '');";
+        yield return @"CREATE TABLE IF NOT EXISTS qty_requests(
+            id INTEGER PRIMARY KEY, at TEXT, batch TEXT DEFAULT '', delivery_id INTEGER, invoice_id INTEGER, delivery_line_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '',
+            old_boxes REAL DEFAULT 0, new_boxes REAL DEFAULT 0, reason TEXT DEFAULT '', user TEXT DEFAULT '', status TEXT DEFAULT '', decided_by TEXT DEFAULT '', decided_at TEXT,
+            place TEXT DEFAULT '', note TEXT DEFAULT '', seen INTEGER DEFAULT 0);";
         yield return @"CREATE TABLE IF NOT EXISTS account_nodes(
             id INTEGER PRIMARY KEY, name TEXT DEFAULT '', kind TEXT DEFAULT 'main', parent_id INTEGER, active INTEGER DEFAULT 1,
             sort INTEGER DEFAULT 0);";
