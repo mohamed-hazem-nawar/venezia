@@ -63,6 +63,8 @@ public static class Ui
         void Open(string title) { if (TopLevel.GetTopLevel(this) is Window w) { var p = new Picker(title, _items().Where(x => x != "").Distinct().Select(x => (x, false)).ToList(), false); p.Done += r => { if (r.Count > 0) Box.Text = r[0]; }; _ = p.ShowDialog(w); } }
     }
 
+    /// <summary>علامة V خفيفة فوق الشاشة كلها: مابتاخدش ضغطة ماوس ولا بتغطي على الكلام.</summary>
+    public static Control Watermark(double size = 380) { Avalonia.Controls.Shapes.Path P(string d, string c) => new() { Data = Geometry.Parse(d), Fill = C(c) }; return new Viewbox { Width = size, Height = size, Opacity = .05, IsHitTestVisible = false, Focusable = false, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new Canvas { Width = 200, Height = 200, Children = { P("M8,20 H60 L100,128 V188 H78 Z", "#0F766E"), P("M192,20 H140 L100,128 V188 H122 Z", "#B45309") } } }; }
     /// <summary>خانة عرض في مربع زي خانات الكتابة — الجدول كله مربعات حتى الخانة الفاضية.</summary>
     public static Border Box(TextBlock t, bool alt = false) { t.VerticalAlignment = VerticalAlignment.Center; return new() { Child = t, Margin = new Thickness(1), MinHeight = 31, BorderThickness = new Thickness(1), BorderBrush = C("#94A3B8"), CornerRadius = new CornerRadius(3), Background = C(alt ? "#EEF2F7" : "#FFFFFF") }; }
     public static CalendarDatePicker DateBox(DateOnly? v) => new() { SelectedDate = (v ?? Fin.Today).ToDateTime(TimeOnly.MinValue), SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "yyyy-MM-dd", FirstDayOfWeek = DayOfWeek.Saturday, MinWidth = 135, HorizontalAlignment = HorizontalAlignment.Stretch };

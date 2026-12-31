@@ -9,6 +9,8 @@ namespace VeneziaErp;
 public static class FinPrint
 {
     static string E(string? s) => WebUtility.HtmlEncode(s ?? ""); static string M(double v) => Fin.M(v); static string M0(double v) => v.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>علامة V خفيفة في نص كل صفحة ورا الكلام — لون فاتح جداً مايأثرش على القراية ولا الحبر.</summary>
+    public const string Mark = "<style>.wm{position:fixed;top:50%;left:50%;width:130mm;height:130mm;transform:translate(-50%,-50%);z-index:-1;pointer-events:none}</style><svg class='wm' viewBox='0 0 200 200' aria-hidden='true'><path d='M8 20 H60 L100 128 V188 H78 Z' fill='#EFF4F5'/><path d='M192 20 H140 L100 128 V188 H122 Z' fill='#F6F3EA'/></svg>";
     static string? _logo;
     /// <summary>شعار فينيسيا (V الأحمر) جوه الملف نفسه — بيظهر على كل المطبوعات من غير ملفات خارجية.</summary>
     public static string Logo(int mm = 15)
@@ -23,7 +25,7 @@ public static class FinPrint
     static string Doc(string title, string body)
     {
         string dir = Path.Combine(Path.GetTempPath(), "venezia_print"); Directory.CreateDirectory(dir); string p = Path.Combine(dir, string.Concat(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is ' ' or '/' ? '_' : c)) + ".html");
-        File.WriteAllText(p, $"<!doctype html><html dir='rtl' lang='ar'><head><meta charset='utf-8'><title>{E(title)}</title><style>{Css}</style></head><body><div class='tb'><button onclick='window.print()'>🖨 طباعة / PDF</button></div>{body}</body></html>", new UTF8Encoding(true)); return p;
+        File.WriteAllText(p, $"<!doctype html><html dir='rtl' lang='ar'><head><meta charset='utf-8'><title>{E(title)}</title><style>{Css}</style></head><body><div class='tb'><button onclick='window.print()'>🖨 طباعة / PDF</button></div>{Mark}{body}</body></html>", new UTF8Encoding(true)); return p;
     }
     public static string Voucher(Row x)
     {
