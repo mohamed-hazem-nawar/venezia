@@ -54,7 +54,7 @@ public static class Ui
         public readonly AutoCompleteBox Box; readonly Button _b; Func<IEnumerable<string>> _items; public event Action? Changed;
         public Combo(Func<IEnumerable<string>> items, string value = "", string watermark = "اختار من القايمة أو اكتب", string title = "اختيار")
         {
-            _items = items; ColumnDefinitions = new ColumnDefinitions("*,Auto"); Box = new AutoCompleteBox { Text = value, Watermark = watermark, FilterMode = AutoCompleteFilterMode.Contains, MinimumPrefixLength = 1, ItemsSource = items().ToList(), MinWidth = 60, HorizontalAlignment = HorizontalAlignment.Stretch };
+            _items = items; ColumnDefinitions = new ColumnDefinitions("*,Auto"); Box = new AutoCompleteBox { Text = value, Watermark = watermark, FilterMode = AutoCompleteFilterMode.Custom, TextFilter = (q, item) => item.Hit(q), MinimumPrefixLength = 1, ItemsSource = items().ToList(), MinWidth = 60, HorizontalAlignment = HorizontalAlignment.Stretch };
             Box.TextChanged += (_, _) => Changed?.Invoke(); _b = new Button { Content = "▾", Padding = new Thickness(9, 6), Margin = new Thickness(4, 0, 0, 0), Background = C("#EEF2FB"), VerticalAlignment = VerticalAlignment.Stretch }; ToolTip.SetTip(_b, "القايمة (F2)"); _b.Click += (_, _) => Open(title);
             KeyDown += (_, e) => { if (e.Key == Key.F2 && _b.IsEnabled) { e.Handled = true; Open(title); } }; Children.Add(Box); SetColumn(_b, 1); Children.Add(_b);
         }
@@ -100,7 +100,7 @@ public sealed class Picker : Window
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) }; if (multi) bar.Children.Add(Ui.Btn("موافق", "primary", Ok)); bar.Children.Add(Ui.Btn("إلغاء", "", Close));
         var d = new DockPanel { Margin = new Thickness(16) }; var top = new StackPanel { Spacing = 6, Children = { Ui.Text(title, 16, bold: true), _q, all } }; DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bar, Dock.Bottom); d.Children.Add(top); d.Children.Add(bar); d.Children.Add(new ScrollViewer { Content = _list, Margin = new Thickness(0, 8, 0, 0) }); Content = d; Draw(); Opened += (_, _) => _q.Focus(); KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
-    IEnumerable<int> Hits() { string w = (_q.Text ?? "").Trim(); return Enumerable.Range(0, _items.Count).Where(i => _items[i].T.Contains(w, StringComparison.OrdinalIgnoreCase)); }
+    IEnumerable<int> Hits() { string w = FilterTable.Fold(_q.Text); return Enumerable.Range(0, _items.Count).Where(i => FilterTable.Fold(_items[i].T).Contains(w, StringComparison.Ordinal)); }
     void Draw()
     {
         _list.Children.Clear(); var h = Hits().ToList();

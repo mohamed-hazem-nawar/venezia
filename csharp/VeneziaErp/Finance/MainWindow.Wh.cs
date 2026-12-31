@@ -32,7 +32,7 @@ public partial class MainWindow
         var b = p.Table(new[] { FinPage.S("المخزن", 300, "name", "b"), FinPage.S("النوع", 170, "kindlabel"), FinPage.F("الرصيد", 140, r => Ui.Qty(r.D("balance")), "m"), FinPage.F("الحالة", 110, r => r.L("active") != 0 ? "نشط" : "معطل", "s") });
         p.Reload = () =>
         {
-            var r = Wh.All().Where(w => p.Query == "" || w.S("name").Contains(p.Query)).ToList();
+            var r = Wh.All().Where(w => p.Query == "" || w.S("name").Hit(p.Query)).ToList();
             foreach (var w in r) { w["kindlabel"] = w.S("kind") == "" ? "مخصّص (بالعدد)" : (Wh.Kinds.FirstOrDefault(k => k.Kind == w.S("kind")).Name ?? w.S("kind")); w["balance"] = Wh.Balance(w.L("id")); }
             p.Fill(b, r); Ui.Kpis(p.Kpi, ("عدد المخازن", $"{r.Count:N0}", Amber), ("النشطة", $"{r.Count(x => x.L("active") != 0):N0}", Green));
         };

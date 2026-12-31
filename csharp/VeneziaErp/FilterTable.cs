@@ -28,8 +28,9 @@ public class FilterTable : Border
         public bool Even { get; set; }       // لتظليل الصفوف المتبادل (zebra)
         public string Id => Cells.Length > 0 ? Cells[0] : "";
         bool _checked;
-        public bool Checked { get => _checked; set { if (_checked != value) { _checked = value; PropertyChanged?.Invoke(this, new(nameof(Checked))); } } }
-        public RowVM(string[] cells) => Cells = cells;
+        readonly Action<RowVM>? _changed;
+        public bool Checked { get => _checked; set { if (_checked != value) { _checked = value; PropertyChanged?.Invoke(this, new(nameof(Checked))); _changed?.Invoke(this); } } }
+        public RowVM(string[] cells, bool on = false, Action<RowVM>? changed = null) { Cells = cells; _checked = on; _changed = changed; }
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 
@@ -40,7 +41,7 @@ public class FilterTable : Border
         public string Display { get; }
         bool _on;
         public bool On { get => _on; set { if (_on != value) { _on = value; PropertyChanged?.Invoke(this, new(nameof(On))); } } }
-        public FilterItem(string val, bool on) { Val = val; Display = val.Length == 0 ? "(فارغ)" : val; _on = on; }
+        public FilterItem(string val, bool on, int n) { Val = val; Display = $"{(val.Length == 0 ? "(فارغ)" : val)}  ({n:N0})"; _on = on; }
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 
@@ -96,10 +97,26 @@ public class FilterTable : Border
     public event Action? CountChanged;
     public List<string[]> VisibleRows => VisibleRaw().ToList();
     public IReadOnlyList<string> Titles => _cols.Select(c => c.Title).ToList();
-    public List<string[]> CheckedRows => (_list.ItemsSource as IEnumerable<RowVM>)?.Where(r => r.Checked).Select(r => r.Cells).ToList() ?? new();
-    public void CheckRows(HashSet<string[]> rows) { if (_list.ItemsSource is IEnumerable<RowVM> items) foreach (var r in items) r.Checked = rows.Contains(r.Cells); }
+    // ---- التحديد: محفوظ برقم السجل (مش بالصف المعروض)، فمابيضيعش لما تبحث أو تفلتر — نقل model.checked في البايثون
+    readonly Dictionary<object, string[]> _marks = new();
+    /// <summary>رقم السجل بتاع الصف (null = الصف نفسه).</summary>
+    public Func<string[], object?>? Key;
+    object K(string[] c) => Key?.Invoke(c) ?? c;
+    bool _quiet; IEnumerable<RowVM> Vms => _list.ItemsSource as IEnumerable<RowVM> ?? Array.Empty<RowVM>();
+    void Marked(RowVM r) { if (r.Checked) _marks[K(r.Cells)] = r.Cells; else _marks.Remove(K(r.Cells)); if (!_quiet) MarksDone(); }
+    void MarksDone()
+    {
+        int vis = 0, on = 0; foreach (var r in Vms) { vis++; if (r.Checked) on++; } HiddenMarks = _marks.Count - on;
+        _quiet = true; _allChk.IsChecked = on == 0 ? false : on == vis ? true : null; _quiet = false; MarksChanged?.Invoke();
+    }
+    public event Action? MarksChanged; public int MarkCount => _marks.Count; public int HiddenMarks { get; private set; }
+    /// <summary>كل المحدَّد: الظاهر بترتيب الجدول، وبعده اللي متحدد ومخفي بالبحث أو التصفية.</summary>
+    public List<string[]> CheckedRows { get { var l = Vms.Where(r => r.Checked).Select(r => r.Cells).ToList(); if (l.Count == _marks.Count) return l; var seen = l.Select(K).ToHashSet(); l.AddRange(_marks.Where(m => !seen.Contains(m.Key)).Select(m => m.Value)); return l; } }
+    /// <summary>يحدد من الظاهر الصفوف دي بس (المخفي بيفضل زي ما هو).</summary>
+    public void CheckRows(HashSet<string[]> rows) { _quiet = true; foreach (var r in Vms) r.Checked = rows.Contains(r.Cells); _quiet = false; MarksDone(); }
+    public void ClearMarks() { _marks.Clear(); _quiet = true; foreach (var r in Vms) r.Checked = false; _quiet = false; MarksDone(); }
     public void Select(string[] cells) { if (_list.ItemsSource is IEnumerable<RowVM> items && items.FirstOrDefault(r => ReferenceEquals(r.Cells, cells)) is { } vm) { _list.SelectedItem = vm; _list.ScrollIntoView(vm); } }
-    public void ToggleAllChecks() => _allChk.IsChecked = _allChk.IsChecked != true;
+    public void ToggleAllChecks() => ToggleAll(!Vms.Any() || Vms.Any(r => !r.Checked));
     public void ClearFilters() { _colAllow.Clear(); _search.Text = ""; BuildHeader(); Rebuild(); }
     // ---- أعمدة متناسقة: كل عمود على قد أطول كلمة فيه، والمساحة الزيادة بترفع الأعمدة الأصغر لحد ما يتساووا؛ أقل من كده يبقى سكرول أفقي
     bool _userSized; double _avail; const double Side = 13;
@@ -149,7 +166,7 @@ public class FilterTable : Border
     public string[]? SelectedRow { get; private set; }
     public event Action<string[]?>? SelectionChanged;
 
-    public IReadOnlyList<string> CheckedIds => (_list.ItemsSource as IEnumerable<RowVM>)?.Where(r => r.Checked).Select(r => r.Id).ToList() ?? new();
+    public IReadOnlyList<string> CheckedIds => CheckedRows.Select(c => c.Length > 0 ? c[0] : "").ToList();
     public string? SelectedId => SelectedRow is { Length: > 0 } ? SelectedRow[0] : null;
 
     public void FocusSearch() => _search.Focus(); public void Find(string text) => _search.Text = text;
@@ -175,7 +192,7 @@ public class FilterTable : Border
 
         var headerWrap = new Border { Background = B("SoftBrush"), Padding = new Thickness(6, 0, 6, 0) };
         var hrow = new StackPanel { Orientation = Orientation.Horizontal };
-        if (_checkable) { _allChk.IsCheckedChanged += (_, _) => ToggleAll(_allChk.IsChecked == true); hrow.Children.Add(_allChk); }
+        if (_checkable) { _allChk.IsCheckedChanged += (_, _) => { if (!_quiet) ToggleAll(_allChk.IsChecked == true); }; hrow.Children.Add(_allChk); }
         hrow.Children.Add(_headerCells);
         headerWrap.Child = hrow;
         DockPanel.SetDock(headerWrap, Dock.Top); _body.Children.Add(headerWrap);
@@ -337,86 +354,91 @@ public class FilterTable : Border
     static readonly FuncValueConverter<object?, IBrush> SortBg = new(v => BadgeBg(v, false));
     static readonly FuncValueConverter<object?, IBrush> SortFg = new(v => BadgeFg(v, false));
 
-    void OpenColumnFilter(Control anchor, int col)
+    // ---- البحث: أ/إ/آ = ا، ى = ي، ة = ه، والأرقام العربي = الإنجليزي، والمسافات الزيادة مالهاش لازمة
+    public static string Fold(string? s)
     {
-        var distinct = _rows.Select(r => col < r.Length ? (r[col] ?? "") : "").Distinct().OrderBy(x => x).ToList();
-        if (distinct.Count <= 1) return;
-        var cur = _colAllow.TryGetValue(col, out var a) ? a : null;
-        var items = distinct.Select(v => new FilterItem(v, cur == null || cur.Contains(v))).ToList();
-
-        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(10), MinWidth = 240 };
-        panel.Children.Add(new TextBlock { Text = "تصفية: " + _cols[col].Title, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
-        var search = new TextBox { Watermark = "بحث…", FlowDirection = FlowDirection.RightToLeft };
-        panel.Children.Add(search);
-        var all = new CheckBox { Content = "تحديد الكل", IsChecked = cur == null };
-        panel.Children.Add(all);
-        // ListBox افتراضي (virtualized): يعرض الظاهر بس، فميهنّجش حتى مع عشرات الآلاف من القيم المميّزة
-        var list = new ListBox { MaxHeight = 260, SelectionMode = SelectionMode.Single };
-        list.ItemsSource = items;
-        list.ItemTemplate = new FuncDataTemplate<FilterItem>((it, _) =>
+        if (string.IsNullOrEmpty(s)) return ""; var b = new System.Text.StringBuilder(s.Length); bool sp = true;
+        foreach (char c0 in s)
         {
-            var cb = new CheckBox { Content = it.Display };
-            cb.Bind(CheckBox.IsCheckedProperty, new Binding(nameof(FilterItem.On)) { Mode = BindingMode.TwoWay, Source = it });
-            return cb;
-        }, true);
-        panel.Children.Add(list);
-        search.TextChanged += (_, _) =>
-        {
-            var q = (search.Text ?? "").Trim();
-            list.ItemsSource = q.Length == 0 ? items : items.Where(i => i.Val.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-        };
-        all.IsCheckedChanged += (_, _) => { foreach (var it in items) it.On = all.IsChecked == true; };
-
-        var flyout = new Flyout();
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-        var apply = new Button { Content = "تطبيق" }; StyleBtn(apply, true);
-        var clearCol = new Button { Content = "إلغاء فلتر العمود" }; StyleBtn(clearCol);
-        apply.Click += (_, _) =>
-        {
-            var chosen = items.Where(i => i.On).Select(i => i.Val).ToHashSet();
-            if (chosen.Count == items.Count) _colAllow.Remove(col); else _colAllow[col] = chosen;
-            BuildHeader(); Rebuild(); flyout.Hide();
-        };
-        clearCol.Click += (_, _) => { _colAllow.Remove(col); BuildHeader(); Rebuild(); flyout.Hide(); };
-        btns.Children.Add(apply); btns.Children.Add(clearCol);
-        panel.Children.Add(btns);
-        flyout.Content = panel;
-        FlyoutBase.SetAttachedFlyout(anchor, flyout);
-        flyout.ShowAt(anchor);
+            char c = c0 switch { 'أ' or 'إ' or 'آ' or 'ٱ' => 'ا', 'ى' => 'ي', 'ة' => 'ه', >= '٠' and <= '٩' => (char)('0' + (c0 - '٠')), _ => c0 };
+            if (c == 'ـ' || c is >= '\u064B' and <= '\u0652' || c is '\u200E' or '\u200F') continue;
+            if (char.IsWhiteSpace(c)) { if (!sp) b.Append(' '); sp = true; } else { b.Append(char.ToLowerInvariant(c)); sp = false; }
+        }
+        return b.ToString().TrimEnd();
     }
-
-    public void SetData(List<string[]> rows)
+    string[] _fold = Array.Empty<string>();
+    static string Cell(string[] r, int col) => col < r.Length ? r[col] ?? "" : "";
+    /// <summary>الصفوف اللي عدّت البحث وفلاتر الأعمدة (skip = عمود مايتحسبش).</summary>
+    IEnumerable<string[]> Pass(int skip = -1)
     {
-        _rows = rows ?? new();
-        _allChk.IsChecked = false; SelectedRow = null;
-        Rebuild();
-    }
-
-    IEnumerable<string[]> VisibleRaw()
-    {
-        string q = (_search.Text ?? "").Trim();
-        foreach (var r in _rows)
+        string q = Fold(_search.Text);
+        for (int n = 0; n < _rows.Count; n++)
         {
-            if (q.Length > 0 && !r.Any(c => (c ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))) continue;
-            bool ok = true;
-            foreach (var (col, allow) in _colAllow)
-                if (!allow.Contains(col < r.Length ? (r[col] ?? "") : "")) { ok = false; break; }
-            if (ok) yield return r;
+            if (q.Length > 0 && !_fold[n].Contains(q, StringComparison.Ordinal)) continue; bool ok = true;
+            foreach (var (col, allow) in _colAllow) if (col != skip && !allow.Contains(Cell(_rows[n], col))) { ok = false; break; }
+            if (ok) yield return _rows[n];
         }
     }
+    static double? Num(string s) { s = s.Replace("\u200E", "").Replace(",", "").Replace("$", "").Replace("%", "").Trim(); return s.Length > 0 && s.Length < 16 && double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null; }
+
+    /// <summary>فلتر عمود زي الإكسل — نقل _FilterDialog: بحث، تحديد الكل للظاهر بس، فرز القيم، وعدد كل قيمة. القيم من الصفوف اللي عدّت باقي الفلاتر.</summary>
+    void OpenColumnFilter(Control anchor, int col)
+    {
+        var count = Pass(col).GroupBy(r => Cell(r, col)).ToDictionary(g => g.Key, g => g.Count()); if (count.Count == 0) return;
+        var cur = _colAllow.TryGetValue(col, out var a) ? a : null; bool nums = count.Keys.Where(k => k != "").All(k => Num(k) != null), desc = false;
+        var items = count.Keys.Select(v => new FilterItem(v, cur == null || cur.Contains(v), count[v])).ToList();
+        IEnumerable<FilterItem> Sorted(IEnumerable<FilterItem> l) { var o = l.OrderBy(i => i.Val == ""); return nums ? desc ? o.ThenByDescending(i => Num(i.Val) ?? 0) : o.ThenBy(i => Num(i.Val) ?? 0) : desc ? o.ThenByDescending(i => i.Val, StringComparer.CurrentCulture) : o.ThenBy(i => i.Val, StringComparer.CurrentCulture); }
+
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(10), MinWidth = 270, FlowDirection = FlowDirection.RightToLeft };
+        panel.Children.Add(new TextBlock { Text = "تصفية: " + _cols[col].Title, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
+        var sb = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 }; var up = new Button { Content = "⬆ تصاعدي" }; var dn = new Button { Content = "⬇ تنازلي" }; StyleBtn(up); StyleBtn(dn); sb.Children.Add(up); sb.Children.Add(dn); panel.Children.Add(sb);
+        var search = new TextBox { Watermark = "🔍 بحث في القيم…" }; panel.Children.Add(search);
+        var all = new CheckBox { Content = "(تحديد الكل)", IsThreeState = false }; panel.Children.Add(all);
+        var note = new TextBlock { FontSize = 12, Foreground = B("MutedBrush") };
+        var list = new ListBox { MaxHeight = 250, SelectionMode = SelectionMode.Single, ItemTemplate = new FuncDataTemplate<FilterItem>((it, _) => { var cb = new CheckBox { Content = it.Display }; cb.Bind(CheckBox.IsCheckedProperty, new Binding(nameof(FilterItem.On)) { Mode = BindingMode.TwoWay, Source = it }); return cb; }, true) };
+        panel.Children.Add(list); panel.Children.Add(note);
+        var flyout = new Flyout(); var apply = new Button { Content = "تطبيق" }; StyleBtn(apply, true); var one = new Button { Content = "إلغاء فلتر العمود", IsEnabled = cur != null }; StyleBtn(one); var allF = new Button { Content = "🧹 إلغاء كل التصفية", IsEnabled = _colAllow.Count > 0 }; StyleBtn(allF);
+
+        List<FilterItem> shown = items; bool quiet = false;
+        void Sync() { if (quiet) return; quiet = true; int on = shown.Count(i => i.On), tot = items.Count(i => i.On); all.IsChecked = shown.Count > 0 && on == shown.Count ? true : on == 0 ? false : null; note.Text = $"محدد {tot:N0} من {items.Count:N0} قيمة" + (shown.Count < items.Count ? $" — ظاهر {shown.Count:N0}" : ""); apply.IsEnabled = tot > 0; quiet = false; }
+        void Draw() { string q = Fold(search.Text); shown = Sorted(q == "" ? items : items.Where(i => Fold(i.Val == "" ? "(فارغ)" : i.Val).Contains(q, StringComparison.Ordinal))).ToList(); list.ItemsSource = shown; Sync(); }
+        foreach (var it in items) it.PropertyChanged += (_, _) => Sync();
+        search.TextChanged += (_, _) => Draw(); up.Click += (_, _) => { desc = false; Draw(); }; dn.Click += (_, _) => { desc = true; Draw(); };
+        all.IsCheckedChanged += (_, _) => { if (quiet) return; bool on = all.IsChecked == true; quiet = true; foreach (var it in shown) it.On = on; quiet = false; Sync(); };      // بيأثر على اللي ظاهر في البحث بس
+        void Apply() { var chosen = items.Where(i => i.On).Select(i => i.Val).ToHashSet(); if (chosen.Count == 0) return; if (chosen.Count == items.Count) _colAllow.Remove(col); else _colAllow[col] = chosen; BuildHeader(); Rebuild(); flyout.Hide(); }
+        apply.Click += (_, _) => Apply(); search.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Apply(); };
+        one.Click += (_, _) => { _colAllow.Remove(col); BuildHeader(); Rebuild(); flyout.Hide(); };
+        allF.Click += (_, _) => { _colAllow.Clear(); BuildHeader(); Rebuild(); flyout.Hide(); };
+        panel.Children.Add(new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { apply, one, allF } }); foreach (var b in new[] { apply, one, allF }) b.Margin = new Thickness(0, 0, 6, 6);
+        Draw(); flyout.Content = panel; flyout.Opened += (_, _) => search.Focus(); FlyoutBase.SetAttachedFlyout(anchor, flyout); flyout.ShowAt(anchor); FilterPanel = panel;
+    }
+    /// <summary>للاختبار: محتوى آخر فلتر اتفتح.</summary>
+    public Control? FilterPanel; public void OpenFilter(int col) => OpenColumnFilter(_headerCells.Children[col], col);
+    public int FilterCount => _colAllow.Count;
+
+    /// <summary>keepHidden: المحدد اللي مش في البيانات الجديدة بيفضل محدد (بحث/فلتر)، غير كده بيتشال (اتمسح أو اتغيّر).</summary>
+    public void SetData(List<string[]> rows, bool keepHidden = false)
+    {
+        _rows = rows ?? new(); _fold = _rows.Select(r => string.Join('\u0001', r.Select(Fold))).ToArray();
+        if (_marks.Count > 0)
+        {
+            var now = new Dictionary<object, string[]>(); foreach (var r in _rows) now[K(r)] = r;
+            foreach (var k in _marks.Keys.ToList()) if (now.TryGetValue(k, out var c)) _marks[k] = c; else if (!keepHidden) _marks.Remove(k);
+        }
+        SelectedRow = null; Rebuild();
+    }
+
+    IEnumerable<string[]> VisibleRaw() => Pass();
 
     void Rebuild()
     {
-        var vis = VisibleRaw().Select((r, idx) => new RowVM(r) { Even = idx % 2 == 0 }).ToList();
-        _list.ItemsSource = vis; FitColumns();
+        var vis = Pass().Select((r, idx) => new RowVM(r, _marks.Count > 0 && _marks.ContainsKey(K(r)), Marked) { Even = idx % 2 == 0 }).ToList();
+        _list.ItemsSource = vis; FitColumns(); MarksDone();
         _count.Text = vis.Count == _rows.Count ? $"{vis.Count:N0} صف" : $"{vis.Count:N0} من {_rows.Count:N0} صف"; CountChanged?.Invoke();
     }
 
-    void ToggleAll(bool on)
-    {
-        if (_list.ItemsSource is IEnumerable<RowVM> items)
-            foreach (var r in items) r.Checked = on;
-    }
+    /// <summary>تحديد الكل = الظاهر بس (زي البايثون)، والإلغاء بيشيل كل المحدد حتى المخفي.</summary>
+    void ToggleAll(bool on) { _quiet = true; _marks.Clear(); foreach (var r in Vms) { r.Checked = on; if (on) _marks[K(r.Cells)] = r.Cells; } _quiet = false; MarksDone(); }
 
     static void StyleBtn(Button b, bool primary = false)
     {
@@ -431,4 +453,10 @@ public class FilterTable : Border
         readonly Action<string?> _a; public Obs(Action<string?> a) => _a = a;
         public void OnCompleted() { } public void OnError(Exception e) { } public void OnNext(string? v) => _a(v);
     }
+}
+
+public static class SearchExt
+{
+    /// <summary>بحث نصي زي ما المستخدم بيكتب: من غير فرق بين أ/ا، ة/ه، ى/ي، والأرقام العربي والإنجليزي.</summary>
+    public static bool Hit(this string? text, string? q) { string f = FilterTable.Fold(q); return f == "" || FilterTable.Fold(text).Contains(f, StringComparison.Ordinal); }
 }

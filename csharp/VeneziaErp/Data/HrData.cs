@@ -21,11 +21,11 @@ public static partial class Fin
         public static string DayName(DateOnly d) => ArDays[(int)d.DayOfWeek]; static double R1(double x) => Math.Round(x, 1, MidpointRounding.ToEven);
         public static (DateOnly A, DateOnly B) Cycle(int y, int m) => (new DateOnly(y, m, 1).AddMonths(-1).AddDays(20), new DateOnly(y, m, 20));
         public static string CycleLabel(int y, int m) { int p = m == 1 ? 12 : m - 1; return $"{ArMonths[m]} {y} (21 {ArMonths[p]} – 20 {ArMonths[m]})"; }
-        static bool Hit(Row e, string q) => q == "" || e.S("code").Contains(q, StringComparison.OrdinalIgnoreCase) || e.S("name").Contains(q, StringComparison.OrdinalIgnoreCase);
+        static bool Hit(Row e, string q) => q == "" || e.S("code").Hit(q) || e.S("name").Hit(q);
         static bool Fac(Row e, string f) => f is "" or "all" or AllF || e.S("factory") == f;
 
         // ------------------------------------------------------------------ الموظفين
-        const string EM = "id:i code name factory form_emp sub_form_emp job hire_date:d hire_date_old:d leave_date:d national_id insurance_no insurance_job education marital address box_no phone mobile specialty card_code contract contract_end:d shift status status_note photo managers_gate:b leave_blocked:b pay_method";
+        const string EM = "id:i code name factory form_emp sub_form_emp job hire_date:d hire_date_old:d leave_date:d national_id insurance_no insurance_job education marital address box_no phone mobile specialty card_code contract contract_end:d shift status status_note notes photo managers_gate:b leave_blocked:b pay_method";
         static readonly string EC = string.Join(",", EM.Split(' ').Select(x => x.Split(':')[0]));
         static List<Row> Emps(Sess s, string where = "", params (string, object?)[] ps) => Rs(s, EM, $"SELECT {EC} FROM employees{(where == "" ? "" : " WHERE " + where)} ORDER BY code", ps);
         public static List<Row> All() { using var s = new Sess(); return Emps(s); }
@@ -37,11 +37,11 @@ public static partial class Fin
         public static List<long> FindMany(string text) { var c = Regex.Split(T(text), @"[\s,،;]+").Where(x => x != "").Distinct().ToList(); if (c.Count == 0) throw new FinError("اكتب كود موظف واحد على الأقل"); return c.Select(Find).ToList(); }
         static string Nm(Row e) => $"{e.S("code")} — {e.S("name")}"; static string NmOf(Sess s, long id) => s.All("SELECT code,name FROM employees WHERE id=@i", r => $"{r.Str(0)} — {r.Str(1)}", ("i", id)).FirstOrDefault() ?? "";
         public static List<Row> Directory(string status, string factory, string q)
-        { using var s = new Sess(); return Emps(s).Where(e => (status is "all" or "gate" || e.S("status") == status) && (status != "gate" || e.B("managers_gate")) && Fac(e, factory) && (q == "" || new[] { "name", "code", "national_id", "phone", "mobile", "sub_form_emp" }.Any(k => e.S(k).Contains(q, StringComparison.OrdinalIgnoreCase)))).ToList(); }
+        { using var s = new Sess(); return Emps(s).Where(e => (status is "all" or "gate" || e.S("status") == status) && (status != "gate" || e.B("managers_gate")) && Fac(e, factory) && (q == "" || new[] { "name", "code", "national_id", "phone", "mobile", "sub_form_emp" }.Any(k => e.S(k).Hit(q)))).ToList(); }
         public static (int Total, int Active, int Temp, int Final, int Photos, int Gate) DirStats() { var e = All(); int N(string k) => e.Count(x => x.S("status") == k); return (e.Count, N("active"), N("suspended_temp"), N("suspended_final"), e.Count(x => x.S("photo") != ""), e.Count(x => x.B("managers_gate"))); }
         public static string NormMobile(string m) { string s = new(T(m).Where(char.IsAsciiDigit).ToArray()); if (s.StartsWith("0020")) s = s[4..]; else if (s.StartsWith("20") && s.Length >= 12) s = s[2..]; return s.Length == 10 && s[0] == '1' ? "0" + s : s; }
         static string FactoryOf(string t) { t = t.Replace("فينسيا", "فينيسيا"); foreach (char n in "123") if (t.Contains($"فينيسيا {n}") || t.Contains($"فينيسيا{n}")) return $"فينيسيا {n}"; return ""; }
-        static readonly string[] EmpText = { "name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no", "insurance_job", "education", "specialty", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo", "status" };
+        static readonly string[] EmpText = { "name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no", "insurance_job", "education", "specialty", "notes", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo", "status" };
         /// <summary>save_employee: إضافة أو تعديل (الموجود في data بس).</summary>
         public static long SaveEmployee(Dictionary<string, object?> d, long id = 0)
         { using var s = new Sess(true); id = SaveEmp(s, d, id); s.Commit(); return id; }

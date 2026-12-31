@@ -124,7 +124,13 @@ public static partial class Fin
         public W And(string cond, params (string, object?)[] ps) { _w.Add(cond); _p.AddRange(ps); return this; }
         public W From(string col, DateOnly? d) => d == null ? this : And($"{col}>=@d1", ("d1", d));
         public W To(string col, DateOnly? d) => d == null ? this : And($"{col}<=@d2", ("d2", d));
-        public W Like(string? q, params string[] cols) => string.IsNullOrEmpty(q) ? this : And("(" + string.Join(" OR ", cols.Select(c => c + " LIKE @q")) + ")", ("q", $"%{q}%"));
+/// <summary>بحث: أ/إ/آ = ا، ى = ي، ة = ه، والأرقام العربي = الإنجليزي (نفس FilterTable.Fold).</summary>
+        public W Like(string? q, params string[] cols)
+        {
+            string f = FilterTable.Fold(q); if (f == "") return this; if (f.IndexOfAny(new[] { 'ا', 'ي', 'ه' }) < 0) return And("(" + string.Join(" OR ", cols.Select(c => c + " LIKE @q")) + ")", ("q", $"%{f}%"));
+            var m = new[] { ("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه") }; var ps = m.SelectMany((x, i) => new[] { ("qf" + i, (object?)x.Item1), ("qt" + i, (object?)x.Item2) }).Append(("q", $"%{f}%")).ToArray();
+            string N(string c) { for (int i = 0; i < m.Length; i++) c = $"REPLACE({c},@qf{i},@qt{i})"; return c; } return And("(" + string.Join(" OR ", cols.Select(c => N(c) + " LIKE @q")) + ")", ps);
+        }
         public string Sql => _w.Count == 0 ? "" : " WHERE " + string.Join(" AND ", _w);
         public (string, object?)[] Ps => _p.ToArray();
     }
@@ -724,7 +730,7 @@ public static partial class Fin
         foreach (var c in s.All("SELECT id,name,old_code,tax_id,active FROM customers", r => (id: r.Lng(0), n: r.Str(1), code: r.Str(2), tax: r.Str(3), on: r.Lng(4) != 0)))
         {
             double deb = R2(sales.GetValueOrDefault(c.id) - rets.GetValueOrDefault(c.id)), cre = R2(pays.GetValueOrDefault(c.id)), net = R2(deb - cre); if (deb == 0 && cre == 0) continue; if (!c.on && net == 0) continue;
-            if (q != "" && !c.n.ToLowerInvariant().Contains(q) && !c.code.ToLowerInvariant().Contains(q) && !c.tax.ToLowerInvariant().Contains(q)) continue;
+            if (q != "" && !c.n.Hit(q) && !c.code.Hit(q) && !c.tax.Hit(q)) continue;
             rows.Add(new Row { ["id"] = c.id, ["name"] = c.n + (c.on ? "" : " (موقوف)"), ["code"] = c.code, ["debit"] = deb, ["credit"] = cre, ["net"] = net, ["status"] = net > 0 ? "مدين عليه" : net < 0 ? "دائن له" : "مسدّد" });
         }
         rows = rows.OrderByDescending(r => r.D("net")).ToList(); double td = R2(rows.Sum(r => r.D("debit"))), tc = R2(rows.Sum(r => r.D("credit")));

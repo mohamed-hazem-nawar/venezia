@@ -18,7 +18,7 @@ public sealed class FinPage : UserControl
 
     public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top /* ارتفاعه الحقيقي مش ارتفاع الشاشة: عليه بيتحسب مقاس الجدول لما الشاشة تكبر */ }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);
     public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; }
+    public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; public string? State; }
     public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; readonly WrapPanel _bottomBar = new() { VerticalAlignment = VerticalAlignment.Center }; Button? _toolsBtn; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
 
     public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
@@ -49,7 +49,7 @@ public sealed class FinPage : UserControl
         Content = outer;
         // الجدول بياخد أغلب ارتفاع الشاشة مهما كان مقاسها، والباقي بالسكرول
         _scroll.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => FitTables(_scroll), DispatcherPriority.Background); Kpi.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => FitTables(_scroll), DispatcherPriority.Background);
-        _t.Tick += (_, _) => { _t.Stop(); Reload(); };
+        _t.Tick += (_, _) => { _t.Stop(); _typing = true; try { Reload(); } finally { _typing = false; } };
     }
     double _rest;
     /// <summary>الجدول بياخد بالظبط المساحة الباقية: سكرول واحد جوّه الجدول، والعناوين والسكرول الأفقي ظاهرين دايمًا.</summary>
@@ -76,19 +76,32 @@ public sealed class FinPage : UserControl
     public Tbl Table(Col[] cols, List<(string, string, string, Action<Row>)>? acts = null, Func<Row, (string?, string?, bool)>? style = null, string? tab = null, Action<Row>? open = null)
     {
         var b = new Tbl { Cols = cols }; var t = b.T = Make(cols, acts != null, acts, b); if (style != null) t.RowStyle = c => b.Map.TryGetValue(c, out var r) ? style(r) : (null, null, false); if (open != null) t.RowActivated += c => { if (b.Map.TryGetValue(c, out var r)) open(r); };
-        t.CountChanged += () => _cnt.Text = Active.T.CountText; var sv = new Border { Child = t }; b.Host = sv; Tables.Add(b);
-        if (tab == null) Root.Children.Add(sv); else { if (_tabs == null) { _tabs = new TabControl { Padding = new Thickness(0) }; _tabs.SelectionChanged += (_, _) => { if (Tables.Count > 0) _cnt.Text = Active.T.CountText; }; Root.Children.Add(_tabs); } _tabs.Items.Add(new TabItem { Header = tab, FontSize = 14, Content = sv }); } return b;
+        t.CountChanged += Count; t.MarksChanged += Count; var sv = new Border { Child = t }; b.Host = sv; Tables.Add(b);
+        if (tab == null) Root.Children.Add(sv); else { if (_tabs == null) { _tabs = new TabControl { Padding = new Thickness(0) }; _tabs.SelectionChanged += (_, _) => { if (Tables.Count > 0) Count(); }; Root.Children.Add(_tabs); } _tabs.Items.Add(new TabItem { Header = tab, FontSize = 14, Content = sv }); } return b;
     }
+    /// <summary>حالة البحث والفلاتر فوق الجدول: لو اتغيّرت بين تحميلين يبقى المستخدم بيفلتر (التحديد يفضل)، ولو زي ما هي يبقى فيه حاجة اتحفظت أو اتمسحت.</summary>
+    string FilterState() => string.Join("|", Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(Filter).Select(c => c switch { TextBox t => t.Text, ComboBox x => x.SelectedIndex.ToString(), CheckBox k => k.IsChecked.ToString(), CalendarDatePicker d => d.SelectedDate?.ToString("yyyyMMdd"), _ => null }).Where(x => x != null));
     public void Fill(Tbl b, IEnumerable<Row> rows)
-    { b.Map.Clear(); var data = new List<string[]>(); foreach (var r in rows) { var c = b.Cols.Select(x => x.Get(r)).ToArray(); if (b.T.ActionsColumn >= 0) c = c.Append("").ToArray(); b.Map[c] = r; data.Add(c); } b.T.SetData(data); }
+    {
+        string st = FilterState(); bool keep = _typing || b.State != null && b.State != st; b.State = st; var held = b.T.CheckedRows.Where(b.Map.ContainsKey).Select(c => (c, b.Map[c])).ToList(); b.Map.Clear(); if (keep) foreach (var (c, r) in held) b.Map[c] = r;
+        var data = new List<string[]>(); var ids = new HashSet<string>(); bool uniq = true; foreach (var r in rows) { var c = b.Cols.Select(x => x.Get(r)).ToArray(); if (b.T.ActionsColumn >= 0) c = c.Append("").ToArray(); b.Map[c] = r; data.Add(c); string k = Kid(r); uniq &= k is not ("" or "0") && ids.Add(k); }
+        b.T.Key = uniq ? c => b.Map.TryGetValue(c, out var r) ? Kid(r) : null : null; b.T.SetData(data, keep && uniq);
+    }
+    /// <summary>الصف اللي اتداس زرار الإجراءات بتاعه (بيسبق التحديد).</summary>
+    public Row? Forced; bool _typing;
+    /// <summary>رقم السجل كنص: فيه شاشات رقمها مركّب زي «C12» (إيصالات الصندوق).</summary>
+    static string Kid(Row r) => Convert.ToString(r.GetValueOrDefault("id"), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    public static long IdOf(Row r) => long.TryParse(Kid(r), out var x) ? x : 0;
     public Row? Cur => Active.T.SelectedRow is { } c && Active.Map.TryGetValue(c, out var r) ? r : null;
+    void Count() { if (Tables.Count == 0) return; var t = Active.T; _cnt.Text = t.CountText; _mk.IsVisible = t.MarkCount > 0; _mk.Content = $"☑ محدد {t.MarkCount:N0}" + (t.HiddenMarks > 0 ? $" (منهم {t.HiddenMarks:N0} مخفيين بالتصفية)" : "") + "  ✕"; }
+    readonly Button _mk = new() { IsVisible = false, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = Ui.C("#1D4ED8"), Background = Ui.C("#DBEAFE"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 4), Margin = new Thickness(8, 0, 4, 0) };
     readonly TextBlock _cnt = Ui.Text("", 12.5, "#64748B");
 
     /// <summary>cw.view_tools: بحث F2 + تحديد الكل + إلغاء التصفية (+ باقي الأدوات + تصدير).</summary>
     public FinPage View(params Button[] extra)
     {
         Tools.Children.Add(Ui.Btn("🔍 بحث (F2)", "blue", PickRows)); Tools.Children.Add(Ui.Btn("☑ تحديد الكل", "", () => Active.T.ToggleAllChecks())); Tools.Children.Add(Ui.Btn("🧹 إلغاء التصفية", "", () => { foreach (var t in Tables) t.T.ClearFilters(); if (Q != null) Q.Text = ""; }));
-        foreach (var b in extra) Tools.Children.Add(b); Tools.Children.Add(Ui.Btn("تصدير Excel", "excel", Export)); foreach (var x in new[] { Sum, _cnt }) { x.Margin = new Thickness(8, 0, 4, 0); _bottomBar.Children.Add(x); } return this;
+        foreach (var b in extra) Tools.Children.Add(b); Tools.Children.Add(Ui.Btn("تصدير Excel", "excel", Export)); _mk.Click += (_, _) => Active.T.ClearMarks(); ToolTip.SetTip(_mk, "إلغاء التحديد"); _bottomBar.Children.Add(_mk); foreach (var x in new[] { Sum, _cnt }) { x.Margin = new Thickness(8, 0, 4, 0); _bottomBar.Children.Add(x); } return this;
     }
     public void Print(string sub) { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub, Heads(), rows)); }
     public Button PrintBtn(string text = "طباعة", Func<string>? sub = null) => Ui.Btn(text, "", () => { var rows = Clean(); if (rows.Count == 0) { _w.Say("مفيش بيانات تتطبع"); return; } _w.OpenDoc(FinPrint.Table(ExportTitle, sub?.Invoke() ?? "", Heads(), rows)); });

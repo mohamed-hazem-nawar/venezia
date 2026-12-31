@@ -76,7 +76,7 @@ public partial class MainWindow
     void AttachRec(FinPage p, string screen)
     {
         if (p.Tables.Count == 0 || p.Tools.Children.Count == 0 || p.NoRec) return;
-        Pick? Cur() { var t = p.Active; var c = t.T.CheckedRows.Count == 1 ? t.T.CheckedRows[0] : t.T.SelectedRow; return c != null && t.Map.TryGetValue(c, out var r) ? new(t.Cols.Select(x => x.Title).ToArray(), c.Take(t.Cols.Length).ToArray(), r.L("id"), t.RecTable) : null; }
+        Pick? Cur() { var t = p.Active; var c = t.T.CheckedRows.Count == 1 ? t.T.CheckedRows[0] : t.T.SelectedRow; return c != null && t.Map.TryGetValue(c, out var r) ? new(t.Cols.Select(x => x.Title).ToArray(), c.Take(t.Cols.Length).ToArray(), FinPage.IdOf(r), t.RecTable) : null; }
         int i = 0; var mine = p.Tools.Children.OfType<Button>().FirstOrDefault(b => (b.Content as string)?.Trim() == "✏️ تعديل");      // الشاشة ليها نموذج تعديل كامل: هو اللي بيفضل
         foreach (var b in RecBtns(screen, Cur, () => p.Active.RecTable, p.Reload))
         {
@@ -91,13 +91,13 @@ public partial class MainWindow
     {
         string own = t.RecTable != "" ? t.RecTable : t == p.Tables[0] ? Rec.TableOf(screen) : ""; bool main = t == p.Tables[0];
         bool write = own != "" ? !(Rec.Tables.TryGetValue(own, out var sp) && sp.Group == 4) : main && Rec.HasActs(screen);
-        Pick P(string[] c) => new(t.Cols.Select(x => x.Title).ToArray(), c.Take(t.Cols.Length).ToArray(), t.Map.TryGetValue(c, out var r) ? r.L("id") : 0, t.RecTable);
+        Pick P(string[] c) => new(t.Cols.Select(x => x.Title).ToArray(), c.Take(t.Cols.Length).ToArray(), t.Map.TryGetValue(c, out var r) ? FinPage.IdOf(r) : 0, t.RecTable);
         var l = t.T.RowButtons?.ToList() ?? new(); int v = l.FindIndex(x => x.Glyph == "👁"); if (v < 0) l.Insert(0, ("👁", "#0284C7", "معاينة", c => Safe(() => RecView(screen, P(c))))); else if (v > 0) { var x = l[v]; l.RemoveAt(v); l.Insert(0, x); }
         if (write)
         {
             int at = 1; bool e = Rec.CanAct(screen, Rec.EditAct, own), d = Rec.CanAct(screen, Rec.DelAct, own); const string off = "#CBD5E1";
             l.RemoveAll(x => x.Glyph is "✎" or "🗑");
-            l.Insert(at, ("✎", e ? "#2B6CFF" : off, e ? "تعديل" : Lock(Rec.EditAct, screen), c => { if (!e) { Say(Lock(Rec.EditAct, screen)); return; } if (mine != null && main) { t.T.Select(c); mine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); } else Safe(() => RecWrite(screen, P(c), t.RecTable, Rec.EditAct, p.Reload)); }));
+            l.Insert(at, ("✎", e ? "#2B6CFF" : off, e ? "تعديل" : Lock(Rec.EditAct, screen), c => { if (!e) { Say(Lock(Rec.EditAct, screen)); return; } if (mine != null && main) { if (!t.Map.TryGetValue(c, out var fr)) return; p.Forced = fr; try { mine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); } finally { p.Forced = null; } } else Safe(() => RecWrite(screen, P(c), t.RecTable, Rec.EditAct, p.Reload)); }));
             l.Insert(at + 1, ("🗑", d ? "#DC2626" : off, d ? "مسح" : Lock(Rec.DelAct, screen), c => { if (!d) { Say(Lock(Rec.DelAct, screen)); return; } Safe(() => RecWrite(screen, P(c), t.RecTable, Rec.DelAct, p.Reload)); }));
         }
         t.T.SetActions(l);
