@@ -69,7 +69,7 @@ public class MigrateDialog : Window
         btns.Children.Add(close);
         root.Children.Add(btns);
 
-        Content = new ScrollViewer { Content = root };
+        Content = new ScrollViewer { Content = root }; Ui.Grow(this, root);
     }
 
     async Task Browse()

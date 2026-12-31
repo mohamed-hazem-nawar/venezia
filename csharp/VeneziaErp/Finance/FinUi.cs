@@ -78,11 +78,21 @@ public static class Ui
     /// <summary>النافذة لما تتكبّر: تملى الشاشة، والجداول اللي جواها تاخد المساحة الفاضية.</summary>
     public static void Grow(Window w, Control body)
     {
-        var h0 = new Dictionary<Layoutable, double>(); var st = w.SizeToContent;
-        void Fit() { bool big = w.WindowState == WindowState.Maximized; var l = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(body).OfType<Control>().Where(t => t is FilterTable or TabControl && (!double.IsNaN(t.Height) || h0.ContainsKey(t))).ToList(); l.RemoveAll(t => l.Any(x => x is TabControl && x != t && Avalonia.VisualTree.VisualExtensions.IsVisualAncestorOf(x, t))); foreach (var t in l) { if (!h0.ContainsKey(t)) h0[t] = t.Height; t.Height = h0[t]; } if (!big || l.Count == 0 || w.Content is not Control c) return; w.UpdateLayout(); if (c is not ScrollViewer) c.Measure(new Size(w.ClientSize.Width, double.PositiveInfinity)); double need = c is ScrollViewer { Content: Control ic } ? ic.DesiredSize.Height : c.DesiredSize.Height, free = w.ClientSize.Height - need - 6; if (free > 0) foreach (var t in l) t.Height = h0[t] + free / l.Count; }
-        w.PropertyChanged += (_, e) => { if (e.Property == Window.WindowStateProperty) { w.SizeToContent = w.WindowState == WindowState.Maximized ? SizeToContent.Manual : st; Avalonia.Threading.Dispatcher.UIThread.Post(Fit, Avalonia.Threading.DispatcherPriority.Background); } };
-        w.SizeChanged += (_, _) => { if (w.WindowState == WindowState.Maximized) Avalonia.Threading.Dispatcher.UIThread.Post(Fit, Avalonia.Threading.DispatcherPriority.Background); };
+        // الجدول والتابات والرسم بارتفاع ثابت، والقوايم الطويلة (ScrollViewer) بأقصى ارتفاع — كله بياخد المساحة الفاضية لما النافذة تتكبّر أو تتشد بالماوس
+        var h0 = new Dictionary<Control, double>(); var st = w.SizeToContent; bool busy = false; static double Get(Control t) => t is ScrollViewer && double.IsNaN(t.Height) ? t.MaxHeight : t.Height; static void Set(Control t, double h) { if (t is ScrollViewer && double.IsNaN(t.Height)) t.MaxHeight = h; else t.Height = h; }
+        void Fit()
+        {
+            if (busy) return; busy = true; try
+            {
+                var l = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(body).OfType<Control>().Where(t => h0.ContainsKey(t) || t is FilterTable or TabControl or ChartBox.Plot && !double.IsNaN(t.Height) || t is ScrollViewer { TemplatedParent: null } && (!double.IsNaN(t.Height) || t.MaxHeight is >= 200 and < 5000)).ToList(); l.RemoveAll(t => l.Any(x => x != t && Avalonia.VisualTree.VisualExtensions.IsVisualAncestorOf(x, t)));
+                foreach (var t in l) { if (!h0.ContainsKey(t)) h0[t] = Get(t); Set(t, h0[t]); } if (w.SizeToContent != SizeToContent.Manual || l.Count == 0 || w.Content is not Control c) return; w.UpdateLayout(); if (c is not ScrollViewer) c.Measure(new Size(w.ClientSize.Width, double.PositiveInfinity)); double need = c is ScrollViewer { Content: Control ic } ? ic.DesiredSize.Height : c.DesiredSize.Height, free = w.ClientSize.Height - need - 6; if (free > 0) foreach (var t in l) Set(t, h0[t] + free / l.Count);
+            }
+            finally { busy = false; }
+        }
+        void Later() => Avalonia.Threading.Dispatcher.UIThread.Post(Fit, Avalonia.Threading.DispatcherPriority.Background);
+        w.PropertyChanged += (_, e) => { if (e.Property == Window.WindowStateProperty) { w.SizeToContent = w.WindowState == WindowState.Maximized ? SizeToContent.Manual : st; Later(); } }; w.SizeChanged += (_, _) => { if (w.SizeToContent == SizeToContent.Manual) Later(); };
     }
+
 }
 
 /// <summary>cw.DateRange: من/إلى + كل التواريخ + السابق/أول أمس/أمس/التالي.</summary>

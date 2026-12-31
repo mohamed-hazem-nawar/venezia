@@ -20,19 +20,18 @@ public class ListPicker : Window
         Title = title; Width = 560; Height = 540;
         FlowDirection = FlowDirection.RightToLeft; Background = B("BgBrush");
 
-        var table = new FilterTable(cols, checkable: false) { Height = 400 };
+        var table = new FilterTable(cols, checkable: false);
         table.SetData(rows);
         table.RowActivated += r => { Picked?.Invoke(r[0]); Close(); };
 
-        var root = new StackPanel { Margin = new Thickness(18), Spacing = 12 };
-        root.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
-        root.Children.Add(new TextBlock { Text = hint + " — دوس مرتين على الصف للاختيار.", Foreground = B("MutedBrush") });
-        root.Children.Add(table);
+        var root = new DockPanel { Margin = new Thickness(18) }; var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10) }; DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+        top.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });
+        top.Children.Add(new TextBlock { Text = hint + " — دوس مرتين على الصف للاختيار.", Foreground = B("MutedBrush") });
         var cancel = new Button { Content = "إلغاء", HorizontalAlignment = HorizontalAlignment.Left };
         cancel.Padding = new Thickness(16, 9, 16, 9); cancel.CornerRadius = new CornerRadius(9);
         cancel.Background = B("SoftBrush"); cancel.Foreground = B("InkBrush"); cancel.BorderThickness = new Thickness(0);
         cancel.Click += (_, _) => Close();
-        root.Children.Add(cancel);
+        cancel.Margin = new Thickness(0, 10, 0, 0); DockPanel.SetDock(cancel, Dock.Bottom); root.Children.Add(cancel); root.Children.Add(table);
         Content = root;
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }

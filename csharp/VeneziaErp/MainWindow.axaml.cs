@@ -63,7 +63,7 @@ public partial class MainWindow : Window
             else if (e.Key == Avalonia.Input.Key.F9) await new ConnectionDialog().ShowDialog(this);
         };
 
-        // خروج تلقائي لو الجهاز ساب من غير شغل — المدة من الإعدادات زي البايثون (idle_logout_min، الافتراضي 60 دقيقة، 0 = مقفول)
+        // خروج تلقائي لو الجهاز ساب من غير شغل — المدة من الإعدادات زي البايثون (idle_logout_min، الافتراضي ساعتين (طلب المستخدم 1-1-2027)، 0 = مقفول)
         // الحركة بتتحسب من أي شاشة في البرنامج (النوافذ الفرعية كمان)، عشان اللي بيكتب في تصريح ميتقفلش عليه
         var lastActive = System.DateTime.Now; void Touch() => lastActive = System.DateTime.Now;
         PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);

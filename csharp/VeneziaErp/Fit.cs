@@ -28,7 +28,7 @@ public static class Fit
     public static void Cap(Window w, double h)
     {
         if (w.Content is not Control c) return; h = Math.Min(h, c.MaxHeight); void Set() => c.MaxHeight = w.SizeToContent == SizeToContent.Manual || w.WindowState == WindowState.Maximized ? double.PositiveInfinity : h;
-        Set(); w.PropertyChanged += (_, e) => { if (e.Property == Window.SizeToContentProperty || e.Property == Window.WindowStateProperty) Set(); };
+        var st = w.SizeToContent; Set(); w.PropertyChanged += (_, e) => { if (e.Property == Window.WindowStateProperty) w.SizeToContent = w.WindowState == WindowState.Maximized ? SizeToContent.Manual : st; if (e.Property == Window.SizeToContentProperty || e.Property == Window.WindowStateProperty) Set(); };
     }
 
     /// <summary>مرة واحدة عند بدء البرنامج: أي نافذة ماتزيدش عن الشاشة، والعجلة فوق قايمة ماتغيّرش الاختيار بالغلط.</summary>
