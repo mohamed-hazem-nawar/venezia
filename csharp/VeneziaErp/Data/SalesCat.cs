@@ -56,19 +56,20 @@ public static partial class Fin
         public static long SaveItem(long id, Dictionary<string, object?> v, Dictionary<string, string> cf, string user)
         {
             string code = T(v["code"] as string), g = T(v["gs1"] as string); if (code == "") throw new FinError("الكود مطلوب"); if (g != "" && !g.All(char.IsAsciiDigit)) throw new FinError("باركود GS1 لازم أرقام بس"); using var s = new Sess(true); if (Convert.ToInt64(s.One("SELECT MIN(id) FROM items WHERE code=@c", ("c", code)) ?? 0L) is var d && d != 0 && d != id) throw new FinError("الكود ده موجود"); string sort = Services.CanonSorting(v["sorting"] as string);
-            if (id == 0) id = s.Insert("items", ItemCols(code, g, T(v["name"] as string), T(v["size"] as string), "", T(v["kind"] as string), sort, T(v["pricing_spec"] as string), T(v["color"] as string), 0, (double)v["meters_per_box"]!, (double)v["price"]!, (bool)v["active"]!, 0, 0, DateTime.Now.ToString("yyyy-MM-dd HH:mm"), Dump(cf)));
+            var snap = ItemSnap(s, id == 0 ? Array.Empty<long>() : new[] { id }); double usd = v.TryGetValue("price_usd", out var uv) && uv is double ud ? ud : 0;
+            if (id == 0) id = s.Insert("items", ItemCols(code, g, T(v["name"] as string), T(v["size"] as string), "", T(v["kind"] as string), sort, T(v["pricing_spec"] as string), T(v["color"] as string), 0, (double)v["meters_per_box"]!, (double)v["price"]!, (bool)v["active"]!, usd, 0, DateTime.Now.ToString("yyyy-MM-dd HH:mm"), Dump(cf)));
             else
             {
                 Price(s, id, (double)v["price"]!, "تعديل الصنف", user, Batch()); var ex = Extra(s.One("SELECT extra FROM items WHERE id=@i", ("i", id)) as string ?? ""); foreach (var (k, x) in cf) ex[k] = x;
                 s.Exec("UPDATE items SET code=@c,gs1=@g,name=@n,size=@z,kind=@k,sorting=@so,pricing_spec=@sp,color=@co,meters_per_box=@m,active=@a,extra=@x WHERE id=@i", ("c", code), ("g", g), ("n", T(v["name"] as string)), ("z", T(v["size"] as string)), ("k", T(v["kind"] as string)), ("so", sort), ("sp", T(v["pricing_spec"] as string)), ("co", T(v["color"] as string)), ("m", v["meters_per_box"]), ("a", v["active"]), ("x", Dump(ex)), ("i", id));
             }
-            s.Commit(); Audit("حفظ صنف", code, T(v["name"] as string), user); return id;
+            if (v.ContainsKey("price_usd")) s.Exec("UPDATE items SET price_usd=@u WHERE id=@i", ("u", usd), ("i", id)); ItemDiff(s, snap, ItemSnap(s, new[] { id }), user); s.Commit(); Audit("حفظ صنف", code, T(v["name"] as string), user); return id;
         }
         static (string, object?)[] ItemCols(string code, string gs1, string name, string size, string cat, string kind, string sort, string spec, string color, double tiles, double m, double price, bool active, double usd, double min, string added, string extra) => new (string, object?)[] { ("extra", extra), ("code", code), ("gs1", gs1), ("name", name), ("size", size), ("category", cat), ("kind", kind), ("sorting", sort), ("pricing_spec", spec), ("color", color), ("tiles_per_box", tiles), ("meters_per_box", m), ("price", price), ("active", active), ("added_at", added), ("price_usd", usd), ("min_stock", min), ("cost", 0.0), ("barcode", "") };
         public static readonly string[] ItemHead = { "كود الصنف", "اسم الصنف", "باركود GS1", "المقاس", "الفئة العامة", "النوع", "الفرز", "مواصفات التسعير", "اللون", "البلاطات", "المتر", "السعر", "السعر بالدولار", "حد الطلب (م2)", "الحالة" };
         public static ImpResult ImportItems(string path, bool apply)
         {
-            var o = new ImpResult(); using var s = new Sess(true); var have = s.All("SELECT code,id,name FROM items", r => (r.Str(0), (I: r.Lng(1), N: r.Str(2)))).ToDictionary(x => x.Item1, x => x.Item2); var grades = Grades(); var seen = new HashSet<string>(); string b = Batch();
+            var o = new ImpResult(); using var s = new Sess(true); var have = s.All("SELECT code,id,name FROM items", r => (r.Str(0), (I: r.Lng(1), N: r.Str(2)))).ToDictionary(x => x.Item1, x => x.Item2); var snap = apply ? ItemSnap(s) : new(); var grades = Grades(); var seen = new HashSet<string>(); string b = Batch();
             foreach (var r in ReadRows(path, ItemHead.Concat(new[] { "كود", "GS1", "الاسم", "التصنيف", "السعه المترية", "السعة المترية", "السعر (ج.م)", "حد الطلب", "الحد الأدنى", "تاريخ الإضافة" }).ToArray()))
             {
                 string code = r.T("كود الصنف", "كود"); if (code == "") { o.Errors.Add($"سطر {r.N}: كود الصنف فاضي"); continue; } if (!seen.Add(code)) o.Errors.Add($"سطر {r.N}: الكود {code} متكرر في الملف (هياخد آخر سطر)");
@@ -82,7 +83,7 @@ public static partial class Fin
                 U("gs1", gs, gs != ""); U("name", nm, nm != ""); U("size", sz, sz != ""); U("category", cat, cat != ""); U("kind", kd, kd != ""); U("sorting", so, r.T("الفرز") != ""); U("pricing_spec", sp, sp != ""); U("color", co, co != ""); U("tiles_per_box", ti, ti != 0); U("meters_per_box", me, me != 0); U("active", on, r.T("الحالة") != ""); U("added_at", ad, ad != ""); U("price_usd", us, us != 0); U("min_stock", mi, mi != 0);
                 if (set.Count > 0) s.Exec("UPDATE items SET " + string.Join(",", set) + " WHERE id=@i", ps.ToArray());
             }
-            if (apply) s.Commit(); return o;
+            if (apply) { ItemDiff(s, snap, ItemSnap(s), Session.Name); s.Commit(); } return o;
         }
         public static ImpResult ImportGs1(string path, bool apply)
         {

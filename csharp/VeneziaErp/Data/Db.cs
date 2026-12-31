@@ -185,6 +185,9 @@ public static class Db
             id INTEGER PRIMARY KEY, at TEXT, batch TEXT DEFAULT '', item_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '',
             old_price REAL DEFAULT 0, new_price REAL DEFAULT 0, method TEXT DEFAULT '', user TEXT DEFAULT '');";
 
+        yield return @"CREATE TABLE IF NOT EXISTS item_changes(
+            id INTEGER PRIMARY KEY, at TEXT, item_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '', side TEXT DEFAULT '', action TEXT DEFAULT '',
+            field TEXT DEFAULT '', old_value TEXT DEFAULT '', new_value TEXT DEFAULT '', user TEXT DEFAULT '');";
         yield return @"CREATE TABLE IF NOT EXISTS account_nodes(
             id INTEGER PRIMARY KEY, name TEXT DEFAULT '', kind TEXT DEFAULT 'main', parent_id INTEGER, active INTEGER DEFAULT 1,
             sort INTEGER DEFAULT 0);";
@@ -727,7 +730,7 @@ public static class Db
     /// </summary>
     public static (int Deleted, int Deactivated) DeleteItems(IEnumerable<long> ids)
     {
-        using var s = new Fin.Sess(true); int deleted = 0, skipped = 0;
+        using var s = new Fin.Sess(true); int deleted = 0, skipped = 0; var all = ids.ToList(); ids = all; var snap = Fin.Sa.ItemSnap(s, all);
         foreach (var id in ids)
         {
             var x = s.All("SELECT code,name,active FROM items WHERE id=@i", r => (t: $"{r.Str(0)} — {r.Str(1)}", on: r.Lng(2) != 0), ("i", id)); if (x.Count == 0) continue;
@@ -738,7 +741,7 @@ public static class Db
             }
             else { Fin.Trash.Deleted(s, "المبيعات المحلية", "صنف", x[0].t, "items", id); deleted += s.Exec("DELETE FROM items WHERE id=@i", ("i", id)); }
         }
-        s.Commit();
+        Fin.Sa.ItemDiff(s, snap, Fin.Sa.ItemSnap(s, all), Session.Name); s.Commit();
         return (deleted, skipped);
     }
 

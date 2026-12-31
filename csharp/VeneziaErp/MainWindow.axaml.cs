@@ -180,7 +180,7 @@ public partial class MainWindow : Window
             if (child is Button b) { b.Classes.Remove("on"); if ((string)b.Content! == screen) { b.Classes.Add("on"); Avalonia.Threading.Dispatcher.UIThread.Post(() => b.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background); } }
 
         // كل الأقسام: شاشات كاملة (بانر/كروت/فلاتر/أدوات/جدول) بالدخول والصلاحيات
-        var fh = this.FindControl<Panel>("TableHost")!; fh.Children.Clear(); fh.Children.Add(screen == "" && Session.Current != null ? Ui.Text("🔒 مالكش صلاحية على شاشات القسم ده — كلّم مدير النظام.", 16, "#92400E", true) : BuildFinance(screen));
+        var fh = this.FindControl<Panel>("TableHost")!; fh.Children.Clear(); fh.Children.Add(screen == "" && Session.Current != null ? Ui.Text("🔒 مالكش صلاحية على شاشات القسم ده — كلّم مدير النظام.", 16, "#92400E", true) : BuildFinance(screen)); Bell();
     }
 
     // ======================= شجرة التوجيه الحسابي (نقل AccountTreePage) =======================

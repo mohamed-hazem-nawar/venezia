@@ -26,7 +26,7 @@ public class ItemDialog : Window
     readonly TextBlock _err = new() { Foreground = Brushes.Crimson, Margin = new Thickness(0, 4, 0, 0) };
     public bool Saved { get; private set; }
 
-    public ItemDialog(long itemId = 0, bool gs1Only = false, bool readOnly = false)
+    public ItemDialog(long itemId = 0, bool gs1Only = false, bool readOnly = false, bool export = false)
     {
         _itemId = itemId; _gs1Only = gs1Only;
         string ttl = readOnly ? "معاينة الصنف" : gs1Only ? "تعديل باركود GS1" : (itemId == 0 ? "إضافة صنف جديد" : "تعديل صنف");
@@ -93,7 +93,7 @@ public class ItemDialog : Window
         // نفس ترتيب جدول الأصناف وأيقونات بايثون
         T("code", "🏷️  الكود"); T("name", "📝  الاسم"); T("size", "📐  المقاس");
         P("kind", "🧱  النوع", Data.Fin.Sa.Kinds(), false); P("sorting", "⭐  الفرز", Data.Fin.Sa.Grades(), true); T("color", "🎨  اللون");
-        N("meters_per_box", "📦  المتر المربع في الكرتونة"); N("price", "💵  سعر المتر (ج.م)");
+        N("meters_per_box", "📦  المتر المربع في الكرتونة"); N("price", export ? "💵  سعر المتر المحلي (ج.م)" : "💵  سعر المتر (ج.م)"); if (export) N("price_usd", "💲  سعر المتر تصدير ($)");
         T("pricing_spec", "📋  مواصفات التسعير"); T("gs1", "🔖  باركود GS1");
 
         foreach (var d in Data.Fin.CfDefs("item")) { if (d.IsList) { var c = new ComboBox { ItemsSource = d.Choices.Prepend("").ToList(), SelectedIndex = 0, MinHeight = 38, HorizontalAlignment = HorizontalAlignment.Stretch }; _cfl[d.Label] = c; AddRow(d.Label, c); } else { var tb = MkInput(); _cft[d.Label] = tb; AddRow(d.Label, tb); } }
@@ -130,6 +130,7 @@ public class ItemDialog : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
         if (itemId != 0) LoadItem(itemId);
+        if (export && itemId != 0 && !readOnly) { _num["price"].IsEnabled = false; ToolTip.SetTip(_num["price"], "السعر المحلي بيتغيّر من المبيعات"); }
 
         if (gs1Only)   // صفحة GS1: الـ GS1 بس يتعدّل، الباقي مقفول (زي بايثون)
         {
@@ -149,7 +150,7 @@ public class ItemDialog : Window
     void LoadItem(long id)
     {
         var it = Data.Fin.Sa.Item(id); foreach (var (k, c) in new[] { ("code", "code"), ("gs1", "gs1"), ("name", "name"), ("size", "size"), ("kind", "kind"), ("sorting", "sorting"), ("pricing_spec", "spec"), ("color", "color") }) _text[k].Text = it.S(c);
-        var inv = System.Globalization.CultureInfo.InvariantCulture; _num["meters_per_box"].Text = it.D("mpb").ToString("0.###", inv); _num["price"].Text = it.D("price").ToString("0.##", inv); _active.IsChecked = it.B("active"); var x = Data.Fin.Sa.Extra(it.S("extra")); string V(string l) => x.TryGetValue("item:" + l, out var v) ? v : x.GetValueOrDefault(l, "");
+        var inv = System.Globalization.CultureInfo.InvariantCulture; _num["meters_per_box"].Text = it.D("mpb").ToString("0.###", inv); _num["price"].Text = it.D("price").ToString("0.##", inv); if (_num.TryGetValue("price_usd", out var ud)) ud.Text = it.D("price_usd").ToString("0.####", inv); _active.IsChecked = it.B("active"); var x = Data.Fin.Sa.Extra(it.S("extra")); string V(string l) => x.TryGetValue("item:" + l, out var v) ? v : x.GetValueOrDefault(l, "");
         foreach (var (l, w) in _cft) w.Text = V(l); foreach (var (l, w) in _cfl) { var o = ((List<string>)w.ItemsSource!); if (V(l) != "" && !o.Contains(V(l))) w.ItemsSource = o = o.Append(V(l)).ToList(); w.SelectedItem = V(l); }
     }
     void Save()

@@ -1045,6 +1045,23 @@ CREATE TABLE permits (
 
 --GO--
 
+IF OBJECT_ID(N'item_changes', N'U') IS NULL
+CREATE TABLE item_changes (
+	id INTEGER NOT NULL IDENTITY, 
+	at DATETIME NOT NULL, 
+	item_id INTEGER NOT NULL, 
+	code NVARCHAR(40) NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	side NVARCHAR(10) NOT NULL, 
+	action NVARCHAR(20) NOT NULL, 
+	field NVARCHAR(40) NOT NULL, 
+	old_value NVARCHAR(200) NOT NULL, 
+	new_value NVARCHAR(200) NOT NULL, 
+	[user] NVARCHAR(60) NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
 IF OBJECT_ID(N'price_log', N'U') IS NULL
 CREATE TABLE price_log (
 	id INTEGER NOT NULL IDENTITY, 

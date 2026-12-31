@@ -132,7 +132,7 @@ public class FilterTable : Border
         {
             double head = Measure((_colAllow.ContainsKey(i) ? "🔽 " : "") + _cols[i].Title + " ▾", true) + 34;
             if (i == ActionsColumn) { w[i] = Math.Max(head, RowButtons != null ? RowButtons.Count * 35 + 20 : 125); continue; }
-            double m = 0; foreach (var r in _rows.Take(80)) if (i < r.Length) m = Math.Max(m, Measure(r[i] ?? "")); if (i == StatusColumn || i == KindColumn || i == SortColumn) m += 24; else if (i == TagColumn) m += 16;
+            double m = 0; foreach (var r in _rows.Take(80).Concat(Vms.Take(60).Select(v => v.Cells))) if (i < r.Length) m = Math.Max(m, Measure(r[i] ?? "")); if (i == StatusColumn || i == KindColumn || i == SortColumn) m += 24; else if (i == TagColumn) m += 16;
             w[i] = Math.Max(Math.Max(head, 62), Math.Min(m + 20, 360));
         }
         return w;
@@ -284,16 +284,16 @@ public class FilterTable : Border
             }
             else if (i == TagColumn)
             {
-                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                sp.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#14B8A6")), VerticalAlignment = VerticalAlignment.Center });
-                var tg = new TextBlock { Foreground = B("InkBrush"), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                var sp = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new Border { [DockPanel.DockProperty] = Dock.Left, Margin = new Thickness(0, 0, 6, 0), Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#14B8A6")), VerticalAlignment = VerticalAlignment.Center });
+                var tg = new CellText { Foreground = B("InkBrush"), VerticalAlignment = VerticalAlignment.Center };
                 tg.Bind(TextBlock.TextProperty, new Binding($"Cells[{i}]"));
                 sp.Children.Add(tg); inner = sp;
             }
             else
             {
                 bool numeric = NumericColumns.Contains(i);
-                var tb = new TextBlock { Foreground = B("InkBrush"), TextTrimming = TextTrimming.CharacterEllipsis,
+                var tb = new CellText { Foreground = B("InkBrush"),
                     VerticalAlignment = VerticalAlignment.Center, TextAlignment = numeric ? TextAlignment.Center : TextAlignment.Start };
                 tb.Bind(TextBlock.TextProperty, new Binding($"Cells[{i}]"));
                 inner = tb;

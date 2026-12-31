@@ -21,7 +21,7 @@ public sealed class SaleGrid : StackPanel
     public SaleGrid(Window w, bool export, bool invoice, double vat, bool readOnly)
     {
         _w = w; _export = export; _inv = invoice; _vat = vat; _ro = readOnly; _canPrice = Session.Has("price_edit") || export; Spacing = 7; var bar = new WrapPanel(); bar.Children.Add(_title); _title.Margin = new Thickness(0, 0, 18, 0);
-        if (!_ro) { bar.Children.Add(_scan); foreach (var b in new[] { Ui.Btn(export ? "📦 أصناف التصدير (F2)" : "🔍 بحث عن صنف (F2)", "blue", () => _ = Find("")), Ui.Btn("+ سطر", "", () => Add().Code.Focus()), Ui.Btn("حذف السطر", "danger", () => { if (_cur != null) Del(_cur); else Warn?.Invoke("دوس على السطر اللي عايز تحذفه الأول"); }) }) { b.Margin = new Thickness(7, 0, 0, 0); bar.Children.Add(b); } _scan.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _ = Scan(); } }; }
+        if (!_ro) { bar.Children.Add(_scan); foreach (var b in new[] { Ui.Btn(export ? "📦 أصناف التصدير (F2)" : "🔍 بحث عن صنف (F2)", "blue", () => _ = Find("")), export ? Ui.Btn("🔍 فرز تالت ورابع وخامس", "amber", () => _ = Find("", true)) : null, Ui.Btn("+ سطر", "", () => Add().Code.Focus()), Ui.Btn("حذف السطر", "danger", () => { if (_cur != null) Del(_cur); else Warn?.Invoke("دوس على السطر اللي عايز تحذفه الأول"); }) }.OfType<Button>()) { b.Margin = new Thickness(7, 0, 0, 0); bar.Children.Add(b); } _scan.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _ = Scan(); } }; }
         var h = Row(); h.Background = Ui.C("#334155"); for (int i = 0; i < Cs.Length; i++) { var t = Ui.Text(Cs[i].T, 12.5, "#FFFFFF", true); t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(2, 8); Grid.SetColumn(t, i); h.Children.Add(t); }
         Children.Add(bar); Children.Add(new Border { BorderBrush = Ui.C("#CBD5E1"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Brushes.White, ClipToBounds = true, Child = new DockPanel { Children = { Dock_(h), new ScrollViewer { MaxHeight = 380, Content = _body } } } }); if (!_ro) Children.Add(Ui.Hint(_inv ? "اكتب الكراتين أو المتر والتاني يتحسب لوحده." : "اكتب عدد الكراتين والأمتار بتتحسب لوحدها (الكراتين × متر الكرتونة)."));
     }
@@ -29,7 +29,7 @@ public sealed class SaleGrid : StackPanel
     Grid Row() { var g = new Grid(); foreach (var c in Cs) g.ColumnDefinitions.Add(new ColumnDefinition(c.W, GridUnitType.Star)); return g; }
     R Add(Row? src = null)
     {
-        var r = new R { G = Row() }; r.G.Margin = new Thickness(0, 1); int c = 0; TextBlock B(bool strong = false) { var t = Ui.Text("", 12.5, strong ? "#0F172A" : "#475569", strong); t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(3, 0); var bx = Ui.Box(t, true); Grid.SetColumn(bx, c++); r.G.Children.Add(bx); return t; }
+        var r = new R { G = Row() }; r.G.Margin = new Thickness(0, 1); int c = 0; TextBlock B(bool strong = false) { var t = new CellText { FontSize = 12.5, Foreground = Ui.C(strong ? "#0F172A" : "#475569"), FontWeight = strong ? FontWeight.Bold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center }; t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(3, 0); var bx = Ui.Box(t, true); Grid.SetColumn(bx, c++); r.G.Children.Add(bx); return t; }
         TextBox X(bool lockd = false) { var t = new TextBox { BorderBrush = Ui.C("#94A3B8"), Margin = new Thickness(1), Padding = new Thickness(5, 5), FontSize = 13, IsReadOnly = _ro || lockd, MinWidth = 0, Background = Ui.C(_ro || lockd ? "#F8FAFC" : "#F0FDFA") }; t.GotFocus += (_, _) => _cur = r; Grid.SetColumn(t, c++); r.G.Children.Add(t); return t; }
         r.No = B(); r.Code = X(); r.Name = B(); r.Size = B(); r.Sort = B(); r.Color = B(); if (!_inv) { r.Tone = X(); r.Mpb = B(); } r.Boxes = X(); r.Qty = X(!_inv); r.Price = X(); r.Disc = X(); if (_inv) { r.Net = B(); r.Vat = B(); } r.Tot = B(true);
         _rows.Add(r); _body.Children.Add(r.G); r.No.Text = _rows.Count.ToString(); r.L.Vat = _vat; if (src != null) Load(r, src);
@@ -52,12 +52,13 @@ public sealed class SaleGrid : StackPanel
     public void Total() { int n = _rows.Count(r => r.L.Code != ""); _title.Text = $"الأصناف  ({n} صنف)"; Changed?.Invoke(); }
     void Fill(R r, long id)
     {
-        var it = Sa.Item(id); if (_export && Services.CanonSorting(it.S("sorting")) is not ("أول" or "ثاني")) { Warn?.Invoke($"الصنف {it.S("code")} فرزه «{it.S("sorting")}». التصدير فرز أول وثاني بس — باقي الفروز محلي بس."); r.Busy = true; r.Code.Text = r.L.Code; r.Busy = false; return; }
+        var it = Sa.Item(id); string gd = Services.CanonSorting(it.S("sorting"));   // كل الفروز مسموحة في التصدير (قرار المستخدم 31-12-2026) — قايمة أسعار التصدير فيها أول وثاني بس
+        if (_export && gd is not ("أول" or "ثاني") && Sa.ExportPrice(it) == 0) Warn?.Invoke($"الصنف {it.S("code")} فرزه «{it.S("sorting")}» ومالوش سعر تصدير — اكتب السعر بالدولار في السطر.");
         r.Busy = true; double bx = r.L.Boxes == 0 ? 1 : r.L.Boxes; r.L = new Sa.Line { ItemId = id, Code = it.S("code"), Gs1 = it.S("gs1"), Description = string.Join(" ", (_inv ? new[] { it.S("kind"), it.S("name"), it.S("color") } : new[] { it.S("kind"), it.S("name") }).Where(x => x != "")), Size = it.S("size"), Sorting = it.S("sorting"), Color = it.S("color"), Tone = r.L.Tone, Mpb = it.D("mpb"), Boxes = bx, Price = _export ? Sa.ExportPrice(it) : it.D("price"), Vat = _vat }; r.L.Qty = _inv ? Services.R3Round(bx * r.L.Mpb) : Cycle.M2(bx, r.L.Mpb);
-        Show(r); r.Boxes.Text = N(bx, 3); r.Qty.Text = N(r.L.Qty, _inv ? 3 : 2); r.Price.Text = N(r.L.Price); r.Disc.Text = ""; r.Price.IsReadOnly = !(_canPrice || it.D("price") == 0); r.Price.Background = Ui.C(r.Price.IsReadOnly ? "#F8FAFC" : "#F0FDFA"); r.Busy = false; Calc(r); if (_rows[^1] == r) Add(); Total();
+        Show(r); r.Boxes.Text = N(bx, 3); r.Qty.Text = N(r.L.Qty, _inv ? 3 : 2); r.Price.Text = N(r.L.Price); r.Disc.Text = ""; r.Price.IsReadOnly = !(_canPrice || r.L.Price == 0); r.Price.Background = Ui.C(r.Price.IsReadOnly ? "#F8FAFC" : "#F0FDFA"); r.Busy = false; Calc(r); if (_rows[^1] == r) Add(); Total();
     }
     R Free() => _rows.FirstOrDefault(x => x.L.Code == "" && string.IsNullOrWhiteSpace(x.Code.Text)) ?? Add();
-    public async Task Find(string text) { var p = new ItemPicker(_export, text); await p.ShowDialog(_w); foreach (long id in p.PickedIds) Fill(Free(), id); }
+    public async Task Find(string text, bool others = false) { var p = new ItemPicker(_export, text, others); await p.ShowDialog(_w); foreach (long id in p.PickedIds) Fill(Free(), id); }
     async Task Scan() { string t = (_scan.Text ?? "").Trim(); if (t == "") return; long id = Sa.FindItem(t); if (id != 0) Fill(Free(), id); else await Find(t); _scan.Text = ""; _scan.Focus(); }
     async Task Resolve(R r, bool next = false)
     {

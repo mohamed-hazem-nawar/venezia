@@ -9,7 +9,7 @@ namespace VeneziaErp;
 /// <summary>
 /// نافذة بحث عن صنف — نقل ItemPicker من البايثون: جدول بـ checkboxes تعلّم على كذا صنف
 /// ودوس «إضافة المحدّدة (Enter)» أو دبل-كليك على صنف واحد. بترجّع PickedIds.
-/// التصدير: أول وثاني بس + زرار «إظهار الفرز التجاري والرابع».
+/// التصدير: البحث العادي أول وثاني، وزرار لوحده للتجاري والرابع والخامس (others).
 /// </summary>
 public class ItemPicker : Window
 {
@@ -19,12 +19,12 @@ public class ItemPicker : Window
     readonly FilterTable _table;
     readonly List<Data.Db.ItemInfo> _all;
     readonly bool _export;
-    readonly CheckBox _showAll = new() { Content = "إظهار الفرز التجاري والرابع", VerticalAlignment = VerticalAlignment.Center };
+    readonly bool _others;   // التصدير: بحث لوحده للتجاري والرابع وأي فرز جديد
 
-    public ItemPicker(bool export = false, string initial = "")
+    public ItemPicker(bool export = false, string initial = "", bool others = false)
     {
-        _export = export;
-        Title = "اختار صنف (تقدر تعلّم كذا صنف)";
+        _export = export; _others = others;
+        Title = others ? "أصناف الفرز التالت والرابع والخامس (تقدر تعلّم كذا صنف)" : "اختار صنف (تقدر تعلّم كذا صنف)";
         Width = 980; Height = 620;
         FlowDirection = FlowDirection.RightToLeft;
         Background = B("BgBrush");
@@ -38,7 +38,7 @@ public class ItemPicker : Window
             new FilterTable.Col("المقاس", 110),
             new FilterTable.Col("الفرز", 90),
             new FilterTable.Col("اللون", 110),
-            new FilterTable.Col("سعر المتر", 110),
+            new FilterTable.Col(export ? "سعر المتر ($)" : "سعر المتر", 110),
         }, checkable: true);
         _table.RowActivated += r => { var it = Data.Db.ItemByCode(r[0]); if (it != null) { PickedIds = new() { it.Id }; Close(); } };
 
@@ -53,7 +53,6 @@ public class ItemPicker : Window
         root.Children.Add(_table);
 
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        if (_export) { _showAll.IsCheckedChanged += (_, _) => Load(); bar.Children.Add(_showAll); }
         bar.Children.Add(new Control { Width = 0 });
         var add = new Button { Content = "✓ إضافة المحدّدة (Enter)" }; Style(add, true);
         var cancel = new Button { Content = "إلغاء" }; Style(cancel);
@@ -62,7 +61,6 @@ public class ItemPicker : Window
         var spacer = new Control { Width = 0 };
         bar.Children.Add(add); bar.Children.Add(cancel);
         var barWrap = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        if (_export) { Grid.SetColumn(_showAll, 0); }
         Grid.SetColumn(bar, 1); barWrap.Children.Add(bar);
         root.Children.Add(barWrap);
 
@@ -81,12 +79,13 @@ public class ItemPicker : Window
     void Load()
     {
         IEnumerable<Data.Db.ItemInfo> items = _all;
-        // التصدير: أول وثاني بس (إلا لو اتعلّم إظهار الكل)
-        if (_export && _showAll.IsChecked != true)
-            items = items.Where(it => { var s = Logic.Services.CanonSorting(it.Sorting); return s == "أول" || s == "ثاني"; });
+        // التصدير: البحث العادي أول وثاني بس، والزرار التاني باقي الفروز بس
+        if (_export) items = items.Where(it => (Logic.Services.CanonSorting(it.Sorting) is "أول" or "ثاني") != _others);
+        // التصدير بيشوف السعر بالدولار: سعر الصنف نفسه، وإلا قايمة أسعار التصدير
+        var usd = new Dictionary<long, double>(); if (_export) { var rl = Data.Fin.Sa.Rules(); var ad = Data.Fin.Sa.AddsNow(); foreach (var x in Data.Fin.Sa.Items(true)) usd[x.L("id")] = x.D("price_usd") != 0 ? x.D("price_usd") : Data.Fin.Sa.UsdPrice(x, rl, ad); }
         var rows = items.Select(it => new[]
         {
-            it.Code, it.Name, it.Size, it.Sorting, it.Color, it.Price.ToString("N2")
+            it.Code, it.Name, it.Size, it.Sorting, it.Color, _export ? usd.GetValueOrDefault(it.Id) is > 0 and var u ? u.ToString("N2") : "—" : it.Price.ToString("N2")
         }).ToList();
         _table.SetData(rows);
     }

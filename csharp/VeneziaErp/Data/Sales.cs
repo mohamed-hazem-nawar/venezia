@@ -57,7 +57,6 @@ public static partial class Fin
             if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "").ToList(); foreach (var l in clean) { if (l.Qty == 0) l.Qty = Cycle.M2(l.Boxes, l.Mpb); l.Qty = Services.R3(l.Qty); }
             clean = clean.Where(l => l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("التصريح فاضي — ضيف صنف بعدد كراتين"); CheckLines(clean);
             using var s = new Sess(true); bool ex = channel == "export";
-            if (ex) { var bad = clean.Where(l => l.ItemId != 0 && Services.CanonSorting(s.One("SELECT sorting FROM items WHERE id=@i", ("i", l.ItemId)) as string) is not ("أول" or "ثاني")).Select(l => l.Code).ToList(); if (bad.Count > 0) throw new FinError($"التصدير فرز أول وثاني بس — الأصناف دي مينفعش: {string.Join("، ", bad.Take(8))}"); }
             var c = clean.Select(Calc).ToList(); var t = Services.CalcTotals(c); double bx = Q2(clean.Sum(l => l.Boxes)), mt = Q2(clean.Sum(l => l.Qty)); string number, js = extra == null ? "" : JsonSerializer.Serialize(extra.Where(x => x.Value != "").ToDictionary(x => x.Key, x => x.Value), new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
             if (js == "{}") js = ""; DateTime now = DateTime.Now; string st = submit ? PPend : PDraft; object? sent = submit ? now : null;
             if (id != 0)
