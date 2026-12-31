@@ -158,7 +158,7 @@ public static partial class Fin
                 {
                     if (!values.TryGetValue(f.Key, out var raw)) continue; var v = Parse(f, raw); var old = o[f.Key]; if (f.Need && v is null or "" or 0.0 or 0L && f.Need || v is null && !f.Null) throw new FinError($"اكتب «{f.Label}»");
                     if (f.Strict && !Equals(v, old) && !f.Options!.Contains(v as string)) throw new FinError($"«{f.Label}» لازم يكون: " + string.Join(" / ", f.Options!)); if (v is string t && f.Length > 0 && t.Length > f.Length) throw new FinError($"«{f.Label}» أطول من {f.Length} حرف");
-                    if (Equals(v, old) || v is null or "" && old is null or "") continue; if (f.Unique && v is string u && u != "" && s.Num($"SELECT COUNT(*) FROM {table} WHERE [{f.Key}]=@v AND id<>@i", ("v", v), ("i", id)) > 0) throw new FinError($"«{f.Label}» «{v}» متسجّل لسجل تاني");
+                    if (Equals(v, old) || v is null or "" && old is null or "") continue; if (f.Key == "credit_limit" && !Sa.CanCredit) throw new FinError(Sa.NoCredit); if (f.Unique && v is string u && u != "" && s.Num($"SELECT COUNT(*) FROM {table} WHERE [{f.Key}]=@v AND id<>@i", ("v", v), ("i", id)) > 0) throw new FinError($"«{f.Label}» «{v}» متسجّل لسجل تاني");
                     diff.Add($"{f.Label}: «{Show(s, f.Key, old)}» ← «{Show(s, f.Key, v)}»"); set.Add((f.Key, v)); o[f.Key] = v;
                 }
                 if (diff.Count == 0) return 0; if (table == "employee_shift_days") { set.Add(("modified_by", user)); set.Add(("modified_at", DateTime.Now)); }
