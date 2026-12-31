@@ -81,8 +81,26 @@ public partial class MainWindow
         foreach (var b in RecBtns(screen, Cur, () => p.Active.RecTable, p.Reload))
         {
             if (mine != null && b.Content is string t && (t.StartsWith("✏️") || t == "🔒 " + Rec.EditAct)) { p.Tools.Children.Remove(mine); if (t.StartsWith("🔒")) { p.Tools.Children.Insert(i++, b); continue; } p.Tools.Children.Insert(i++, mine); continue; }
+            if (b.Content is string dl && dl.StartsWith("🗑") && p.Tools.Children.OfType<Button>().Any(x => x.Content is string c && c.StartsWith("🗑") && c != "🗑 مسح")) continue;      // الشاشة ليها حذف جماعي: المسح المفرد على الصف نفسه
             p.Tools.Children.Insert(i++, b);
         }
+        foreach (var t in p.Tables) RowActs(p, t, screen, mine);
+    }
+    /// <summary>عمود «إجراءات» على كل صف: معاينة، جنبها تعديل، جنبها مسح (وبعدهم أي زرار خاص بالشاشة زي الطباعة).</summary>
+    void RowActs(FinPage p, FinPage.Tbl t, string screen, Button? mine)
+    {
+        string own = t.RecTable != "" ? t.RecTable : t == p.Tables[0] ? Rec.TableOf(screen) : ""; bool main = t == p.Tables[0];
+        bool write = own != "" ? !(Rec.Tables.TryGetValue(own, out var sp) && sp.Group == 4) : main && Rec.HasActs(screen);
+        Pick P(string[] c) => new(t.Cols.Select(x => x.Title).ToArray(), c.Take(t.Cols.Length).ToArray(), t.Map.TryGetValue(c, out var r) ? r.L("id") : 0, t.RecTable);
+        var l = t.T.RowButtons?.ToList() ?? new(); int v = l.FindIndex(x => x.Glyph == "👁"); if (v < 0) l.Insert(0, ("👁", "#0284C7", "معاينة", c => Safe(() => RecView(screen, P(c))))); else if (v > 0) { var x = l[v]; l.RemoveAt(v); l.Insert(0, x); }
+        if (write)
+        {
+            int at = 1; bool e = Rec.CanAct(screen, Rec.EditAct, own), d = Rec.CanAct(screen, Rec.DelAct, own); const string off = "#CBD5E1";
+            l.RemoveAll(x => x.Glyph is "✎" or "🗑");
+            l.Insert(at, ("✎", e ? "#2B6CFF" : off, e ? "تعديل" : Lock(Rec.EditAct, screen), c => { if (!e) { Say(Lock(Rec.EditAct, screen)); return; } if (mine != null && main) { t.T.Select(c); mine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); } else Safe(() => RecWrite(screen, P(c), t.RecTable, Rec.EditAct, p.Reload)); }));
+            l.Insert(at + 1, ("🗑", d ? "#DC2626" : off, d ? "مسح" : Lock(Rec.DelAct, screen), c => { if (!d) { Say(Lock(Rec.DelAct, screen)); return; } Safe(() => RecWrite(screen, P(c), t.RecTable, Rec.DelAct, p.Reload)); }));
+        }
+        t.T.SetActions(l);
     }
     /// <summary>شاشات المبيعات (FilterTable عادي): في شريط الأفعال فوق.</summary>
     void AttachRec(FilterTable t, string screen, Panel bar, Action reload)

@@ -79,6 +79,16 @@ public class FilterTable : Border
     static readonly FuncValueConverter<bool, IBrush> ZebraBg = new(even => even ? Brushes.White : ZebraOdd);
     /// <summary>أزرار صف مخصّصة (بدل معاينة/تعديل/حذف): الرمز، اللون، التلميح، الفعل.</summary>
     public List<(string Glyph, string Color, string Tip, Action<string[]> Run)>? RowButtons;
+    /// <summary>عمود «إجراءات» بيتضاف أو يتكمّل بعد بناء الجدول (معاينة/تعديل/مسح على كل صف).</summary>
+    public void SetActions(List<(string Glyph, string Color, string Tip, Action<string[]> Run)> l)
+    {
+        if (l.Count == 0) return; RowButtons = l;
+        if (ActionsColumn < 0) { _cols.Add(new("إجراءات", 60)); _colW.Add(new ColW { Value = 60 }); ActionsColumn = _cols.Count - 1; }
+        _list.ItemTemplate = new FuncDataTemplate<RowVM>((_, _) => BuildRow(), true); BuildHeader(); Rebuild();
+    }
+    // عمود الإجراءات ثابت قدام المستخدم مهما الجدول كان عريض (بيتحرك مع السكرول الأفقي)
+    readonly TranslateTransform _pin = new();
+    void Pin(Control c, bool head) { c.RenderTransform = _pin; c.ZIndex = 5; if (c is Border b) { b.BorderThickness = new Thickness(1, 0, 1, 1); if (head) b.Background = B("SoftBrush"); } }
     /// <summary>لون/سُمك خاص لصفوف معيّنة (ملغاة بالأحمر، إجماليات...).</summary>
     public Func<string[], (string? Fg, string? Bg, bool Bold)>? RowStyle;
     public bool ShowSearch { set => _top.IsVisible = value; }
@@ -182,6 +192,7 @@ public class FilterTable : Border
         _body.Children.Add(_list);
         var hsv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false, Content = _body };
         hsv.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - _avail) < 1) return; _avail = e.NewSize.Width; FitColumns(); };
+        void Slide() { double r = Math.Max(0, hsv.Extent.Width - hsv.Viewport.Width - hsv.Offset.X); _pin.X = -Math.Max(0, r - 8); } hsv.ScrollChanged += (_, _) => Slide(); hsv.LayoutUpdated += (_, _) => Slide();
         HookBar(); DockPanel.SetDock(_vbar, Dock.Right); root.Children.Add(_vbar); root.Children.Add(hsv); MinHeight = 200;
 
         Child = root;
@@ -216,6 +227,7 @@ public class FilterTable : Border
             cellG.Children.Add(btn); cellG.Children.Add(grip);
             var cellBox = new Border { BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = cellG };   // خطوط الهيدر (عمودي + تحتي)
             cellBox.Bind(WidthProperty, new Binding(nameof(ColW.Value)) { Source = _colW[col] });
+            if (noFilter) Pin(cellBox, true);
             _headerCells.Children.Add(cellBox);
         }
     }
@@ -272,6 +284,7 @@ public class FilterTable : Border
             var cell = new Border { Padding = new Thickness(8, 9, 8, 9),
                 BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = inner };   // يمين + تحت = شبكة كاملة لكل خلية
             cell.Bind(WidthProperty, new Binding(nameof(ColW.Value)) { Source = _colW[i] });
+            if (i == ActionsColumn) { Pin(cell, false); cell.Bind(Border.BackgroundProperty, new Binding(nameof(RowVM.Even)) { Converter = ZebraBg }); }
             row.Children.Add(cell);
         }
         var outer = new Border { Child = row };   // الخلفية للتظليل المتبادل؛ الخطوط من إطار كل خلية
