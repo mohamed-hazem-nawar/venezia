@@ -166,6 +166,8 @@ public static partial class Fin
         s.Exec("UPDATE payments SET status=@st, cancel_reason=@r WHERE id=@i", ("st", "ملغي"), ("r", Why(reason, user)), ("i", id));
         var n = (string)s.One("SELECT number FROM payments WHERE id=@i", ("i", id))!; s.Commit(); return n;
     }
+    /// <summary>تليفون اتكتب في الإيصال وملف العميل فاضي: بيتحفظ في ملفه (المكتوب قبل كده مابيتغيّرش).</summary>
+    public static void CustomerPhone(long id, string phone) { if (T(phone) == "" || T(phone).Any(char.IsLetter)) return; using var s = new Sess(true); s.Exec("UPDATE customers SET phone=@p WHERE id=@i AND COALESCE(phone,'')=''", ("p", T(phone)), ("i", id)); s.Commit(); }
     public static Row? PaymentByNumber(string number)
     {
         using var s = new Sess();
@@ -341,9 +343,9 @@ public static partial class Fin
     }
 
     // ------------------------------------------------------------------ الخزنة
-    public static string AddCash(string direction, double amount, string? reason, string user = "", DateOnly? date = null, string? reff = "", string? account = "", List<Route>? routing = null)
+    public static string AddCash(string direction, double amount, string? reason, string user = "", DateOnly? date = null, string? reff = "", string? account = "", List<Route>? routing = null, Dictionary<string, string>? extra = null)
     {
-        amount = R(amount); reason = T(reason);
+        amount = R(amount); reason = Cut(T(reason), 120);
         if (amount <= 0) throw new FinError("اكتب المبلغ");
         if (direction is not ("وارد" or "منصرف")) throw new FinError("النوع");
         if (reason == "") throw new FinError("اكتب السبب");
@@ -351,7 +353,7 @@ public static partial class Fin
         using (var s = new Sess(true))
         {
             num = direction == "وارد" ? Next(s, "cash_moves", Pref(s, "ci_prefix", "CM"), "ci_next") : Next(s, "cash_moves", "CM", "cm_next");
-            id = s.Insert("cash_moves", ("extra", ""), ("number", num), ("date", date ?? Today), ("direction", direction), ("amount", amount), ("reason", reason), ("account", T(account)), ("ref", T(reff)), ("status", "مسجل"), ("created_by", user), ("created_at", DateTime.Now)); s.Commit();
+            id = s.Insert("cash_moves", ("extra", extra == null || extra.Values.All(v => T(v) == "") ? "" : System.Text.Json.JsonSerializer.Serialize(extra.Where(x => T(x.Value) != "").ToDictionary(x => x.Key, x => T(x.Value)))), ("number", num), ("date", date ?? Today), ("direction", direction), ("amount", amount), ("reason", reason), ("account", T(account)), ("ref", Cut(T(reff), 60)), ("status", "مسجل"), ("created_by", user), ("created_at", DateTime.Now)); s.Commit();
         }
         if (routing is { Count: > 0 }) SaveRouting(direction == "وارد" ? "cashin" : "cashout", id, routing);
         Audit($"خزنة {direction}", num, $"{M(amount)} — {reason}", user); return num;
@@ -390,15 +392,15 @@ public static partial class Fin
     {
         var w = new W().And("p.status=@s", ("s", "مسجل")).And("p.method IN (" + string.Join(",", methods.Select((_, i) => "@m" + i)) + ")", methods.Select((m, i) => ("m" + i, (object?)m)).ToArray()).From("p.date", d1).To("p.date", d2).Like(q, "p.number", "p.ref", "c.name");
         using var s = new Sess();
-        return s.All("SELECT p.id,p.number,p.date,c.name,p.amount,p.method,p.ref,p.bank,p.notes FROM payments p JOIN customers c ON c.id=p.customer_id" + w.Sql + " ORDER BY p.date DESC,p.id DESC" + Top(5000), r => new Row { ["id"] = r.Lng(0), ["number"] = r.Str(1), ["date"] = Date(r, 2), ["party"] = r.Str(3),
-            ["amount"] = r.Dbl(4), ["method"] = r.Str(5), ["ref"] = r.Str(6), ["bank"] = r.Str(7), ["notes"] = r.Str(8) }, w.Ps);
+        return s.All("SELECT p.id,p.number,p.date,c.name,p.amount,p.method,p.ref,p.bank,p.notes,p.created_by FROM payments p JOIN customers c ON c.id=p.customer_id" + w.Sql + " ORDER BY p.date DESC,p.id DESC" + Top(5000), r => new Row { ["id"] = r.Lng(0), ["number"] = r.Str(1), ["date"] = Date(r, 2), ["party"] = r.Str(3),
+            ["amount"] = r.Dbl(4), ["method"] = r.Str(5), ["ref"] = r.Str(6), ["bank"] = r.Str(7), ["notes"] = r.Str(8), ["by"] = r.Str(9) }, w.Ps);
     }
     public static List<Row> CashReceipts(DateOnly? d1 = null, DateOnly? d2 = null, string q = "")
     {
         var rows = PayRows(new[] { "نقدي" }, d1, d2, q); foreach (var r in rows) r["source"] = "تحصيل عميل";
-        var w = new W().And("status=@s", ("s", "مسجل")).And("direction=@d", ("d", "وارد")).From("date", d1).To("date", d2).Like(q, "number", "reason");
+        var w = new W().And("status=@s", ("s", "مسجل")).And("direction=@d", ("d", "وارد")).From("date", d1).To("date", d2).Like(q, "number", "reason", "ref");
         using var s = new Sess();
-        rows.AddRange(s.All("SELECT id,number,date,reason,amount,ref FROM cash_moves" + w.Sql + " ORDER BY date DESC,id DESC", r => new Row { ["id"] = "C" + r.Lng(0), ["number"] = r.Str(1), ["date"] = Date(r, 2), ["party"] = r.Str(3), ["amount"] = r.Dbl(4), ["method"] = "كاش", ["ref"] = r.Str(5), ["source"] = "إضافة كاش", ["notes"] = "" }, w.Ps));
+        rows.AddRange(s.All("SELECT id,number,date,reason,amount,ref,extra,created_by,account FROM cash_moves" + w.Sql + " ORDER BY date DESC,id DESC", r => new Row { ["id"] = "C" + r.Lng(0), ["number"] = r.Str(1), ["date"] = Date(r, 2), ["party"] = r.Str(3), ["amount"] = r.Dbl(4), ["method"] = "كاش", ["ref"] = r.Str(5), ["source"] = "إضافة كاش", ["notes"] = "", ["x"] = r.Str(6), ["by"] = r.Str(7), ["account"] = r.Str(8), ["cid"] = r.Lng(0) }, w.Ps));
         return rows.OrderByDescending(r => r.Dt("date")).ToList();
     }
     public static List<Row> BankReceipts(DateOnly? d1 = null, DateOnly? d2 = null, string q = "") => PayRows(new[] { "تحويل بنكي", "إيداع بنكي" }, d1, d2, q);

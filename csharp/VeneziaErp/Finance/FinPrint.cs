@@ -39,13 +39,23 @@ public static class FinPrint
         string Card(string l) => $@"<div style='border:1.5px solid #0B1B2B;padding:10px'><table width='100%'><tr><td width='16%' align='center'>{Logo(12)}</td><td align='center'><div style='font-size:15pt;font-weight:bold'>{E(Company())}</div><div style='font-size:9pt;color:#64748B'>Ceramica Venezia Group</div></td><td width='30%' align='left' style='font-size:9pt'>التاريخ: {r.S("date")}<br><b style='font-size:11pt'>نسخة: {l}</b></td></tr></table>
 <div class='bar'>إيصال استلام نقدية — رقم {E(number)}</div><table class='g'>{L("استلمنا من السيد/السادة", E(r.S("customer")))}{L("رقم التليفون", E(r.S("phone")))}{L("مبلغ وقدره", $"<b style='font-size:13pt'>{M(r.D("amount"))}</b> {cur}<br>{Tafqeet.Of(r.D("amount"), r.S("currency"))}")}{L("وذلك عن", E(r.S("notes") == "" ? "................................" : r.S("notes")))}{L("طريقة الدفع", E(meth))}{L("الرصيد بعد التحصيل", $"{M(bal)} {cur}")}</table>
 {(r.S("status") == "ملغي" ? $"<div style='color:#B91C1C;font-weight:bold;text-align:center'>— إيصال ملغي — {E(r.S("cancel"))}</div>" : "")}<table width='100%' style='margin-top:12px;font-size:10pt;text-align:center'><tr><td>المستلم: {E(r.S("by"))}<br><br>..............</td><td>المراجعة<br><br>..............</td><td>الاعتماد<br><br>..............</td></tr></table></div>";
-        return Doc($"إيصال {number}", Card("أصل") + "<div class='cut'>✂ ──────────── يُقطع من هنا ──────────── ✂</div>" + Card("صورة"));
+        return Doc($"إيصال {number}", Card("أصل") + Cut + Card("صورة"));
+    }
+    const string Cut = "<div class='cut'>✂ ──────────── يُقطع من هنا ──────────── ✂</div>";
+    /// <summary>وارد الصندوق من غير العملاء (عهدة، إيراد، شركة…): نفس ورقة إيصال العميل — أصل وصورة في صفحة واحدة وبينهم خط القص.</summary>
+    public static string CashInReceipt(string number, string date, string party, double amount, string desc, string phone, string nat, string account, string by)
+    {
+        string L(string a, string b) => $"<tr><td><b>{a} :</b> &nbsp;{b}</td></tr>";
+        string Card(string l) => $@"<div style='border:1.5px solid #0B1B2B;padding:10px'><table width='100%'><tr><td width='16%' align='center'>{Logo(12)}</td><td align='center'><div style='font-size:15pt;font-weight:bold'>{E(Company())}</div><div style='font-size:9pt;color:#64748B'>Ceramica Venezia Group</div></td><td width='30%' align='left' style='font-size:9pt'>التاريخ: {E(date)}<br><b style='font-size:11pt'>نسخة: {l}</b></td></tr></table>
+<div class='bar'>إيصال استلام نقدية — رقم {E(number)}</div><table class='g'>{L("استلمنا من السيد/السادة", E(party))}{(phone == "" ? "" : L("رقم التليفون", E(phone)))}{(nat == "" ? "" : L("رقم العميل / الرقم القومي", E(nat)))}{L("مبلغ وقدره", $"<b style='font-size:13pt'>{M(amount)}</b> جنيه مصري<br>{Tafqeet.Of(amount, "EGP")}")}{L("وذلك عن", E(desc == "" ? "................................" : desc))}{L("طريقة الدفع", "نقدي")}{(account == "" ? "" : L("التوجيه المحاسبي", E(account)))}</table>
+<table width='100%' style='margin-top:12px;font-size:10pt;text-align:center'><tr><td>المستلم: {E(by)}<br><br>..............</td><td>المراجعة<br><br>..............</td><td>الاعتماد<br><br>..............</td></tr></table></div>";
+        return Doc($"إيصال {number}", Card("أصل") + Cut + Card("صورة"));
     }
     public static string CashReceipt(string number, string date, string party, double amount, string desc)
     {
         string w = Tafqeet.Of(amount, "EGP"), comp = Company(); string R(string a, string b) => $"<div class='rw'><span>{a}</span><b>{b}</b></div>";
         string H(string l) => $"<div class='rc'><div class='hd'><div class='co'>{Logo(11)} &nbsp;{E(comp)}</div><b>إيصال استلام نقدية</b><div class='lbl'>{l}</div></div>{R("رقم الإيصال:", E(number))}{R("التاريخ:", date)}{R("استلمنا من السيد /", E(party))}{R("مبلغًا وقدره:", M(amount) + " ج.م")}{R("فقط لا غير:", w)}{R("وذلك عن:", E(desc == "" ? "………………" : desc))}<div class='sg'><div>المستلم</div><div>المحاسب</div><div>أمين الخزينة</div></div></div>";
-        return Doc($"إيصال احترافي {number}", H("أصل") + H("صورة"));
+        return Doc($"إيصال احترافي {number}", H("أصل") + Cut + H("صورة"));
     }
     public static string Form41(int year, int q)
     {
