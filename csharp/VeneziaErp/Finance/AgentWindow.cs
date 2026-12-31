@@ -25,7 +25,7 @@ public sealed class AgentWindow : Window
     void Boot(bool min)
     {
         if (_alone) try { Db.Init(); using (new Fin.Sess()) { } } catch (Exception e) { Log("مفيش اتصال بقاعدة البيانات — بيعيد المحاولة… " + e.Message); DispatcherTimer.RunOnce(() => Boot(min), TimeSpan.FromSeconds(10)); return; }
-        try { _tray = new TrayIcon { ToolTipText = "وسيط التوقيع", Icon = Icon ?? new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://VeneziaErp/assets/app.ico"))) }; var m = new NativeMenu(); var o = new NativeMenuItem("فتح"); o.Click += (_, _) => { Show(); Activate(); }; var q = new NativeMenuItem("خروج"); q.Click += (_, _) => Quit(); m.Add(o); m.Add(q); _tray.Menu = m; _tray.Clicked += (_, _) => { Show(); Activate(); }; _tray.IsVisible = true; } catch (Exception e) { Console.WriteLine("tray: " + e.Message); _tray = null; }
+        try { _tray = new TrayIcon { ToolTipText = "وسيط التوقيع", Icon = Icon ?? new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://VeneziaErp/assets/venezia_v.ico"))) }; var m = new NativeMenu(); var o = new NativeMenuItem("فتح"); o.Click += (_, _) => { Show(); Activate(); }; var q = new NativeMenuItem("خروج"); q.Click += (_, _) => Quit(); m.Add(o); m.Add(q); _tray.Menu = m; _tray.Clicked += (_, _) => { Show(); Activate(); }; _tray.IsVisible = true; } catch (Exception e) { Console.WriteLine("tray: " + e.Message); _tray = null; }
         Paint(); if (_alone) Start(); if (min) { if (_tray != null) Hide(); else WindowState = WindowState.Minimized; }
     }
     public void Quit() { _quit = true; Stop(); Close(); }

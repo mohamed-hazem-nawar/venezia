@@ -97,6 +97,8 @@ public static partial class Fin
         PutSetting(s, key, (n + 1).ToString()); return $"{prefix}-{n}";
     }
 
+    /// <summary>سجل باسورد تعديل الصنف / باسورد المعاينة والتصدير — بيتقرا من زرار «السجل» في الإعدادات.</summary>
+    public static void PwLog(string key, string detail, string result, string target = "") => Audit(Adm.PwNames[key], target, detail, Session.Name, result);
     public static void Audit(string action, string target = "", string detail = "", string user = "", string result = "تم")
     {
         try

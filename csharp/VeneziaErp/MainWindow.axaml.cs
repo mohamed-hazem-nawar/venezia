@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         AvaloniaXamlLoader.Load(this);
+        Title = AppInfo.Title;
         // الشاشة الصغيرة: أسماء الشاشات صفين بس (وبسكرول) والباقي للجدول؛ وأقل من المقاس المقروء يطلع سكرول للنافذة كلها
         MinWidth = 640; MinHeight = 420; var tabs = this.FindControl<ScrollViewer>("TabScroll")!; var body = this.FindControl<DockPanel>("Body")!;
         Content = null; Content = Fit.Scroll(body, 940, 560);
@@ -38,6 +39,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _dbError = ex.Message.Length > 220 ? ex.Message[..220] : ex.Message;
             Opened += async (_, _) =>
             {
                 var dlg = new ConnectionDialog();
@@ -115,9 +117,17 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>القاعدة مش موصولة: بنقول كده بوضوح ونسيب زرار «الاتصال» شغّال، بدل ما البرنامج يقفل لوحده.</summary>
+    string _dbError = "";
     private void ShowCycle(string cycle)
     {
         _activeCycle = cycle;
+        if (_dbError != "")
+        {
+            var host = this.FindControl<Panel>("TableHost")!; host.Children.Clear();
+            host.Children.Add(new StackPanel { Spacing = 12, MaxWidth = 620, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { Ui.Text("⚠ البرنامج مش قادر يوصل لقاعدة البيانات", 19, "#B91C1C", true), Ui.Text(_dbError, 13, "#4A5568"), Ui.Text("راجع بيانات السيرفر من زرار «⚙ الاتصال» فوق، احفظ، وبعدها اقفل البرنامج وافتحه تاني.", 14, bold: true) } });
+            return;
+        }
         // تحديث تمييز الدورة
         foreach (var child in this.FindControl<WrapPanel>("CycleBar")!.Children)
             if (child is Button b) { b.Classes.Remove("on"); if ((string)b.Content! == cycle) b.Classes.Add("on"); }

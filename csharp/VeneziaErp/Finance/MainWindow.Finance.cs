@@ -73,7 +73,12 @@ public partial class MainWindow
         bool first = Session.NoUsers(); var f = new Fields(1); if (first) f.Text("full", "الاسم الكامل"); f.Text("u", "اسم المستخدم"); f.Text("p", "كلمة المرور", pass: true); var err = Ui.Text("", 13, "#B91C1C", true);
         void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(_activeCycle); } catch (FinError e) { err.Text = e.Message; } }
         f.Ctl["p"].KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
-        return new Border { Width = 400, Background = Brushes.White, BorderBrush = Ui.C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(26), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Ui.Text("دخول " + _activeCycle, 19, bold: true), Ui.Hint(first ? "أول تشغيل — سجّل المدير الرئيسي." : "نفس اسم المستخدم وكلمة المرور بتوع البرنامج والويب."), f, err, Ui.Btn(first ? "إنشاء المدير والدخول" : "دخول", "primary", Go) } } };
+        // كل الكلام في النص: العناوين والخانات والزرار (مش المربع بس)
+        foreach (var c in f.Children.OfType<StackPanel>().SelectMany(x => x.Children)) { if (c is TextBlock l) { l.HorizontalAlignment = HorizontalAlignment.Center; l.FontSize = 14; } else if (c is TextBox t) { t.TextAlignment = TextAlignment.Center; t.HorizontalContentAlignment = HorizontalAlignment.Center; t.FontSize = 15; t.MinHeight = 40; t.VerticalContentAlignment = VerticalAlignment.Center; } }
+        TextBlock Mid(TextBlock t) { t.TextAlignment = TextAlignment.Center; t.HorizontalAlignment = HorizontalAlignment.Center; return t; } Mid(err);
+        var go = Ui.Btn(first ? "إنشاء المدير والدخول" : "دخول", "primary", Go); go.HorizontalAlignment = HorizontalAlignment.Stretch; go.HorizontalContentAlignment = HorizontalAlignment.Center; go.MinHeight = 42; go.Margin = new Thickness(0);
+        string hint = !first ? "نفس اسم المستخدم وكلمة المرور بتوع البرنامج والويب." : AppInfo.Role == "client" ? "⚠ الجهاز ده متسطّب «يوزر» والقاعدة دي مفيهاش مستخدمين. اتأكد إنك موصول بالسيرفر الصح، أو اعمل المدير من جهاز الأدمن." : "أول تشغيل — سجّل المدير الرئيسي.";
+        return new Border { Width = 400, Background = Brushes.White, BorderBrush = Ui.C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(26), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Mid(Ui.Text("دخول " + _activeCycle, 20, bold: true)), Mid(Ui.Text(hint, 12.5, "#64748B")), f, err, go, Mid(Ui.Text($"نسخة {AppInfo.Version} · {AppInfo.Copyright}", 11, "#94A3B8")) } } };
     }
 
     // ------------------------------------------------------------------ أدوات مشتركة
@@ -98,8 +103,8 @@ public partial class MainWindow
     {
         try
         {
-            string h = Fin.Setting("preview_export_pw_hash"); if (h != "") { var f = new Fields(1); f.Text("p", "باسورد المعاينة والتصدير", pass: true); var d = new Form("باسورد المعاينة والتصدير", 400, "متابعة", () => { if (!Session.Check(((TextBox)f.Ctl["p"]).Text ?? "", h)) throw new FinError("الباسورد غلط."); return Task.CompletedTask; }); d.Body.Children.Add(f); if (!await ShowForm(d)) return; }
-            var p = await SavePath($"{title}_{DateTime.Now:yyyy-MM-dd_HHmm}"); if (p == null) return; Fin.ExportXlsx(p, title, head, rows, num); OpenFile(p); Say($"اتصدّر {rows.Count:N0} صف ✓");
+            const string PK = "preview_export_pw_hash"; string h = Fin.Setting(PK); if (h == Fin.Adm.Locked) { Fin.PwLog(PK, "", "مقفول", title); Say("التصدير مقفول من الأدمن — كلّم مدير النظام."); return; } if (h != "") { var f = new Fields(1); f.Text("p", "باسورد المعاينة والتصدير", pass: true); var d = new Form("باسورد المعاينة والتصدير", 400, "متابعة", () => { if (!Session.Check(((TextBox)f.Ctl["p"]).Text ?? "", h)) { Fin.PwLog(PK, "باسورد غلط", "فشل", title); throw new FinError("الباسورد غلط."); } return Task.CompletedTask; }); d.Body.Children.Add(f); if (!await ShowForm(d)) return; }
+            var p = await SavePath($"{title}_{DateTime.Now:yyyy-MM-dd_HHmm}"); if (p == null) return; Fin.ExportXlsx(p, title, head, rows, num); Fin.PwLog(PK, $"اتصدّر {rows.Count:N0} صف", "تم", title); OpenFile(p); Say($"اتصدّر {rows.Count:N0} صف ✓");
         }
         catch (IOException) { Say("الملف مفتوح في Excel — اقفله وجرّب تاني"); } catch (Exception e) { Say("خطأ: " + e.Message); }
     }

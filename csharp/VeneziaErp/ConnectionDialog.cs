@@ -26,8 +26,12 @@ public class ConnectionDialog : Window
 
     public bool Saved { get; private set; }
 
-    public ConnectionDialog()
+    readonly bool _first; readonly string _oldPw;
+
+    public ConnectionDialog() : this(false) { }
+    public ConnectionDialog(bool first)
     {
+        _first = first;
         Title = "إعدادات الاتصال بقاعدة البيانات";
         Width = 540; Height = 560;
         FlowDirection = FlowDirection.RightToLeft;
@@ -39,7 +43,7 @@ public class ConnectionDialog : Window
         _encrypt.ItemsSource = new[] { "ثقة في شهادة السيرفر (trust)", "صارم (strict)", "بدون تشفير (off)" };
 
         // تحميل الإعداد الحالي
-        var cfg = DbConfig.Load();
+        var cfg = DbConfig.Load(); _oldPw = cfg.PasswordEnc; if (_oldPw != "") _password.Watermark = "محفوظ — سيبه فاضي لو مش هتغيّره";
         _backend.SelectedIndex = cfg.IsMssql ? 0 : 1;
         _server.Text = cfg.Server;
         _database.Text = string.IsNullOrWhiteSpace(cfg.Database) ? "CeramicaVenezia" : cfg.Database;
@@ -64,6 +68,11 @@ public class ConnectionDialog : Window
             form.Children.Add(input);
         }
         form.Children.Add(new TextBlock { Text = "إعدادات الاتصال بقاعدة البيانات", FontSize = 17, FontWeight = FontWeight.Bold });
+        string role = AppInfo.Role;
+        if (first) form.Children.Add(Ui.Hint("أول تشغيل: اختار البرنامج يحفظ بياناته فين. تقدر تغيّر ده بعدين من «⚙ الاتصال»."));
+        if (first && role == "server") form.Children.Add(Ui.Hint("🖥 الجهاز ده اتسطّب «أدمن». اكتب اسم السيرفر اللي عليه قاعدة البيانات (لو على نفس الجهاز مثلاً .\\SQLEXPRESS)، وبعدها هتعمل المدير الرئيسي."));
+        if (role == "client") form.Children.Add(Ui.Hint("💻 الجهاز ده اتسطّب «يوزر». اكتب اسم أو IP السيرفر الرئيسي اللي عليه قاعدة البيانات."));
+        if (first) _backend.SelectedIndex = role == "" ? 1 : 0;
         Row("نوع القاعدة", _backend);
         Row("اسم السيرفر", _server);
         Row("اسم قاعدة البيانات", _database);
@@ -98,7 +107,7 @@ public class ConnectionDialog : Window
             Database = string.IsNullOrWhiteSpace(_database.Text) ? "CeramicaVenezia" : _database.Text!.Trim(),
             Auth = _auth.SelectedIndex == 1 ? "windows" : "sql",
             Username = _username.Text?.Trim() ?? "",
-            PasswordEnc = DbConfig.Protect(_password.Text ?? ""),
+            PasswordEnc = string.IsNullOrEmpty(_password.Text) ? _oldPw : DbConfig.Protect(_password.Text),
             Encrypt = _encrypt.SelectedIndex switch { 1 => "strict", 2 => "off", _ => "trust" },
         };
     }
@@ -126,8 +135,11 @@ public class ConnectionDialog : Window
         var cfg = BuildCfg();
         try
         {
+            if (cfg.IsMssql && cfg.Server == "") throw new Exception("اكتب اسم السيرفر الأول.");
+            if (_first && cfg.IsMssql) { using var t = new SqlConnection(cfg.SqlConnectionString()); t.Open(); }      // أول مرة: مانحفظش بيانات مش بتوصّل
             cfg.Save();
             Saved = true;
+            if (_first) { Db.Use(cfg); Close(); return; }
             _status.Foreground = Brushes.Green;
             _status.Text = "✓ اتحفظ. اقفل البرنامج وافتحه تاني عشان يشتغل بالاتصال الجديد.";
         }

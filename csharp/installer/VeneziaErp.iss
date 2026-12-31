@@ -31,7 +31,10 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
-UninstallDisplayIcon={app}\VeneziaErp.exe
+SetupIconFile=..\VeneziaErp\assets\venezia_v.ico
+UninstallDisplayIcon={app}\assets\venezia_v.ico
+; ويندوز يحدّث شكل الأيقونة فورًا بعد التسطيب
+ChangesAssociations=yes
 
 [InstallDelete]
 ; مسح ملفات النسخة القديمة قبل التحديث (قاعدة البيانات في AppData مش هنا — مش بتتمسّح أبدًا)
@@ -42,8 +45,8 @@ Type: filesandordirs; Name: "{app}\*"
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{commondesktop}\{#AppName}"; Filename: "{app}\VeneziaErp.exe"
-Name: "{group}\{#AppName}"; Filename: "{app}\VeneziaErp.exe"
+Name: "{commondesktop}\{#AppName}"; Filename: "{app}\VeneziaErp.exe"; IconFilename: "{app}\assets\venezia_v.ico"
+Name: "{group}\{#AppName}"; Filename: "{app}\VeneziaErp.exe"; IconFilename: "{app}\assets\venezia_v.ico"
 ; وسيط التوقيع (جهاز التوكن بس)
 Name: "{group}\وسيط التوقيع (الضرائب)"; Filename: "{app}\VeneziaErp.exe"; Parameters: "--agent"
 
@@ -65,4 +68,42 @@ begin
       Result := True;
       Break;
     end;
+end;
+
+{ ===== أول سؤال في التسطيب: الجهاز ده أدمن ولا يوزر؟ (نفس فكرة مُثبّت البايثون) ===== }
+var
+  RolePage: TInputOptionWizardPage;
+  SavedSource: AnsiString;
+
+procedure InitializeWizard;
+var
+  Old: AnsiString;
+begin
+  RolePage := CreateInputOptionPage(wpWelcome,
+    'الجهاز ده أدمن ولا يوزر؟', 'اختار نوع الجهاز قبل ما نكمّل التسطيب',
+    'قاعدة البيانات ممكن تكون على جهاز سيرفر منفصل، وعنوانها بيتحدد من شاشة الاتصال أول ما البرنامج يفتح.',
+    True, False);
+  RolePage.Add('أدمن: الإعداد الأول. بيحدد عنوان قاعدة البيانات وبيعمل المدير الرئيسي');
+  RolePage.Add('يوزر: جهاز موظف. بيتوصّل بقاعدة البيانات الموجودة');
+  { تحديث فوق نسخة قديمة: الاختيار القديم بيفضل زي ما هو }
+  RolePage.SelectedValueIndex := 1;
+  if LoadStringFromFile(AddBackslash(WizardDirValue) + 'install_role.txt', Old) then
+    if Pos('server', String(Old)) > 0 then
+      RolePage.SelectedValueIndex := 0;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Role: String;
+begin
+  { [InstallDelete] بيمسح فولدر البرنامج، فبنحتفظ بعنوان فولدر التحديث ونرجّعه }
+  if CurStep = ssInstall then
+    LoadStringFromFile(ExpandConstant('{app}\update_source.txt'), SavedSource);
+  if CurStep = ssPostInstall then
+  begin
+    if RolePage.SelectedValueIndex = 0 then Role := 'server' else Role := 'client';
+    SaveStringToFile(ExpandConstant('{app}\install_role.txt'), Role, False);
+    if SavedSource <> '' then
+      SaveStringToFile(ExpandConstant('{app}\update_source.txt'), SavedSource, False);
+  end;
 end;

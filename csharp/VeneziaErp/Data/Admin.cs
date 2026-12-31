@@ -55,8 +55,17 @@ public static partial class Fin
         public static void DelCf(string entity, string label) => PutCf(entity, CfDefs(entity).Where(x => x.Label != label));
 
         // ------------------------------------------------------------------ الإعدادات والباسوردات
+        /// <summary>قيمة القفل: مش hash، فمفيش أي باسورد بيطابقها (في التلات برامج) لحد ما الأدمن يحط باسورد جديد.</summary>
+        public const string Locked = "locked";
+        public static readonly Dictionary<string, string> PwNames = new() { ["import_pw_hash"] = "باسورد استيراد الإكسل", ["item_edit_pw_hash"] = "باسورد تعديل الصنف", ["preview_export_pw_hash"] = "باسورد المعاينة والتصدير" };
+        public static void LockPw(string key)
+        {
+            if (Session.Current?.IsAdmin != true) throw new FinError("الأدمن بس");
+            if (key == "import_pw_hash") { SetSetting(key, ""); ImportLog("الإعدادات", "", "قفل الاستيراد", "الأدمن قفل الاستيراد على الكل"); }
+            else { SetSetting(key, Locked); PwLog(key, "الأدمن قفل على الكل", "قفل"); }
+        }
         public static void SetPw(string key, string name, string pw, bool canClear)
-        { if (Session.Current?.IsAdmin != true) throw new FinError("الأدمن بس اللي يغيّر " + name); if (pw == "" && canClear) { SetSetting(key, ""); ImportLog("الإعدادات", "", "تغيير الباسورد", "الأدمن شال " + name); return; } if (pw.Length < 6) throw new FinError(name + " لازم 6 حروف/أرقام على الأقل"); SetSetting(key, Session.Hash(pw)); ImportLog("الإعدادات", "", "تغيير الباسورد", "الأدمن غيّر " + name); }
+        { if (Session.Current?.IsAdmin != true) throw new FinError("الأدمن بس اللي يغيّر " + name); if (pw == "" && canClear) { SetSetting(key, ""); ImportLog("الإعدادات", "", "تغيير الباسورد", "الأدمن شال " + name); if (key != "import_pw_hash") PwLog(key, "الأدمن شال الباسورد", "تغيير"); return; } if (pw.Length < 6) throw new FinError(name + " لازم 6 حروف/أرقام على الأقل"); SetSetting(key, Session.Hash(pw)); ImportLog("الإعدادات", "", "تغيير الباسورد", "الأدمن غيّر " + name); if (key != "import_pw_hash") PwLog(key, "الأدمن حط باسورد جديد", "تغيير"); }
         public static List<Row> ImpLog() { using var s = new Sess(); return Rs(s, "id:i at:t by page file added:i updated:i result computer win ip note", "SELECT id,at,username,page,file_name,added,updated,result,computer,win_user,ip,note FROM import_log ORDER BY id DESC" + Top(1000)); }
         /// <summary>مفتاح الطوارئ: بيظهر مرة واحدة، ومتخزن متشفّر بس (نفس مفتاح البايثون).</summary>
         public static string RecoveryKey() { if (Session.Current?.IsAdmin != true) throw new FinError("الأدمن بس اللي يعمل مفتاح الطوارئ"); const string al = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; string raw = System.Security.Cryptography.RandomNumberGenerator.GetString(al, 20); SetSetting("recovery_hash", Session.Hash(raw)); SetSetting("recovery_at", DateTime.Now.ToString("yyyy-MM-dd HH:mm")); SetSetting("recovery_by", Session.Name); SetSetting("recovery_fails", "0"); SetSetting("recovery_lock", ""); ImportLog("مفتاح الطوارئ", "", "تم", "اتعمل مفتاح طوارئ جديد (القديم اتلغى)"); return string.Join("-", Enumerable.Range(0, 4).Select(i => raw.Substring(i * 5, 5))); }

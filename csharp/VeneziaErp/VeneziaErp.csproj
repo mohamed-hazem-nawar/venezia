@@ -6,6 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>false</InvariantGlobalization>
     <AssemblyName>VeneziaErp</AssemblyName>
+    <ApplicationIcon>assets\venezia_v.ico</ApplicationIcon>
+    <Product>سيراميكا فينيسيا ERP</Product>
+    <Company>Mohamed Hazem Nawar</Company>
+    <Copyright>© 2026 Mohamed Hazem Nawar — All rights reserved</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
@@ -38,5 +42,5 @@
     <!-- مستندات الشؤون (مولّدة من قوالب البايثون) -->
     <EmbeddedResource Include="assets\hr\*.html" LogicalName="hr.%(Filename)%(Extension)" />
   </ItemGroup>
-  <ItemGroup><AvaloniaResource Include="assets\app.ico" /></ItemGroup>
+  <ItemGroup><AvaloniaResource Include="assets\venezia_v.ico" /><None Include="assets\venezia_v.ico" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>
