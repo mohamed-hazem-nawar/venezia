@@ -615,7 +615,7 @@ class MainWindow(QMainWindow):
         un.addWidget(n1); un.addWidget(n2); uc.addWidget(ini); uc.addLayout(un, 1)
         lo = QPushButton(); lo.setIcon(icon("logout", "#E2E8F0", 18)); lo.setFixedSize(36, 36); lo.setToolTip("تسجيل خروج"); lo.setCursor(Qt.PointingHandCursor)
         lo.setStyleSheet("QPushButton{background:#1E293B;border:1px solid #334155;border-radius:18px} QPushButton:hover{background:#7F1D1D}")
-        lo.clicked.connect(lambda: self.logout("خروج")); uc.addWidget(lo)
+        lo.clicked.connect(lambda: theme.ask(self, "متأكد إنك عايز تخرج من حسابك؟", "تسجيل خروج") and self.logout("خروج")); uc.addWidget(lo)
         sl.addLayout(uc); sl.addSpacing(8)
 
         # ---- اتعمل بواسطة
@@ -669,6 +669,8 @@ class MainWindow(QMainWindow):
     def _check_idle(self):
         try: mins = int(sv.get_setting("idle_logout_min", "15") or 15)
         except ValueError: mins = 15
+        if any(type(w).__name__ == "_KioskWindow" and w.isVisible() for w in QApplication.topLevelWidgets()):
+            self._last_act = self._time.monotonic(); return          # محطة الكارت بتفضل ساعات من غير حركة
         if mins > 0 and self._time.monotonic() - self._last_act > mins * 60:
             self.logout(f"خروج أوتوماتيك بعد {mins} دقيقة من غير شغل")
 

@@ -61,13 +61,15 @@ public partial class MainWindow : Window
             else if (e.Key == Avalonia.Input.Key.F9) await new ConnectionDialog().ShowDialog(this);
         };
 
-        // خروج تلقائي بعد ربع ساعة خمول (مفيش ماوس ولا كيبورد) — لو المستخدم ساب الجهاز مفتوح
-        var lastActive = System.DateTime.Now;
-        PointerMoved += (_, _) => lastActive = System.DateTime.Now;
-        PointerPressed += (_, _) => lastActive = System.DateTime.Now;
-        KeyDown += (_, _) => lastActive = System.DateTime.Now;
-        var idleTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromMinutes(1) };
-        idleTimer.Tick += (_, _) => { if (Session.Current != null && (System.DateTime.Now - lastActive).TotalMinutes >= 60) { Session.Current = null; ShowCycle(_activeCycle); } };
+        // خروج تلقائي لو الجهاز ساب من غير شغل — المدة من الإعدادات زي البايثون (idle_logout_min، الافتراضي 15 دقيقة، 0 = مقفول)
+        // الحركة بتتحسب من أي شاشة في البرنامج (النوافذ الفرعية كمان)، عشان اللي بيكتب في تصريح ميتقفلش عليه
+        var lastActive = System.DateTime.Now; void Touch() => lastActive = System.DateTime.Now;
+        PointerMovedEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
+        PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
+        PointerWheelChangedEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
+        KeyDownEvent.AddClassHandler<TopLevel>((_, _) => Touch(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, true);
+        var idleTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromSeconds(30) };
+        idleTimer.Tick += (_, _) => { if (Session.Current == null || KioskWindow.Open > 0) return; int mins = Data.Fin.IdleMinutes(); if (mins > 0 && (System.DateTime.Now - lastActive).TotalMinutes > mins) SignOut($"خروج أوتوماتيك بعد {mins} دقيقة من غير شغل"); };
         idleTimer.Start();
     }
 
@@ -148,8 +150,17 @@ public partial class MainWindow : Window
         if (Session.Current != null)
         {
             var u = new Button { Content = $"👤 {(Session.Current.FullName != "" ? Session.Current.FullName : Session.Name)} — خروج ⏻", Margin = new Avalonia.Thickness(0, 0, 6, 6) };
-            u.Classes.Add("tab"); u.Click += (_, _) => { Session.Current = null; ShowCycle(_activeCycle); }; bar.Children.Add(u);
+            u.Classes.Add("tab"); u.Click += async (_, _) => { if (await ConfirmAsync("تسجيل خروج", "متأكد إنك عايز تخرج من حسابك؟")) SignOut("خروج"); }; bar.Children.Add(u);
         }
+    }
+
+    /// <summary>خروج: يتسجل في سجل الحركات، ويقفل أي نافذة مفتوحة تبع المستخدم ده.</summary>
+    internal void SignOut(string why)
+    {
+        if (Session.Current == null) return;
+        Data.Fin.Audit("تسجيل خروج", "", why, Session.Name);
+        foreach (var w in OwnedWindows.ToList()) w.Close();
+        Session.Current = null; ShowCycle(_activeCycle);
     }
 
     private void ShowScreen(string screen)

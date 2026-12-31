@@ -1,9 +1,9 @@
 """نسخة الويب من برنامج سيراميكا فينيسيا — Flask، نفس قاعدة البيانات ومنطق الشغل."""
-import os, sys, re, datetime as dt
+import os, sys, re, time, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask import Flask, render_template, request, redirect, url_for, session, abort, send_file
-from sales import db, services as sv, hr, gate_office as gate
+from sales import audit, db, services as sv, hr, gate_office as gate
 from sales.models import Employee
 from sqlalchemy import select, func
 
@@ -64,7 +64,7 @@ for grp, _i, _c, items in NAV:
 
 def _common():
     now = dt.datetime.now()
-    return dict(nav=NAV, user=_user(), company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
+    return dict(nav=NAV, user=_user(), idle_min=idle_minutes(), company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
                 today=now.strftime("%Y-%m-%d"), now_time=now.strftime("%I:%M %p"))
 
 
@@ -84,12 +84,34 @@ def _require(perm=None):
     return u
 
 
+def idle_minutes():
+    """دقايق الخمول قبل الخروج الأوتوماتيك — نفس إعداد البرنامج (0 = مقفول)."""
+    try: return int(sv.get_setting("idle_logout_min", "15") or 15)
+    except ValueError: return 15
+
+
+def _idle_check():
+    """الجهاز اللي اتساب من غير شغل بيخرج لوحده. شاشة الكارت على البوابة مستثناة."""
+    if not session.get("uid") or request.endpoint in ("static", "logout", "login") or request.path.startswith("/kiosk"):
+        return None
+    now, last, mins = time.time(), session.get("last"), idle_minutes()
+    if mins > 0 and last and now - last > (mins + 1) * 60:      # دقيقة سماح: الصفحة نفسها بتخرج الأول
+        return redirect(url_for("logout", idle=1))
+    if not last or now - last > 20: session["last"] = now
+    return None
+
+
+@app.route("/alive")
+def alive():
+    return ("", 204) if session.get("uid") else ("", 401)
+
+
 @app.before_request
 def _boot():
     if _ensure_db():
         from sales import trash
         trash.USER.set((getattr(_user(), "username", "") if session.get("uid") else "") or "")   # المحذوفات: مين اللي مسح
-        return
+        return _idle_check()
     # مفيش اتصال بقاعدة البيانات → ودّي المستخدم لشاشة الإعداد (ماعدا شاشة الإعداد نفسها والملفات الثابتة)
     if request.endpoint in ("web_setup", "web_setup_save", "static"):
         return
@@ -149,13 +171,15 @@ def login():
                 return render_template("login.html", first_run=True, error=str(e)[:120])
             u = sv.login(un, pw)
             if u:
-                session["uid"] = u.id
+                session["uid"] = u.id; session["last"] = time.time()
                 return redirect(url_for("home"))
             return render_template("login.html", first_run=True, error="تعذّر إنشاء المدير")
         u = sv.login(request.form.get("username", ""), request.form.get("password", ""))
         if u:
-            session["uid"] = u.id
+            session["uid"] = u.id; session["last"] = time.time()
+            audit.log(u.username, "تسجيل دخول")
             return redirect(url_for("home"))
+        audit.log((request.form.get("username") or "").strip(), "محاولة دخول غلط", result="فشل")
         return render_template("login.html", error="اسم المستخدم أو كلمة المرور غير صحيحة")
     return render_template("login.html", first_run=no_users)
 
@@ -215,6 +239,9 @@ def admin_recovery_key():
 
 @app.route("/logout")
 def logout():
+    u = _user()
+    if u:
+        audit.log(u.username, "تسجيل خروج", details="خروج أوتوماتيك — الجهاز ساب من غير شغل" if request.args.get("idle") else "خروج")
     session.clear()
     return redirect(url_for("login"))
 

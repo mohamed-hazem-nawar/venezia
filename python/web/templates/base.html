@@ -42,7 +42,7 @@
       <div class="av">{{ (user.full_name or user.username)[0] }}</div>
       <div style="flex:1"><b>{{ user.full_name or user.username }}</b><br>
         <span class="muted" style="color:#e9b8c0">{{ 'مدير' if user.is_admin else 'مستخدم' }}</span></div>
-      <a href="{{ url_for('logout') }}">خروج ⏻</a>
+      <a href="{{ url_for('logout') }}" onclick="return confirm('متأكد إنك عايز تخرج من حسابك؟')">خروج ⏻</a>
     </div>
   </aside>
   <div class="main">
@@ -116,5 +116,17 @@ document.querySelectorAll('a.btn,button.btn').forEach(function(e){
 <script src="{{ url_for('static', filename='fit.js') }}?v=2"></script>
 {% if rec %}<script>window.REC={{ dict(key=rec.key, own=rec.own, edit=rec.edit, del=rec.delete, title=rec.title)|tojson }}</script>
 <script src="{{ url_for('static', filename='rec.js') }}?v=2"></script>{% endif %}
+<script>
+/* خروج أوتوماتيك لو الجهاز ساب من غير شغل — الكتابة والماوس بيتحسبوا شغل، في كل التبويبات */
+(() => {
+  const mins = {{ (idle_min or 0)|int }}; if (!mins) return;
+  let last = Date.now(), sent = last;
+  const get = () => { try { return Math.max(last, +localStorage.getItem('vz_last') || 0); } catch { return last; } };
+  const touch = () => { last = Date.now(); if (last - sent > 45000) { sent = last; try { localStorage.setItem('vz_last', last); } catch {} fetch('/alive').catch(() => {}); } };
+  for (const e of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']) addEventListener(e, touch, { passive: true, capture: true });
+  try { localStorage.setItem('vz_last', last); } catch {}
+  setInterval(() => { if (Date.now() - get() > mins * 60000) location.href = '{{ url_for('logout') }}?idle=1'; }, 15000);
+})();
+</script>
 </body>
 </html>

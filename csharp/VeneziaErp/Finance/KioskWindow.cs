@@ -10,13 +10,15 @@ namespace VeneziaErp;
 /// <summary>محطة الحضور بملء الشاشة (_KioskWindow): بتفضل على شاشة الضرب، والخروج بكلمة المرور بس. user=null → فتحت لوحدها مع ويندوز، والخروج بأي حساب معتمد.</summary>
 public sealed class KioskWindow : Window
 {
+    /// <summary>كام محطة مفتوحة — الخروج الأوتوماتيك بيقف طول ما المحطة شغّالة (البوابة بتفضل ساعات من غير كارت).</summary>
+    public static int Open { get; private set; }
     MainWindow? _host; readonly bool _auto; readonly string _station; readonly Border _body = new(); readonly TextBlock _msg = Ui.Text("", 14, "#B91C1C", true); bool _ok, _asking;
     public KioskWindow(MainWindow? host, string station)
     {
         _host = host; _auto = host == null; _station = station; Title = "محطة الحضور — ملء الشاشة"; FlowDirection = FlowDirection.RightToLeft; Width = 1280; Height = 800; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Ui.C("#F1F5F9");
         var bar = new WrapPanel { Margin = new Thickness(12, 8) }; bar.Children.Add(Ui.Btn("✕ خروج (بكلمة المرور)", "danger", Exit)); _msg.Margin = new Thickness(14, 8); bar.Children.Add(_msg); DockPanel.SetDock(bar, Dock.Top); _body.Padding = new Thickness(18, 0, 18, 12);
         Content = new DockPanel { Children = { bar, _body } }; KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Exit(); } }; Closing += (_, e) => { if (!_ok) { e.Cancel = true; Dispatcher.UIThread.Post(Exit); } };
-        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; t.Tick += (_, _) => { if (!_asking && FocusManager?.GetFocusedElement() is not (TextBox or ComboBox or ComboBoxItem)) Focus1(); }; Opened += (_, _) => { WindowState = WindowState.FullScreen; Topmost = true; Dispatcher.UIThread.Post(() => { Boot(); t.Start(); }, DispatcherPriority.Background); }; Closed += (_, _) => { t.Stop(); if (_auto) _host?.Close(); };
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; t.Tick += (_, _) => { if (!_asking && FocusManager?.GetFocusedElement() is not (TextBox or ComboBox or ComboBoxItem)) Focus1(); }; Opened += (_, _) => { Open++; WindowState = WindowState.FullScreen; Topmost = true; Dispatcher.UIThread.Post(() => { Boot(); t.Start(); }, DispatcherPriority.Background); }; Closed += (_, _) => { Open--; t.Stop(); if (_auto) _host?.Close(); };
     }
     void Focus1() => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(_body).OfType<TextBox>().FirstOrDefault()?.Focus();
     /// <summary>أول ما ويندوز يقوم ممكن الشبكة لسه ماوصلتش — بنعيد المحاولة كل 5 ثواني.</summary>

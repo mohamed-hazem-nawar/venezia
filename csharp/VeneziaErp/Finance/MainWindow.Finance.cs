@@ -71,7 +71,7 @@ public partial class MainWindow
     Control FinLogin()
     {
         bool first = Session.NoUsers(); var f = new Fields(1); if (first) f.Text("full", "الاسم الكامل"); f.Text("u", "اسم المستخدم"); f.Text("p", "كلمة المرور", pass: true); var err = Ui.Text("", 13, "#B91C1C", true);
-        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { err.Text = "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } ShowCycle(_activeCycle); } catch (FinError e) { err.Text = e.Message; } }
+        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(_activeCycle); } catch (FinError e) { err.Text = e.Message; } }
         f.Ctl["p"].KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
         return new Border { Width = 400, Background = Brushes.White, BorderBrush = Ui.C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(26), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Ui.Text("دخول " + _activeCycle, 19, bold: true), Ui.Hint(first ? "أول تشغيل — سجّل المدير الرئيسي." : "نفس اسم المستخدم وكلمة المرور بتوع البرنامج والويب."), f, err, Ui.Btn(first ? "إنشاء المدير والدخول" : "دخول", "primary", Go) } } };
     }
