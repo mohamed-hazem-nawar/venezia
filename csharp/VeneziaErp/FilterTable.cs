@@ -121,10 +121,12 @@ public class FilterTable : Border
     public void ClearFilters() { _colAllow.Clear(); _search.Text = ""; BuildHeader(); Rebuild(); }
     // ---- أعمدة متناسقة: كل عمود على قد أطول كلمة فيه، والمساحة الزيادة بترفع الأعمدة الأصغر لحد ما يتساووا؛ أقل من كده يبقى سكرول أفقي
     bool _userSized; double _avail; const double Side = 17;
+    /// <summary>قياس عرض النص غالي وبيتكرر مع كل تغيير مقاس — فبيتحفظ (كان سبب تأخير فتح «تعديل أسعار الأصناف»).</summary>
+    static readonly Dictionary<(string, bool), double> _wide = new();
     static double Measure(string s, bool bold = false)
     {
-        if (string.IsNullOrEmpty(s)) return 0; if (s.Length > 90) s = s[..90];
-        return new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.RightToLeft, new Typeface("Cairo, Tahoma, Segoe UI", FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal), 14, Brushes.Black).WidthIncludingTrailingWhitespace;
+        if (string.IsNullOrEmpty(s)) return 0; if (s.Length > 90) s = s[..90]; if (_wide.TryGetValue((s, bold), out var hit)) return hit; if (_wide.Count > 30000) _wide.Clear();
+        return _wide[(s, bold)] = new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.RightToLeft, new Typeface("Cairo, Tahoma, Segoe UI", FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal), 14, Brushes.Black).WidthIncludingTrailingWhitespace;
     }
     /// <summary>أقل عرض للعمود: العنوان كامل على سطر واحد، و«إجراءات» بكل أزراره — فمفيش عنوان بيتقص ولا زرار بيختفي مهما المستخدم ضيّق.</summary>
     double MinW(int i) => i == ActionsColumn ? Math.Max(Measure(_cols[i].Title, true) + 34, RowButtons != null ? RowButtons.Count * 35 + 26 : 131) : Math.Max(62, Measure("🔽 " + _cols[i].Title, true) + 30);
@@ -223,7 +225,7 @@ public class FilterTable : Border
     /// <summary>مقبض تكبير/تصغير: which = العمود اللي بيتغيّر، dir = 1 لو السحب لجوّه الشمال بيكبّر و −1 لو بيصغّر.</summary>
     Border Grip(Func<int> which, Func<int> dir)
     {
-        var g = new Border { Width = 7, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Stretch }; double w0 = 0, x0 = 0; int c = 0, d = 1; bool on = false;
+        var g = new Border { Width = 11, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Stretch }; double w0 = 0, x0 = 0; int c = 0, d = 1; bool on = false;
         g.PointerPressed += (_, e) => { on = true; c = which(); d = dir(); w0 = _colW[c].Value; x0 = e.GetPosition(this).X; e.Pointer.Capture(g); e.Handled = true; };
         g.PointerMoved += (_, e) => { if (on) { _userSized = true; double mn = MinW(c); _colW[c].Value = Math.Clamp(w0 + d * (e.GetPosition(this).X - x0), mn, Math.Max(mn, 650)); FitColumns(); } };
         g.PointerReleased += (_, e) => { if (on) { on = false; e.Pointer.Capture(null); e.Handled = true; } }; return g;
@@ -240,7 +242,7 @@ public class FilterTable : Border
             {
                 Content = new TextBlock { Text = noFilter ? _cols[i].Title : (filtered ? "🔽 " : "") + _cols[i].Title + (filtered ? "" : " ▾"), FontWeight = FontWeight.Bold, Foreground = B("InkBrush"), TextWrapping = TextWrapping.NoWrap, TextAlignment = TextAlignment.Center },
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Padding = new Thickness(4, 8, 4, 8), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
+                Padding = new Thickness(0, 8, 0, 8), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
             };
             if (!noFilter) btn.Click += (_, _) => OpenColumnFilter(btn, col);
 
@@ -248,7 +250,7 @@ public class FilterTable : Border
             // «إجراءات» ليه مقبضين: خطه الشمال وخطه اليمين. وهو مثبّت قدام المستخدم خطه اليمين بيوسّعه هو، ولما يبقى في مكانه الطبيعي الخط اليمين هو حدّ العمود اللي قبله.
             var grip = Grip(() => col, () => 1); var cellG = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
             Grid.SetColumn(btn, 1); Grid.SetColumn(grip, 2); cellG.Children.Add(btn); cellG.Children.Add(grip);
-            if (noFilter && col > 0) cellG.Children.Add(Grip(() => _pin.X < -1 ? col : col - 1, () => _pin.X < -1 ? -1 : 1)); else cellG.Children.Add(new Border { Width = 7 });   // نفس المساحة على الناحيتين عشان العنوان ييجي في النص بالظبط
+            if (noFilter && col > 0) cellG.Children.Add(Grip(() => _pin.X < -1 ? col : col - 1, () => _pin.X < -1 ? -1 : 1)); else cellG.Children.Add(new Border { Width = 11 });   // نفس المساحة على الناحيتين عشان العنوان ييجي في النص بالظبط
             var cellBox = new Border { BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = cellG };   // خطوط الهيدر (عمودي + تحتي)
             cellBox.Bind(WidthProperty, new Binding(nameof(ColW.Value)) { Source = _colW[col] });
             if (noFilter) Pin(cellBox, true);
@@ -372,7 +374,7 @@ public class FilterTable : Border
         }
         return b.ToString().TrimEnd();
     }
-    string[] _fold = Array.Empty<string>();
+    string[]? _foldC; string[] _fold => _foldC ??= _rows.Select(r => string.Join('\u0001', r.Select(Fold))).ToArray();   // بيتجهّز أول ما حد يبحث بس
     static string Cell(string[] r, int col) => col < r.Length ? r[col] ?? "" : "";
     /// <summary>الصفوف اللي عدّت البحث وفلاتر الأعمدة (skip = عمود مايتحسبش).</summary>
     IEnumerable<string[]> Pass(int skip = -1)
@@ -426,7 +428,7 @@ public class FilterTable : Border
     /// <summary>keepHidden: المحدد اللي مش في البيانات الجديدة بيفضل محدد (بحث/فلتر)، غير كده بيتشال (اتمسح أو اتغيّر).</summary>
     public void SetData(List<string[]> rows, bool keepHidden = false)
     {
-        _rows = rows ?? new(); _fold = _rows.Select(r => string.Join('\u0001', r.Select(Fold))).ToArray();
+        _rows = rows ?? new(); _foldC = null;
         if (_marks.Count > 0)
         {
             var now = new Dictionary<object, string[]>(); foreach (var r in _rows) now[K(r)] = r;

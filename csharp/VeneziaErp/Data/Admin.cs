@@ -51,8 +51,8 @@ public static partial class Fin
 
         // ------------------------------------------------------------------ الحقول الإضافية
         static void PutCf(string e, IEnumerable<CfDef> d) => SetSetting("cf_" + e, JsonSerializer.Serialize(d.Where(x => x.Label != "").DistinctBy(x => x.Label).Select(x => new { label = x.Label, type = x.IsList ? "list" : "text", choices = x.Choices }), new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-        public static void AddCf(string entity, string label, string[] choices, bool list) { label = label.Trim(); if (label == "") throw new FinError("اكتب اسم الحقل الأول."); if (list && choices.Length == 0) throw new FinError("اكتب اختيارات القايمة مفصولة بفاصلة."); if (CfDefs(entity).Any(x => x.Label == label)) throw new FinError("الحقل ده موجود"); PutCf(entity, CfDefs(entity).Append(new CfDef(label, list, choices))); }
-        public static void DelCf(string entity, string label) => PutCf(entity, CfDefs(entity).Where(x => x.Label != label));
+        public static void AddCf(string entity, string label, string[] choices, bool list) { label = label.Trim(); if (label == "") throw new FinError("اكتب اسم الحقل الأول."); if (list && choices.Length == 0) throw new FinError("اكتب اختيارات القايمة مفصولة بفاصلة."); if (CfDefs(entity).Any(x => x.Label == label)) throw new FinError("الحقل ده موجود"); PutCf(entity, CfDefs(entity).Append(new CfDef(label, list, choices))); Fin.Audit("إضافة حقل إضافي", label, entity, Session.Name); }
+        public static void DelCf(string entity, string label) { PutCf(entity, CfDefs(entity).Where(x => x.Label != label)); Fin.Audit("حذف حقل إضافي", label, entity, Session.Name); }
 
         // ------------------------------------------------------------------ الإعدادات والباسوردات
         /// <summary>قيمة القفل: مش hash، فمفيش أي باسورد بيطابقها (في التلات برامج) لحد ما الأدمن يحط باسورد جديد.</summary>

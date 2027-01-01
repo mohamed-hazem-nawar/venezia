@@ -104,6 +104,7 @@ public partial class MainWindow
     public void Say(string msg)
     {
         var host = this.FindControl<Panel>("TableHost")!; var b = new Border { Background = Ui.C("#1C2635"), CornerRadius = new CornerRadius(8), Padding = new Thickness(18, 11), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 22), ZIndex = 50, MaxWidth = 720, Child = Ui.Text(msg, 13.5, "#FFFFFF", true) }; LastSay = msg;
+        foreach (var old in host.Children.Where(c => c.Name == "Toast").ToList()) host.Children.Remove(old); b.Name = "Toast";   // رسالة واحدة بس، الجديدة مكان القديمة
         host.Children.Add(b); DispatcherTimer.RunOnce(() => host.Children.Remove(b), TimeSpan.FromSeconds(4.5));
     }
     public string LastSay = "";

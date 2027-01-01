@@ -101,12 +101,13 @@ public sealed class DateRange : WrapPanel
     readonly CalendarDatePicker _a, _b; readonly CheckBox _all; bool _mute; readonly Action _go;
     public DateRange(int back, bool all, Action onChange)
     {
-        _go = () => { if (!_mute) onChange(); }; _a = Ui.DateBox(Fin.Today.AddDays(-back)); _b = Ui.DateBox(Fin.Today); _all = new CheckBox { Content = "كل التواريخ", IsChecked = all, Margin = new Thickness(8, 0) };
+        // خانة التاريخ بتنده «اتغيّر» وهي بترسم نفسها أول مرة، فكانت كل شاشة بتواريخ بتحمّل بياناتها 3 مرات — بنحدّث بس لو الفترة اتغيّرت فعلاً
+        (DateOnly?, DateOnly?) last = default; _go = () => { if (_mute || last == (D1, D2)) return; last = (D1, D2); onChange(); }; _a = Ui.DateBox(Fin.Today.AddDays(-back)); _b = Ui.DateBox(Fin.Today); _all = new CheckBox { Content = "كل التواريخ", IsChecked = all, Margin = new Thickness(8, 0) };
         void Sync() => _a.IsEnabled = _b.IsEnabled = _all.IsChecked != true; Sync();
         foreach (var c in new Control[] { Ui.Text("من ", bold: true), _a, Ui.Text("  إلى ", bold: true), _b, _all }) { c.VerticalAlignment = VerticalAlignment.Center; Children.Add(c); }
         void B(string t, Action f) { var b = Ui.Btn(t, "", f); b.Padding = new Thickness(9, 6); b.FontSize = 12; b.Margin = new Thickness(0, 0, 5, 0); Children.Add(b); }
         B("◀ السابق", () => Shift(-1)); B("أول أمس", () => Day(-2)); B("أمس", () => Day(-1)); B("التالي ▶", () => Shift(1));
-        _a.SelectedDateChanged += (_, _) => _go(); _b.SelectedDateChanged += (_, _) => _go(); _all.IsCheckedChanged += (_, _) => { Sync(); _go(); };
+        _a.SelectedDateChanged += (_, _) => _go(); _b.SelectedDateChanged += (_, _) => _go(); _all.IsCheckedChanged += (_, _) => { Sync(); _go(); }; last = (D1, D2);
     }
     public DateOnly? D1 => _all.IsChecked == true ? null : _a.Val(); public DateOnly? D2 => _all.IsChecked == true ? null : _b.Val();
     void Set(DateOnly a, DateOnly b) { _mute = true; _all.IsChecked = false; _a.SelectedDate = a.ToDateTime(TimeOnly.MinValue); _b.SelectedDate = b.ToDateTime(TimeOnly.MinValue); _mute = false; _go(); }
