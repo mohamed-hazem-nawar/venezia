@@ -409,12 +409,12 @@ public class FilterTable : Border
         var flyout = new Flyout(); var apply = new Button { Content = "تطبيق" }; StyleBtn(apply, true); var one = new Button { Content = "إلغاء فلتر العمود", IsEnabled = cur != null }; StyleBtn(one); var allF = new Button { Content = "🧹 إلغاء كل التصفية", IsEnabled = _colAllow.Count > 0 }; StyleBtn(allF);
 
         List<FilterItem> shown = items; bool quiet = false;
-        void Sync() { if (quiet) return; quiet = true; int on = shown.Count(i => i.On), tot = items.Count(i => i.On); all.IsChecked = shown.Count > 0 && on == shown.Count ? true : on == 0 ? false : null; note.Text = $"محدد {tot:N0} من {items.Count:N0} قيمة" + (shown.Count < items.Count ? $" — ظاهر {shown.Count:N0}" : ""); apply.IsEnabled = tot > 0; quiet = false; }
+        void Sync() { if (quiet) return; quiet = true; int on = shown.Count(i => i.On), tot = items.Count(i => i.On); all.IsChecked = shown.Count > 0 && on == shown.Count ? true : on == 0 ? false : null; note.Text = $"محدد {tot:N0} من {items.Count:N0} قيمة" + (shown.Count < items.Count ? $" — ظاهر {shown.Count:N0}" : ""); apply.IsEnabled = (Fold(search.Text) == "" ? tot : on) > 0; quiet = false; }
         void Draw() { string q = Fold(search.Text); shown = Sorted(q == "" ? items : items.Where(i => Fold(i.Val == "" ? "(فارغ)" : i.Val).Contains(q, StringComparison.Ordinal))).ToList(); list.ItemsSource = shown; Sync(); }
         foreach (var it in items) it.PropertyChanged += (_, _) => Sync();
         search.TextChanged += (_, _) => Draw(); up.Click += (_, _) => { desc = false; Draw(); }; dn.Click += (_, _) => { desc = true; Draw(); };
         all.IsCheckedChanged += (_, _) => { if (quiet) return; bool on = all.IsChecked == true; quiet = true; foreach (var it in shown) it.On = on; quiet = false; Sync(); };      // بيأثر على اللي ظاهر في البحث بس
-        void Apply() { var chosen = items.Where(i => i.On).Select(i => i.Val).ToHashSet(); if (chosen.Count == 0) return; if (chosen.Count == items.Count) _colAllow.Remove(col); else _colAllow[col] = chosen; BuildHeader(); Rebuild(); flyout.Hide(); }
+        /* زي الإكسل: لو فيه بحث مكتوب، بيتطبق اللي ظاهر ومتعلّم بس */ void Apply() { var chosen = (Fold(search.Text) == "" ? items : shown).Where(i => i.On).Select(i => i.Val).ToHashSet(); if (chosen.Count == 0) return; if (chosen.Count == items.Count) _colAllow.Remove(col); else _colAllow[col] = chosen; BuildHeader(); Rebuild(); flyout.Hide(); }
         apply.Click += (_, _) => Apply(); panel.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Avalonia.Input.Key.Enter && e.Source is not Button { IsFocused: true } or CheckBox) { e.Handled = true; Apply(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         one.Click += (_, _) => { _colAllow.Remove(col); BuildHeader(); Rebuild(); flyout.Hide(); };
         allF.Click += (_, _) => { _colAllow.Clear(); BuildHeader(); Rebuild(); flyout.Hide(); };

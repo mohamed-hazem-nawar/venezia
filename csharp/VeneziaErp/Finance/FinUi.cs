@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using VeneziaErp.Data;
 
 namespace VeneziaErp;
@@ -186,8 +187,16 @@ public sealed class Form : Window
     {
         Title = Ui.WinTitle(title); Width = width; SizeToContent = SizeToContent.Height; FlowDirection = FlowDirection.RightToLeft; WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Ui.C("#F8F9FC"); FontFamily = new FontFamily("Cairo, Tahoma, Segoe UI"); var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         if (onSave != null) { SaveBtn = Ui.Btn(save, "primary", async () => { _err.Text = ""; SaveBtn!.IsEnabled = false; try { Ui.CheckNums(Body); await onSave(); Ok = true; Close(); } catch (FinError e) { _err.Text = e.Message; } catch (Exception e) { _err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; } finally { SaveBtn.IsEnabled = true; } }); bar.Children.Add(SaveBtn); }
-        bar.Children.Add(Ui.Btn(onSave == null ? "إغلاق" : cancel, "", Close)); Content = new ScrollViewer { MaxHeight = 785, Content = new StackPanel { Margin = new Thickness(20), Spacing = 9, Children = { Ui.Text(title, 17, bold: true), Body, _err, bar } } }; KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        bar.Children.Add(Ui.Btn(onSave == null ? "إغلاق" : cancel, "", Close)); Content = new ScrollViewer { MaxHeight = 785, Content = new StackPanel { Margin = new Thickness(20), Spacing = 9, Children = { Ui.Text(title, 17, bold: true), Body, _err, bar } } }; KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); else if (e.Key == Key.Enter) OnEnter(e); };
         AddHandler(TextBox.TextChangedEvent, (_, e) => { if (e.Source is Control { IsKeyboardFocusWithin: true }) _err.Text = ""; }, Avalonia.Interactivity.RoutingStrategies.Bubble, true); AddHandler(Avalonia.Controls.Primitives.SelectingItemsControl.SelectionChangedEvent, (_, e) => { if (e.Source is Control { IsKeyboardFocusWithin: true }) _err.Text = ""; }, Avalonia.Interactivity.RoutingStrategies.Bubble, true); Ui.Grow(this, Body);
+    }
+    /// <summary>Enter (طلب المستخدم 1-1-2027): بينقل للخانة اللي بعدها، وفي آخر خانة بيدوس زرار الحفظ/المتابعة على طول. في نافذة الباسوردات بيكمّل أول ما الخانات تتملي.</summary>
+    void OnEnter(KeyEventArgs e)
+    {
+        if (e.Handled || SaveBtn is not { IsEnabled: true } sv || e.Source is not Control src || src is Button || src is TextBox { AcceptsReturn: true } || src.FindAncestorOfType<LinesGrid>() != null || src.FindAncestorOfType<FilterTable>() != null || src.FindAncestorOfType<ComboBox>(true) is { IsDropDownOpen: true }) return; e.Handled = true;
+        var l = Body.GetVisualDescendants().OfType<TextBox>().Where(t => t.IsEffectivelyEnabled && t.IsEffectivelyVisible && !t.IsReadOnly && t.FindAncestorOfType<LinesGrid>() == null).ToList(); int i = src is TextBox b ? l.IndexOf(b) : -1;
+        var next = l.Count > 0 && l.All(t => t.PasswordChar != default) ? l.FirstOrDefault(t => string.IsNullOrEmpty(t.Text)) : i >= 0 && i < l.Count - 1 ? l[i + 1] : null;
+        if (next != null && next != src) { next.Focus(); next.SelectAll(); } else if (i >= 0 || l.Count == 0) sv.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
     }
     public string Error => _err.Text ?? ""; public async Task<bool> Ask(Window owner) { await ShowDialog(owner); return Ok; }
 }

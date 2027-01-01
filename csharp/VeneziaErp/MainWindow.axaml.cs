@@ -217,6 +217,9 @@ public partial class MainWindow : Window
         var cancel = new Button { Content = noText, Margin = new Thickness(8, 0, 0, 0) };
         ok.Click += (_, _) => { yes = true; dlg.Close(); };
         cancel.Click += (_, _) => { yes = false; dlg.Close(); }; cancel.IsCancel = true;
+        // Enter = نعم (طلب المستخدم). في الحذف والإلغاء المؤشر على «إلغاء» عشان Enter بالغلط مايمسحش حاجة
+        bool risky = System.Text.RegularExpressions.Regex.IsMatch(title + " " + msg, "حذف|تحذف|هيتحذف|مسح|تمسح|هيتمسح|إلغاء|تلغي|هيتلغي"); var opened = System.DateTime.MaxValue; dlg.Opened += (_, _) => { opened = System.DateTime.Now; (risky ? cancel : ok).Focus(); };
+        dlg.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Avalonia.Input.Key.Enter && (System.DateTime.Now - opened).TotalMilliseconds < 250) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);   // نفس الدوسة اللي فتحت الرسالة ماتردش عليها
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         btns.Children.Add(ok); btns.Children.Add(cancel);
         dlg.Content = new StackPanel { Margin = new Thickness(20), Children = { new TextBlock { Text = msg, TextWrapping = TextWrapping.Wrap }, btns } };
@@ -228,7 +231,7 @@ public partial class MainWindow : Window
     {
         var dlg = new Window { Title = "تنبيه", Width = 400, SizeToContent = SizeToContent.Height, FlowDirection = FlowDirection.RightToLeft, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var ok = new Button { Content = "تمام", Margin = new Thickness(0, 12, 0, 0) };
-        ok.Click += (_, _) => dlg.Close();
+        ok.Click += (_, _) => dlg.Close(); ok.IsDefault = ok.IsCancel = true; dlg.Opened += (_, _) => ok.Focus();
         dlg.Content = new StackPanel { Margin = new Thickness(20), Children = { new TextBlock { Text = msg, TextWrapping = TextWrapping.Wrap }, ok } };
         await dlg.ShowDialog(this);
     }
