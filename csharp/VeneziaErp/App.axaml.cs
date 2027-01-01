@@ -15,7 +15,7 @@ public partial class App : Application
         Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) => { e.Handled = true; AppInfo.LogError(e.Exception); try { ((ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow)?.Say("حصل خطأ مش متوقع والعملية دي ماكملتش: " + e.Exception.GetBaseException().Message); } catch { } };
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var a = desktop.Args ?? System.Array.Empty<string>();
+            var a = desktop.Args ?? System.Array.Empty<string>(); One.Watch(() => desktop.MainWindow);
             if (System.Array.IndexOf(a, "--agent") >= 0) { desktop.MainWindow = new AgentWindow(true, System.Array.IndexOf(a, "--minimized") >= 0); base.OnFrameworkInitializationCompleted(); return; }
             desktop.MainWindow = System.Array.IndexOf(a, "--kiosk") >= 0 ? new KioskWindow(null, System.Linq.Enumerable.FirstOrDefault(a, x => x.StartsWith("--station="))?[10..] ?? "") : FirstRun() ? Setup(desktop) : new MainWindow();
         }

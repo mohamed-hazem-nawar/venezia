@@ -73,6 +73,7 @@ static class Program
                     return;
             }
         }
+        if (!One.First(args)) return;   // مفتوح قبل كده: اتفتح نفس الشباك
         AutoUpdate.CheckAndApply();   // تحديث تلقائي من فولدر السيرفر المحلي قبل فتح الواجهة
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

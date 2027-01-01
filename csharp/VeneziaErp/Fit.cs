@@ -36,6 +36,8 @@ public static class Fit
     {
         Control.LoadedEvent.AddClassHandler<Window>((w, _) =>
         {
+            // شباك واحد بس تحت في شريط ويندوز: الفورمات تبع شباكها، ولو اتصغّرت بيتصغّر البرنامج كله معاها
+            if (w.Owner is Window own) { w.ShowInTaskbar = false; w.PropertyChanged += (_, e) => { if (e.Property == Window.WindowStateProperty && w.WindowState == WindowState.Minimized) { w.WindowState = WindowState.Normal; own.WindowState = WindowState.Minimized; } }; }
             try
             {
                 if (w.Screens.ScreenFromWindow(w) is not { } s) return; double k = s.Scaling <= 0 ? 1 : s.Scaling, sw = s.WorkingArea.Width / k, sh = s.WorkingArea.Height / k - 34;
