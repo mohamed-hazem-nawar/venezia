@@ -2,7 +2,7 @@
 from __future__ import annotations
 import datetime as dt
 from decimal import Decimal, ROUND_HALF_UP
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 from . import db
 from .models import Setting, User, Customer, Item, Invoice, InvoiceLine, Warehouse, StockMove, EtaSendLog
 from .security import hash_password, check_password, PERMS
@@ -1192,7 +1192,8 @@ def dashboard_stats():
     prev_month = (month - dt.timedelta(days=1)).replace(day=1)
     with db.session() as s:
         live = (Invoice.status == "نهائية", Invoice.kind == "sale")
-        tot = lambda a, b=None: s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(*live, Invoice.date >= a, Invoice.date <= (b or a))) or 0
+        fx = case((Invoice.currency == "USD", func.coalesce(Invoice.rate, 1)), else_=1)      # فواتير الدولار بسعر صرفها
+        tot = lambda a, b=None: s.scalar(select(func.coalesce(func.sum(Invoice.total * fx), 0)).where(*live, Invoice.date >= a, Invoice.date <= (b or a))) or 0
         cnt = lambda *w: s.scalar(select(func.count(Invoice.id)).where(*w)) or 0
         t_today, t_yday = tot(today), tot(yday)
         n_today = cnt(*live, Invoice.date == today)
@@ -1216,9 +1217,9 @@ def sales_series(mode="سنوي"):
     """[(التسمية, القيمة)] — سنوي: شهور السنة / ربع سنوي: الأرباع / شهري: أيام الشهر"""
     today = dt.date.today()
     with db.session() as s:
-        rows = s.execute(select(Invoice.date, Invoice.kind, Invoice.total).where(
+        rows = s.execute(select(Invoice.date, Invoice.kind, Invoice.total, Invoice.currency, Invoice.rate).where(
             Invoice.status == "نهائية", Invoice.date >= dt.date(today.year, 1, 1))).all()
-    val = lambda r: r[2] if r[1] == "sale" else -r[2]
+    val = lambda r: (1 if r[1] == "sale" else -1) * (r[2] or 0) * ((r[4] or 1) if r[3] == "USD" else 1)
     if mode == "شهري":
         days = [0.0] * 31
         for r in rows:

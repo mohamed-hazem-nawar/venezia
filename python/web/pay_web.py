@@ -18,7 +18,7 @@ PCOLS = [("pay_method", "الصرف", "method"), ("code", "كود", "id"), ("nam
          ("gross_net_ins", "اجمالي شامل−تأمين", "calc"), ("company_ins", "الشركة", "in"), ("ins_emp", "العاملين", "calc"), ("tax", "الضريبة", "in"), ("zamala", "زمالة", "in"), ("prev_period", "مدة سابقة", "in"), ("talafyat", "تلفيات", "in"), ("other", "أخرى", "in"), ("salafyat", "سلفيات", "in"),
          ("absence", "الغياب", "calc"), ("sick", "المرضى+الإصابة", "calc"), ("admin", "الإداري+بدون أجر+التأخير", "calc"), ("total_ded", "جملة المستقطع", "calc"), ("net", "الصافي", "calc"), ("note", "ملاحظات", "note"), ("days_absence", "أيام الغياب", "in"), ("days_sick", "أيام المرضى", "in"),
          ("days_injury", "أيام الإصابة", "in"), ("no_pay", "بدون أجر", "in"), ("delays", "التأخيرات", "in"), ("clinic", "العيادة", "in"), ("admin_penalty", "الجزاء الإداري", "in"), ("abs_value", "قيمة الغياب", "calc"), ("abs_pen_shamel", "جزاء الغياب", "calc"), ("abs_pen_adaa", "نسبة غياب الأداء", "calc")]
-CFG = [("month_days", "القسمة (عدد أيام الشهر)"), ("ins_rate", "نسبة تأمين العاملين %"), ("tier1", "شريحة يوم غياب"), ("tier2", "شريحة يومين"), ("tier3", "شريحة 3 أيام"), ("extra", "إضافي لكل يوم بعد 3"), ("sick_rate", "نسبة المرضى %"), ("delay_div", "قسمة التأخيرات"), ("clinic_rate", "نسبة العيادة %")]
+CFG = [("month_days", "القسمة (عدد أيام الشهر)"), ("ins_rate", "نسبة تأمين العاملين % (لحد 12-2026)"), ("tier1", "شريحة يوم غياب"), ("tier2", "شريحة يومين"), ("tier3", "شريحة 3 أيام"), ("extra", "إضافي لكل يوم بعد 3"), ("sick_rate", "نسبة المرضى %"), ("delay_div", "قسمة التأخيرات"), ("clinic_rate", "نسبة العيادة %")]
 PCT = {"ins_rate", "sick_rate", "clinic_rate"}
 
 

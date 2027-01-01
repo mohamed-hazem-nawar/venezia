@@ -1,5 +1,5 @@
 import os, sys, shutil, datetime as dt
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 from .models import Base, Setting, Warehouse
 from . import dbconfig
@@ -93,6 +93,9 @@ def init(url=None):
         for k, v in defaults.items():
             if not s.get(Setting, k): s.add(Setting(key=k, value=v))
         s.commit()
+    with _engine.begin() as c:             # أسماء مؤثرات كانت مكتوبة غلط (1-1-2027) — بتتصلّح في المتسجل كمان
+        from .models import EmployeeEffect as EE
+        for a, b in (("بدل إصابي", "بدل إصابة"), ("يوم مجموعة الأجر", "يوم مدفوع الأجر")): c.execute(update(EE.__table__).where(EE.effect == a).values(effect=b))
     from . import trash                    # المحذوفات: بيركّب المتابعة على كل المسح والإلغاء والإيقاف
     trash.backfill()
     return _engine

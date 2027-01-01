@@ -228,8 +228,8 @@ from .models import EmployeeEffect, EmployeeBalance
 
 # أنواع المؤثرات (من نظام الشركة) + علامتها في الحساب
 EFFECTS = ["حضور", "غياب", "راحة", "يوم سنوي", "نصف يوم سنوي", "عارضة", "مرضى", "إصابة",
-           "بدون أجر", "نصف يوم بدون أجر", "يوم مجموعة الأجر", "عيادة", "بدل راحة",
-           "بدل إصابي", "مأمورية", "غير مكلف", "لا تغيير"]
+           "بدون أجر", "نصف يوم بدون أجر", "يوم مدفوع الأجر", "عيادة", "بدل راحة",
+           "بدل إصابة", "بدل إضافي", "مأمورية", "غير مكلف", "لا تغيير"]
 
 # اللي بيخصم من الرصيد السنوي / العارض
 ANNUAL_EFFECTS = {"يوم سنوي": 1.0, "نصف يوم سنوي": 0.5}
@@ -3632,7 +3632,32 @@ PAYROLL_CFG = {
 }
 
 
+INS_BY_DATE = {202701: (0.115, 0.1925)}      # من 1-1-2027: الموظف 11.5% والشركة 19.25% (كانت 11% و18.75%)
+
+
+def _ins_table(base):
+    from .models import Setting
+    t = {0: (base, 0.1875), **INS_BY_DATE}
+    with db.session() as s:
+        st = s.get(Setting, "ins_rates")
+        try:
+            for x in _json_tax.loads(st.value) if st and st.value else []:
+                if int(x.get("f", 0)) > 0: t[int(x["f"])] = (float(x.get("e", 0.115)), float(x.get("c", 0.1925)))
+        except Exception: pass
+    return dict(sorted(t.items()))
+
+
+def ins_rate(year, month, cfg=None):
+    """(نسبة الموظف، نسبة الشركة) بتاريخ السريان — الشهور القديمة بتفضل بنسبها. نفس جدول السي شارب (ins_rates)."""
+    t = (cfg or {}).get("_ins") or _ins_table((cfg or payroll_config())["ins_rate"]); k = (year or 0) * 100 + (month or 0)
+    return [v for f, v in t.items() if f <= k][-1]
+
+
 def payroll_config():
+    cfg = _payroll_config(); cfg["_ins"] = _ins_table(cfg["ins_rate"]); return cfg
+
+
+def _payroll_config():
     from .models import Setting
     with db.session() as s:
         st = s.get(Setting, "payroll_cfg")
@@ -3646,6 +3671,7 @@ def payroll_config():
 
 def set_payroll_config(cfg):
     from .models import Setting
+    cfg = {k: v for k, v in cfg.items() if not k.startswith("_")}
     with db.session() as s:
         s.merge(Setting(key="payroll_cfg", value=_json_tax.dumps(cfg, ensure_ascii=False)))
         s.commit()
@@ -3671,7 +3697,7 @@ def compute_payroll(e, cfg=None):
     cfg = cfg or payroll_config()
     md = cfg["month_days"] or 30
     F = e.shamel or 0; G = e.adaa or 0; H = e.arbah or 0; E = e.taminat or 0
-    ins_emp = E * cfg["ins_rate"]                                   # K
+    ins_emp = E * (ins_rate(e.year, e.month, cfg)[0] if getattr(e, "year", None) else cfg["ins_rate"])   # K — نسبة الشهر
     gross_net_ins = (F + G) - ins_emp                              # I
     abs_value = (e.days_absence or 0) * F / md                     # AE
     abs_pen_shamel = _abs_tier(e.days_absence, F, cfg)             # AF

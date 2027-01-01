@@ -59,7 +59,8 @@ PERM_GROUPS = [
 # "__admin__" = مدير بكل الصلاحيات
 ROLE_BUNDLES = {
     "— بدون (أحدد يدوي) —": [],
-    "مبيعات محلي": ["items", "customers", "permits", "inv_view", "inv_edit", "cash_sales", "price_edit", "inquiry"],
+    "مبيعات محلي": ["items", "customers", "permits", "inv_view", "inv_edit", "price_edit", "inquiry"],
+    "مبيعات نقدي": ["items", "customers", "cash_sales", "price_edit"],
     "مبيعات تصدير": ["items", "customers", "permits", "inv_view", "inv_edit", "export_sales", "exchange_rate", "inquiry"],
     "الحسابات والمالية": ["permit_approve", "collections", "collections_cancel", "checks", "cashbox",
                            "expenses", "expense_approve", "see_cost", "reports", "inv_view", "credit_override"],
@@ -73,7 +74,8 @@ ROLE_BUNDLES = {
 
 # شاشات كل دور = شاشات قسمه بس؛ أي شاشة زيادة المدير بيعلّمها بإيده
 ROLE_CYCLES = {
-    "مبيعات محلي": ["المبيعات المحلية", "المبيعات النقدية"],
+    "مبيعات محلي": ["المبيعات المحلية"],
+    "مبيعات نقدي": ["المبيعات النقدية"],
     "مبيعات تصدير": ["مبيعات التصدير"],
     "الحسابات والمالية": ["الإدارة المالية والحسابات"],
     "المخازن والتسليم": ["المخازن"],

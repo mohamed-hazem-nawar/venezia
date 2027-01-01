@@ -49,6 +49,8 @@ def main():
 
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
+    from sales.ui import single
+    if not single.first(sys.argv): return 0             # فيه نسخة مفتوحة: اتقال لها تظهر
     if not open_database(): return 0
     if "--kiosk" in sys.argv:                       # كيسة محطة الحضور — تفتح لوحدها في وضع الكارت
         from sales.services import get_setting
@@ -61,12 +63,13 @@ def main():
     if "--agent" in sys.argv:                      # وسيط التوقيع (جهاز التوكن)
         from sales.ui.agent_window import AgentWindow
         app.setQuitOnLastWindowClosed(False)
-        w = AgentWindow(); w.show()
+        w = AgentWindow(); w.show(); single.listen(lambda: w)
         if "--minimized" in sys.argv: QTimer.singleShot(1500, w.hide)
         return app.exec()
     from sales import services; services.seed_customers_if_empty(); services.sync_items_catalog(); services.seed_export_agents_if_empty(); services.normalize_sortings(); __import__('sales.export_sales', fromlist=['x']).seed_price_rules_if_empty()
     from sales import audit; audit.install()
     holder = {}
+    single.listen(lambda: holder.get("w"))
 
     def session(msg=""):
         dlg = LoginDialog()

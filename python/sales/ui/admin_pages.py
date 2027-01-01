@@ -295,7 +295,7 @@ class UserDialog(QDialog):
         keys = ROLE_BUNDLES.get(name, [])
         if keys == ["__admin__"]:
             self.admin.setChecked(True); return
-        if not keys and name.startswith("—"): return   # «بدون» = سيب اللي معلّم زي ما هو
+        if not keys and name.startswith("—"): self.admin.setChecked(False); return   # «بدون» = سيب اللي معلّم زي ما هو، بس مش مدير
         self.admin.setChecked(False)
         for k, c in self.cb.items(): c.setChecked(k in keys)   # يعلّم صلاحيات الإجراءات بتاعة الدور
         scrns = _SP.role_screens(name)                          # ويعلّم شاشات قسم الدور بس

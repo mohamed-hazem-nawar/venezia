@@ -6,6 +6,16 @@ import datetime as dt
 
 # موقع محافظة الجيزة + التوقيت
 LAT, LNG, TZ = 30.01, 31.21, 2.0
+
+
+def tz_of(d: dt.date) -> float:
+    """توقيت مصر: +3 من آخر جمعة في أبريل لآخر خميس في أكتوبر (التوقيت الصيفي من 2023)، وغير كده +2."""
+    if d.year < 2023: return TZ
+    a = dt.date(d.year, 4, 30); a -= dt.timedelta(days=(a.weekday() - 4) % 7)
+    b = dt.date(d.year, 10, 31); b -= dt.timedelta(days=(b.weekday() - 3) % 7)
+    return TZ + 1 if a <= d <= b else TZ
+
+
 # زوايا الفجر والعشاء — الطريقة المصرية
 FAJR_ANGLE, ISHA_ANGLE = 19.5, 17.5
 
@@ -86,7 +96,7 @@ def prayer_times(d: dt.date | None = None):
     d = d or dt.date.today()
     jd = _julian(d.year, d.month, d.day) + (12 - LNG / 15) / 24
     decl, eqt = _sun_pos(jd)
-    dhuhr = 12 + TZ - LNG / 15 - eqt
+    dhuhr = 12 + tz_of(d) - LNG / 15 - eqt
 
     def t(hours):
         hours = hours % 24
