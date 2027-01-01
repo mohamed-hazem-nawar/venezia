@@ -90,7 +90,7 @@ public partial class MainWindow
     Control FinLogin()
     {
         bool first = Session.NoUsers(); var f = new Fields(1); if (first) f.Text("full", "الاسم الكامل"); f.Text("u", "اسم المستخدم"); f.Text("p", "كلمة المرور", pass: true); var err = Ui.Text("", 13, "#B91C1C", true);
-        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = Session.Stopped(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "") ? "الحساب ده موقوف — كلّم المدير يفعّله" : "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(FirstCycle()); } catch (FinError e) { err.Text = e.Message; } }
+        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = Session.Stopped(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "") ? "الحساب ده موقوف — كلّم المدير يفعّله" : "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(FirstCycle()); LoggedIn?.Invoke(); } catch (FinError e) { err.Text = e.Message; } }
         f.Ctl["p"].KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
         // كل الكلام في النص: العناوين والخانات والزرار (مش المربع بس)
         foreach (var c in f.Children.OfType<StackPanel>().SelectMany(x => x.Children)) { if (c is TextBlock l) { l.HorizontalAlignment = HorizontalAlignment.Center; l.FontSize = 14; } else if (c is TextBox t) { t.TextAlignment = TextAlignment.Center; t.HorizontalContentAlignment = HorizontalAlignment.Center; t.FontSize = 15; t.MinHeight = 40; t.VerticalContentAlignment = VerticalAlignment.Center; } }
@@ -378,8 +378,8 @@ public partial class MainWindow
     }
     Control FinSupStatement()
     {
-        FinPage p = null!; p = new(this, "كشف حساب الموردين", "حركة أي مورد — فواتير الشراء (علينا) والمدفوعات (دفعنا) ورصيده الجاري", "#B45309", "كشف حساب المورد", Refresh(() => p)); var L = Fin.Suppliers(); var c = p.AddFilter("المورد:", new ComboBox { ItemsSource = L.Select(x => x.S("name")).ToList(), SelectedIndex = L.Count > 0 ? 0 : -1, MinWidth = 300 }); c.SelectionChanged += (_, _) => p.Reload(); p.Dates(0, true).FilterRow().View(); var t = p.Table(LedgerCols("ref", "مدين (علينا)", "دائن (دفعنا)"));
-        p.Reload = () => { var rows = c.SelectedIndex < 0 ? new List<Row>() : Fin.SupplierStatement(L[c.SelectedIndex].L("id"), p.D1, p.D2); p.Fill(t, rows); Ui.Kpis(p.Kpi, ("إجمالي المشتريات", Ui.Money(rows.Sum(r => r.D("debit"))), "#B45309"), ("إجمالي المدفوع", Ui.Money(rows.Sum(r => r.D("credit"))), Primary), ("الرصيد (علينا للمورد)", Ui.Money(rows.LastOrDefault()?.D("bal") ?? 0), Red)); }; p.Reload(); return p;
+        FinPage p = null!; p = new(this, "كشف حساب الموردين", "حركة أي مورد — فواتير الشراء (علينا) والمدفوعات (دفعنا) ورصيده الجاري", "#B45309", "كشف حساب المورد", Refresh(() => p)); var L = Fin.Suppliers(); var c = p.AddFilter("المورد:", new ComboBox { ItemsSource = L.Select(x => x.S("name")).ToList(), SelectedIndex = L.Count > 0 ? 0 : -1, MinWidth = 300 }); c.SelectionChanged += (_, _) => p.Reload(); p.Dates(0, true).FilterRow().View(); var t = p.Table(LedgerCols("ref", "مدين (دفعنا)", "دائن (علينا)"));
+        p.Reload = () => { var rows = c.SelectedIndex < 0 ? new List<Row>() : Fin.SupplierStatement(L[c.SelectedIndex].L("id"), p.D1, p.D2); p.Fill(t, rows); Ui.Kpis(p.Kpi, ("إجمالي المشتريات", Ui.Money(rows.Sum(r => r.D("credit"))), "#B45309"), ("إجمالي المدفوع", Ui.Money(rows.Sum(r => r.D("debit"))), Primary), ("الرصيد (علينا للمورد)", Ui.Money(rows.LastOrDefault()?.D("bal") ?? 0), Red)); }; p.Reload(); return p;
     }
     Control FinSalesAccount()
     {

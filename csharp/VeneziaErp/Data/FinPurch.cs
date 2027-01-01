@@ -119,13 +119,14 @@ public static partial class Fin
         amount = R(amount); if (amount <= 0) throw new FinError("اكتب المبلغ"); using var s = new Sess(true); if (s.One("SELECT id FROM suppliers WHERE id=@i", ("i", id)) == null) throw new FinError("اختار المورد"); string num = Next(s, "supplier_payments", "SP", "sp_next");
         s.Insert("supplier_payments", ("number", num), ("date", date ?? Today), ("supplier_id", id), ("amount", amount), ("method", method), ("ref", T(reff)), ("notes", T(notes)), ("status", "مسجل"), ("cancel_reason", ""), ("created_by", user), ("created_at", DateTime.Now)); s.Commit(); return num;
     }
+    /// <summary>كشف المورد محاسبيًا: الفاتورة دائن (علينا) والدفعة مدين (دفعنا) — زي الأستاذ العام (قرار المستخدم 1-1-2027). الرصيد الموجب = علينا للمورد.</summary>
     public static List<Row> SupplierStatement(long sid, DateOnly? d1 = null, DateOnly? d2 = null)
     {
-        var rows = Purchases(d1, d2, "", sid).Where(p => p.S("status") == "مسجلة").Select(p => new Row { ["date"] = p.Dt("date"), ["ref"] = p.S("number"), ["desc"] = $"فاتورة شراء ({p.L("items")} صنف)" + (p.S("ref") != "" ? $" — {p.S("ref")}" : ""), ["debit"] = p.D("total"), ["credit"] = 0.0 }).ToList();
-        var w = new W().And("status=@s", ("s", "مسجل")).And("supplier_id=@i", ("i", sid)).From("date", d1).To("date", d2); using (var s = new Sess()) rows.AddRange(s.All("SELECT date,number,method,amount FROM supplier_payments" + w.Sql, r => new Row { ["date"] = Date(r, 0), ["ref"] = r.Str(1), ["desc"] = $"دفعة للمورد ({r.Str(2)})", ["debit"] = 0.0, ["credit"] = r.Dbl(3) }, w.Ps));
+        var rows = Purchases(d1, d2, "", sid).Where(p => p.S("status") == "مسجلة").Select(p => new Row { ["date"] = p.Dt("date"), ["ref"] = p.S("number"), ["desc"] = $"فاتورة شراء ({p.L("items")} صنف)" + (p.S("ref") != "" ? $" — {p.S("ref")}" : ""), ["debit"] = 0.0, ["credit"] = p.D("total") }).ToList();
+        var w = new W().And("status=@s", ("s", "مسجل")).And("supplier_id=@i", ("i", sid)).From("date", d1).To("date", d2); using (var s = new Sess()) rows.AddRange(s.All("SELECT date,number,method,amount FROM supplier_payments" + w.Sql, r => new Row { ["date"] = Date(r, 0), ["ref"] = r.Str(1), ["desc"] = $"دفعة للمورد ({r.Str(2)})", ["debit"] = r.Dbl(3), ["credit"] = 0.0 }, w.Ps));
         rows = rows.OrderBy(r => r.Dt("date")).ThenBy(r => r.S("ref"), StringComparer.Ordinal).ToList(); double bal; if (d1 is DateOnly a) bal = SupplierBalance(sid, a.AddDays(-1)); else using (var so = new Sess()) bal = R(so.Num("SELECT opening FROM suppliers WHERE id=@i", ("i", sid)));   // «كل التواريخ» بتبدأ من الرصيد الافتتاحي (كانت بتبدأ من صفر والكشف يطلع غير الدليل وغير الميزان)
         var o = new List<Row> { new() { ["date"] = d1 ?? (rows.Count > 0 ? rows[0].Dt("date") : Today), ["ref"] = "", ["desc"] = "رصيد أول المدة", ["debit"] = 0.0, ["credit"] = 0.0, ["bal"] = bal } };
-        foreach (var r in rows) { bal = R(bal + r.D("debit") - r.D("credit")); r["bal"] = bal; o.Add(r); } return o;
+        foreach (var r in rows) { bal = R(bal + r.D("credit") - r.D("debit")); r["bal"] = bal; o.Add(r); } return o;
     }
 
     // ------------------------------------------------------------------ نموذج 41 واليومية الشهرية

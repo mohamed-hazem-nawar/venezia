@@ -14,6 +14,7 @@ public partial class MainWindow : Window
 
     // الدورات وشاشاتها — الأسماء والأعمدة من مصدر البايثون (RTL: الكود يمين)
     private readonly Dictionary<string, ScreenDef[]> _cycles = new();
+    internal event Action? LoggedIn;
     private string _activeCycle = "المبيعات المحلية";
     private string _activeScreen = "فواتير المبيعات المحلية";
 
@@ -73,6 +74,9 @@ public partial class MainWindow : Window
         var idleTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromSeconds(30) };
         idleTimer.Tick += (_, _) => { if (Session.Current == null || KioskWindow.Open > 0) return; if (!Session.StillActive()) { SignOut("المدير أوقف الحساب ده"); return; } int mins = Data.Fin.IdleMinutes(); if (mins > 0 && (System.DateTime.Now - lastActive).TotalMinutes > mins) SignOut($"خروج أوتوماتيك بعد {mins} دقيقة من غير شغل"); };
         idleTimer.Start();
+        // نسخة احتياطية أوتوماتيك: بعد الفتح بشوية وبعدين كل ساعة (زي البايثون)، في الخلفية عشان الشاشة ماتقفش
+        void Backup() { if (Session.Current == null) return; string who = Session.Name; System.Threading.Tasks.Task.Run(() => Data.AutoBackup.Tick(who)); }
+        var bkTimer = new Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromHours(1) }; bkTimer.Tick += (_, _) => Backup(); bkTimer.Start(); LoggedIn += () => Avalonia.Threading.DispatcherTimer.RunOnce(Backup, System.TimeSpan.FromSeconds(8));
     }
 
     /// <summary>فتح شاشة معيّنة (للمعاينة): يختار الدورة والشاشة.</summary>
