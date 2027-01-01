@@ -33,7 +33,7 @@ public static class Ui
     /// <summary>شاشة صغيرة: ترويسة رفيعة وكروت مضغوطة.</summary>
     public static bool Compact; public static Action? CompactChanged;
     public static void Squeeze(StackPanel head) { bool c = Compact; head.Spacing = c ? 5 : 11; foreach (var x in head.Children) { if (x is Border { Child: Grid } b && b.Background != null) b.Padding = c ? new Thickness(14, 1) : new Thickness(16, 7); if (x is Grid g) foreach (var k in g.Children.OfType<Border>()) if (k.Child is DockPanel d && d.Children.LastOrDefault() is StackPanel s) Card(s); } }
-    static void Card(StackPanel s) { s.Margin = Compact ? new Thickness(9, 1) : new Thickness(11, 4); for (int i = 0; i < s.Children.Count; i++) if (s.Children[i] is TextBlock t) { t.FontSize = i == 0 ? Compact ? 14.5 : 16.5 : Compact ? 11 : 12.5; if (i > 0) { t.TextWrapping = Compact ? TextWrapping.NoWrap : TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; ToolTip.SetTip(t, Compact ? t.Text : null); } } }
+    static void Card(StackPanel s) { s.Margin = Compact ? new Thickness(9, 1) : new Thickness(11, 4); for (int i = 0; i < s.Children.Count; i++) if (s.Children[i] is TextBlock t) { t.FontSize = i == 0 ? Compact ? 14.5 : 16.5 : Compact ? 11 : 12.5; if (i > 0) { t.TextWrapping = TextWrapping.Wrap; t.MaxLines = Compact ? 2 : 0; t.LineHeight = Compact ? 13 : double.NaN; ToolTip.SetTip(t, Compact ? t.Text : null); } } }
     public static Control Banner(string title, string sub, string color, IEnumerable<Button> btns)
     {
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var bar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 900 }; foreach (var b in btns) { b.Margin = new Thickness(7, 3, 0, 3); bar.Children.Add(b); }
@@ -76,7 +76,7 @@ public static class Ui
         public string Pick => Match() ?? Value;
         Action? _live; Avalonia.Threading.DispatcherTimer? _lt;
         /// <summary>بحث لحظي: الشاشة بتتحدّث وهو بيكتب (300 مللي بعد آخر حرف)، و Enter بيحدّثها فوراً — طلب المستخدم 1-1-2027.</summary>
-        public void Live(Action a) { _live = a; _lt = new() { Interval = TimeSpan.FromMilliseconds(300) }; _lt.Tick += (_, _) => { _lt.Stop(); a(); }; Changed += () => { _lt.Stop(); _lt.Start(); }; }
+        public void Live(Action a) { _live = a; _lt = new() { Interval = TimeSpan.FromMilliseconds(300) }; _lt.Tick += (_, _) => { _lt.Stop(); string v = Value; if (v != "" && All.Any(x => x.StartsWith(v + " — ", StringComparison.OrdinalIgnoreCase))) Box.IsDropDownOpen = false; a(); }; Changed += () => { _lt.Stop(); _lt.Start(); }; }
         public void Flush() { if (_lt is { IsEnabled: true }) { _lt.Stop(); _live!(); } }
         /// <summary>Enter: واحد بس مطابق = بيتكتب كامل؛ أكتر من واحد = القايمة بتفتح على اللي كتبه؛ قيمة كاملة أصلاً = Enter بيعدّي للفورم (حفظ).</summary>
         bool Enter(string title)
@@ -213,6 +213,7 @@ public sealed class Form : Window
         if (onSave != null) { SaveBtn = Ui.Btn(save, "primary", async () => { _err.Text = ""; SaveBtn!.IsEnabled = false; try { Ui.CheckNums(Body); await onSave(); Ok = true; Close(); } catch (FinError e) { _err.Text = e.Message; } catch (Exception e) { _err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; } finally { SaveBtn.IsEnabled = true; } }); bar.Children.Add(SaveBtn); }
         bar.Children.Add(Ui.Btn(onSave == null ? "إغلاق" : cancel, "", Close)); Content = new ScrollViewer { MaxHeight = 785, Content = new StackPanel { Margin = new Thickness(20), Spacing = 9, Children = { Ui.Text(title, 17, bold: true), Body, _err, bar } } }; KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); else if (e.Key == Key.Enter) OnEnter(e); };
         AddHandler(TextBox.TextChangedEvent, (_, e) => { if (e.Source is Control { IsKeyboardFocusWithin: true }) _err.Text = ""; }, Avalonia.Interactivity.RoutingStrategies.Bubble, true); AddHandler(Avalonia.Controls.Primitives.SelectingItemsControl.SelectionChangedEvent, (_, e) => { if (e.Source is Control { IsKeyboardFocusWithin: true }) _err.Text = ""; }, Avalonia.Interactivity.RoutingStrategies.Bubble, true); Ui.Grow(this, Body);
+        Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsKeyboardFocusWithin && FocusManager?.GetFocusedElement() is TextBox) return; var t = Body.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(x => x.IsEffectivelyEnabled && x.IsEffectivelyVisible && !x.IsReadOnly); if (t != null && SaveBtn != null) { t.Focus(); t.SelectAll(); } }, Avalonia.Threading.DispatcherPriority.Background);   // المؤشر في أول خانة على طول
     }
     /// <summary>Enter (طلب المستخدم 1-1-2027): بينقل للخانة اللي بعدها، وفي آخر خانة بيدوس زرار الحفظ/المتابعة على طول. في نافذة الباسوردات بيكمّل أول ما الخانات تتملي.</summary>
     void OnEnter(KeyEventArgs e)

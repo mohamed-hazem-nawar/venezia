@@ -21,7 +21,7 @@ public static partial class Fin
         public static string DayName(DateOnly d) => ArDays[(int)d.DayOfWeek]; static double R1(double x) => Math.Round(x, 1, MidpointRounding.ToEven);
         public static (DateOnly A, DateOnly B) Cycle(int y, int m) => (new DateOnly(y, m, 1).AddMonths(-1).AddDays(20), new DateOnly(y, m, 20));
         public static string CycleLabel(int y, int m) { int p = m == 1 ? 12 : m - 1; return $"{ArMonths[m]} {y} (21 {ArMonths[p]} – 20 {ArMonths[m]})"; }
-        static bool Hit(Row e, string q) => q == "" || e.S("code").Hit(q) || e.S("name").Hit(q) || T(q).Length >= 3 && new[] { "national_id", "insurance_no", "mobile", "phone", "card_code", "job", "form_emp", "sub_form_emp" }.Any(k => e.S(k).Hit(q));
+        static bool Hit(Row e, string q) => q == "" || e.S("code").Hit(q) || e.S("name").Hit(q) || (T(q).All(c => char.IsDigit(c)) ? T(q).Length >= 7 ? new[] { "national_id", "insurance_no", "mobile", "phone", "card_code" } : new[] { "card_code" } : T(q).Length >= 3 ? new[] { "job", "form_emp", "sub_form_emp", "card_code" } : Array.Empty<string>()).Any(k => e.S(k).Hit(q));   // رقم قصير = كود بس، عشان كود 103193 ماجيبش موظف رقمه القومي فيه نفس الأرقام
         static bool Fac(Row e, string f) => f is "" or "all" or AllF || e.S("factory") == f;
 
         // ------------------------------------------------------------------ الموظفين

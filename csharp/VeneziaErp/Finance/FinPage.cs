@@ -18,7 +18,7 @@ public sealed class FinPage : UserControl
 
     public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top /* ارتفاعه الحقيقي مش ارتفاع الشاشة: عليه بيتحسب مقاس الجدول لما الشاشة تكبر */ }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);
     public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; public string? State; }
+    public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; public string? State, PKey; }
     public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; readonly WrapPanel _bottomBar = new() { VerticalAlignment = VerticalAlignment.Center }; Button? _toolsBtn; public int ActiveIx; public void ShowTab(int i) { if (_tabs != null) _tabs.SelectedIndex = i; } public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
 
     public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
@@ -83,7 +83,7 @@ public sealed class FinPage : UserControl
     string FilterState() => string.Join("|", Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(Filter).Select(c => c switch { TextBox t => t.Text, ComboBox x => x.SelectedIndex.ToString(), CheckBox k => k.IsChecked.ToString(), CalendarDatePicker d => d.SelectedDate?.ToString("yyyyMMdd"), _ => null }).Where(x => x != null));
     public void Fill(Tbl b, IEnumerable<Row> rows)
     {
-        string st = FilterState(); bool keep = _typing || b.State != null && b.State != st; b.State = st; var held = b.T.CheckedRows.Where(b.Map.ContainsKey).Select(c => (c, b.Map[c])).ToList(); b.Map.Clear(); if (keep) foreach (var (c, r) in held) b.Map[c] = r;
+        string? pk = PeriodKey?.Invoke(); bool same = b.PKey == null || b.PKey == pk; b.PKey = pk; string st = FilterState(); bool keep = same && (_typing || b.State != null && b.State != st); b.State = st; var held = b.T.CheckedRows.Where(b.Map.ContainsKey).Select(c => (c, b.Map[c])).ToList(); b.Map.Clear(); if (keep) foreach (var (c, r) in held) b.Map[c] = r;
         var data = new List<string[]>(); var ids = new HashSet<string>(); bool uniq = true; foreach (var r in rows) { var c = b.Cols.Select(x => x.Get(r)).ToArray(); if (b.T.ActionsColumn >= 0) c = c.Append("").ToArray(); b.Map[c] = r; data.Add(c); string k = Kid(r); uniq &= k is not ("" or "0") && ids.Add(k); }
         b.T.Key = uniq ? c => b.Map.TryGetValue(c, out var r) ? Kid(r) : null : null; b.T.SetData(data, keep && uniq);
     }
@@ -92,6 +92,8 @@ public sealed class FinPage : UserControl
     /// <summary>رقم السجل كنص: فيه شاشات رقمها مركّب زي «C12» (إيصالات الصندوق).</summary>
     static string Kid(Row r) => Convert.ToString(r.GetValueOrDefault("id"), System.Globalization.CultureInfo.InvariantCulture) ?? "";
     public static long IdOf(Row r) => long.TryParse(Kid(r), out var x) ? x : 0;
+    /// <summary>الشهر/الكشف المفتوح: لما يتغيّر التحديد القديم بيتشال — سطور شهر تاني ماينفعش تفضل متعلّمة.</summary>
+    public Func<string>? PeriodKey;
     public Row? Cur => Active.T.SelectedRow is { } c && Active.Map.TryGetValue(c, out var r) ? r : null;
     void Count() { if (Tables.Count == 0) return; var t = Active.T; _cnt.Text = t.CountText; _mk.IsVisible = t.MarkCount > 0; _mk.Content = $"☑ محدد {t.MarkCount:N0}" + (t.HiddenMarks > 0 ? $" (منهم {t.HiddenMarks:N0} مخفيين بالتصفية)" : "") + "  ✕"; }
     readonly Button _mk = new() { IsVisible = false, FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = Ui.C("#1D4ED8"), Background = Ui.C("#DBEAFE"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 4), Margin = new Thickness(8, 0, 4, 0) };

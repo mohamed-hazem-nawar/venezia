@@ -32,7 +32,7 @@ public partial class MainWindow : Window
         MinWidth = 640; MinHeight = 420; var tabs = this.FindControl<ScrollViewer>("TabScroll")!; var body = this.FindControl<DockPanel>("Body")!;
         _mark = new Border { Padding = new Avalonia.Thickness(0, 170, 0, 0), IsHitTestVisible = false, Child = Ui.Watermark() }; Content = null; var zoom = new LayoutTransformControl { Child = body }; Content = new Panel { Children = { Fit.Scroll(zoom, 940, 560), _mark } };
         // شاشة صغيرة (زي 1024×768): الكل بيتصغّر سنة والترويسة والكروت بترفع، عشان الجدول ياخد المساحة (طلب المستخدم 1-1-2027)
-        SizeChanged += (_, e) => { double w = e.NewSize.Width, h = e.NewSize.Height, s = Math.Clamp(Math.Min(w / 1240, h / 860), .88, 1); zoom.LayoutTransform = s < .995 ? new Avalonia.Media.ScaleTransform(s, s) : null; h /= s; tabs.MaxHeight = h < 600 ? 66 : h < 860 ? 98 : 190; bool c = h < 860; if (Ui.Compact != c) { Ui.Compact = c; Ui.CompactChanged?.Invoke(); } };
+        SizeChanged += (_, e) => { double w = e.NewSize.Width, h = e.NewSize.Height, s = Math.Clamp(Math.Min(w / 1240, h / 860), .88, 1); zoom.LayoutTransform = s < .995 ? new Avalonia.Media.ScaleTransform(s, s) : null; h /= s; tabs.MaxHeight = h < 600 ? 66 : h < 860 ? 128 : 190; bool c = h < 860; if (Ui.Compact != c) { Ui.Compact = c; Ui.CompactChanged?.Invoke(); } };
         // لو الاتصال فشل (SQL Server مش موصول/بيانات غلط) → نفتح شاشة الاتصال بدل ما البرنامج يقع.
         try
         {

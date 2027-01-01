@@ -46,7 +46,7 @@ public partial class MainWindow
     }
     async Task RecWrite(string screen, Pick? p, string table, string act, Action reload)
     {
-        if (p == null) { Say("اختار سطر من الجدول الأول."); return; } if (RecOf(screen, p) is not { } r) { Say("الصف ده مجموع أو تقرير — معاينة بس."); return; }
+        if (table == "-") { Say("السطر ده محسوب من رصيد السنة — عدّله من «✏️ تعديل الرصيد» أو بدوسة دوبل عليه."); return; } if (p == null) { Say("اختار سطر من الجدول الأول."); return; } if (RecOf(screen, p) is not { } r) { Say("الصف ده مجموع أو تقرير — معاينة بس."); return; }
         var i = Rec.Get(r.Table, r.Id); if (!Rec.Writable(screen, r.Table) && r.Table != table) { Say($"السجل ده بيتعدّل ويتمسح من شاشته الأصلية — هنا معاينة بس.\n{i.Kind}: {i.Title}"); return; }
         if (!Rec.CanAct(screen, act, r.Table)) { Say(Lock(act, screen)); return; } string no = act == Rec.EditAct ? i.NoEdit : i.NoRemove; if (no != "") { Say(no); return; }
         if (Rec.NeedPw(r.Table)) { var pf = new Fields(1); pf.Text("p", r.Table == "items" ? "باسورد تعديل الصنف (أو باسوردك)" : "الباسورد", pass: true); var pw = new Form($"{act} {i.Kind} — باسورد", 400, "متابعة", () => Rec.PwOk(r.Table, ((TextBox)pf.Ctl["p"]).Text ?? "") ? Task.CompletedTask : throw new FinError("الباسورد غلط.")); pw.Body.Children.Add(pf); if (!await ShowForm(pw)) return; }
