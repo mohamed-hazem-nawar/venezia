@@ -120,6 +120,7 @@ public static partial class Fin
         public static Info Get(string table, long id)
         {
             using var s = new Sess(); var o = Get(s, table, id); var sp = Tables[table]; var (sec, kind, title) = Head(s, table, o); var i = new Info { Table = table, Id = id, Group = sp.Group, Section = sec, Kind = kind, Title = title, Pairs = Pairs(s, o, sp.Cols), NoEdit = NoEdit(s, table, o), NoRemove = NoRemove(s, table, o), Verb = VerbOf(table, o) };
+            if (table == "employees") i.Pairs = i.Pairs.Select(p => p.Item1 == "الحالة" ? (p.Item1, p.Item2 switch { "active" => "على رأس العمل", "suspended_temp" => "موقوف مؤقتًا", "suspended_final" => "موقوف نهائي", var x => x }) : p).ToList();
             if (Child.TryGetValue(table, out var ch))
             {
                 var got = s.All($"SELECT {Sel(ch.Cols)} FROM {T(ch.Table)} WHERE {ch.Fk}=@i ORDER BY id", r => Read(r, ch.Cols), ("i", id)).Select(x => Pairs(s, x, ch.Cols)).ToList(); foreach (var g in got) foreach (var (h, _) in g) if (!i.Heads.Contains(h)) i.Heads.Add(h);

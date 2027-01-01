@@ -75,6 +75,12 @@ public static partial class Fin
             var l = Rs(s, "id:i date:d kind qty:n boxes:n notes user code name supplier ref_no unit_cost:n", "SELECT m.id,m.date,m.kind,m.qty,m.boxes,m.notes,m.created_by,i.code,i.name,m.supplier,m.ref_no,m.unit_cost FROM stock_moves m JOIN items i ON i.id=m.item_id" + w.Sql + " ORDER BY m.date DESC,m.id DESC" + Top(1000), w.Ps);
             foreach (var r in l) { r["value"] = R(Math.Abs(r.D("boxes") != 0 ? r.D("boxes") : r.D("qty")) * r.D("unit_cost")); r["number"] = r.S("ref_no") != "" ? r.S("ref_no") : $"{(r.D("qty") < 0 || r.D("boxes") < 0 ? "OUT" : "IN")}-{r.L("id")}"; } return l;
         }
+        /// <summary>إجماليات حركة المخزن (عدد/وارد/منصرف) على كل المجموعة المفلترة — مش من الليستة المقصوصة بـTop.</summary>
+        public static (long Count, double In, double Out, double Value) MovesTotals(long wid, string dir, DateOnly? d1, DateOnly? d2, string q)
+        {
+            var w = new W().And("m.warehouse_id=@w", ("w", wid)).From("m.date", d1).To("m.date", d2).Like(q, "i.code", "i.name", "m.notes", "m.kind", "m.supplier", "m.ref_no"); if (dir != "") w.And(dir == "in" ? "(m.qty>0 OR m.boxes>0)" : "(m.qty<0 OR m.boxes<0)"); using var s = new Sess();
+            return s.All("SELECT COUNT(*),COALESCE(SUM(CASE WHEN m.boxes>0 THEN m.boxes ELSE 0 END),0),COALESCE(SUM(CASE WHEN m.boxes<0 THEN -m.boxes ELSE 0 END),0),COALESCE(SUM(ABS(CASE WHEN m.boxes<>0 THEN m.boxes ELSE m.qty END)*m.unit_cost),0) FROM stock_moves m JOIN items i ON i.id=m.item_id" + w.Sql, x => (x.Lng(0), R(x.Dbl(1)), R(x.Dbl(2)), R(x.Dbl(3))), w.Ps)[0];
+        }
         public static List<Row> Balances(long wid, string q, string st)
         {
             var w = new W().And("m.warehouse_id=@w", ("w", wid)).Like(q, "i.code", "i.name"); using var s = new Sess();
@@ -104,7 +110,7 @@ public static partial class Fin
             if (only) { double n = boxes != 0 ? boxes : qty, bal = bq != 0 && bb != 0 ? Math.Min(bq, bb) : bq != 0 ? bq : bb; if (n > bal + 1e-4) throw new FinError($"رصيد الصنف {code} في المخزن {bal:N2} بس — مينفعش يخرج {n:N2}"); return (qty != 0 ? qty : boxes, boxes != 0 ? boxes : qty); }
             if (boxes > bb + 1e-4) throw new FinError($"رصيد الصنف {code} في المخزن {bb:N2} كرتونة بس — مينفعش يخرج {boxes:N2}");
             if (qty > bq + 1e-4 && (boxes == 0 || bq > 0)) throw new FinError($"رصيد الصنف {code} في المخزن {bq:N2} م² بس — مينفعش يخرج {qty:N2} م²");
-            if (boxes != 0 && qty == 0 && bq > 0) qty = Logic.Services.R3(bq * boxes / bb); else if (qty != 0 && boxes == 0 && bb > 0) boxes = R(bb * qty / bq); return (qty, boxes);
+            if (boxes != 0 && qty == 0) { if (bq > 0 && bb > 0) qty = Logic.Services.R3(bq * boxes / bb); else { double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)); if (mpb > 0) qty = Logic.Cycle.M2(boxes, mpb); } } else if (qty != 0 && boxes == 0 && bb > 0) boxes = R(bb * qty / bq); return (qty, boxes);
         }
         static void Ins(Sess s, DateOnly date, long item, long wid, double qty, double boxes, string kind, string notes, string user, string supplier = "", string refNo = "", double cost = 0) =>
             s.Insert("stock_moves", ("date", date), ("item_id", item), ("warehouse_id", wid), ("qty", qty), ("boxes", boxes), ("kind", kind), ("invoice_id", null), ("notes", notes), ("created_by", user), ("created_at", DateTime.Now), ("supplier", supplier.Trim()), ("ref_no", refNo.Trim()), ("unit_cost", cost));
