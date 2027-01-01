@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     // الدورات وشاشاتها — الأسماء والأعمدة من مصدر البايثون (RTL: الكود يمين)
     private readonly Dictionary<string, ScreenDef[]> _cycles = new();
     internal event Action? LoggedIn;
-    private string _activeCycle = "المبيعات المحلية";
+    private string _activeCycle = HomeCycle;
     private string _activeScreen = "فواتير المبيعات المحلية";
 
     private static Col[] InvoiceCols() => new[]
@@ -32,7 +32,7 @@ public partial class MainWindow : Window
         MinWidth = 640; MinHeight = 420; var tabs = this.FindControl<ScrollViewer>("TabScroll")!; var body = this.FindControl<DockPanel>("Body")!;
         _mark = new Border { Padding = new Avalonia.Thickness(0, 170, 0, 0), IsHitTestVisible = false, Child = Ui.Watermark() }; Content = null; var zoom = new LayoutTransformControl { Child = body }; Content = new Panel { Children = { Fit.Scroll(zoom, 940, 560), _mark } };
         // شاشة صغيرة (زي 1024×768): الكل بيتصغّر سنة والترويسة والكروت بترفع، عشان الجدول ياخد المساحة (طلب المستخدم 1-1-2027)
-        SizeChanged += (_, e) => { double w = e.NewSize.Width, h = e.NewSize.Height, s = Math.Clamp(Math.Min(w / 1240, h / 860), .88, 1); zoom.LayoutTransform = s < .995 ? new Avalonia.Media.ScaleTransform(s, s) : null; h /= s; tabs.MaxHeight = h < 600 ? 66 : h < 860 ? 128 : 190; bool c = h < 860; if (Ui.Compact != c) { Ui.Compact = c; Ui.CompactChanged?.Invoke(); } };
+        SizeChanged += (_, e) => { double w = e.NewSize.Width, h = e.NewSize.Height, s = Math.Clamp(Math.Min(w / 1240, h / 860), .88, 1); zoom.LayoutTransform = s < .995 ? new Avalonia.Media.ScaleTransform(s, s) : null; h /= s; tabs.MaxHeight = h < 600 ? 66 : h < 860 ? 128 : 190; if (_prow != null) _prow.IsVisible = w / s >= 1330; foreach (var b in this.FindControl<WrapPanel>("CycleBar")!.Children.OfType<Button>()) { bool nr = w / s < 1260; b.Padding = nr ? new Avalonia.Thickness(8, 5) : new Avalonia.Thickness(13, 6); b.FontSize = nr ? 12.5 : 13.5; } bool c = h < 860; if (Ui.Compact != c) { Ui.Compact = c; Ui.CompactChanged?.Invoke(); } };
         // لو الاتصال فشل (SQL Server مش موصول/بيانات غلط) → نفتح شاشة الاتصال بدل ما البرنامج يقع.
         try
         {
@@ -50,19 +50,15 @@ public partial class MainWindow : Window
             Console.WriteLine("DB init failed: " + ex.Message);
         }
         BuildRegistry();
-        BuildCycles();
+        BuildCycles(); BuildClock();
         ShowCycle(_activeCycle);
 
-        // زرار إعدادات الاتصال → شاشة الاتصال بقاعدة البيانات
-        var connBtn = this.FindControl<Button>("ConnBtn");
-        if (connBtn != null)
-            connBtn.Click += async (_, _) => { await new ConnectionDialog().ShowDialog(this); };
-
-        // F2 → تركيز البحث · F9 → شاشة الاتصال
+        // شاشة الاتصال مابتظهرش لحد (طلب المستخدم 1-1-2027): أول تشغيل بس، أو لوحدها لو السيرفر مش متوصل، أو من «الإعدادات» للمدير
+        // F2 → تركيز البحث · F9 → شاشة الاتصال (لو القاعدة مش موصولة بس — غير كده من «الإعدادات»)
         KeyDown += async (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.F2) { if (IsFin(_activeCycle)) { if (this.FindControl<Panel>("TableHost")!.Children.OfType<FinPage>().FirstOrDefault() is { Tables.Count: > 0 } fp) fp.PickRows(); } }
-            else if (e.Key == Avalonia.Input.Key.F9) await new ConnectionDialog().ShowDialog(this);
+            else if (e.Key == Avalonia.Input.Key.F9 && _dbError != "") await new ConnectionDialog().ShowDialog(this);
         };
 
         // خروج تلقائي لو الجهاز ساب من غير شغل — المدة من الإعدادات زي البايثون (idle_logout_min، الافتراضي ساعتين (طلب المستخدم 1-1-2027)، 0 = مقفول)
@@ -92,6 +88,7 @@ public partial class MainWindow : Window
     {
         // المبيعات المحلية والنقدية والتصدير (Finance/MainWindow.Sales*.cs)
         foreach (var (cy, l) in new[] { (LocalCycle, LocalScreens()), (CashCycle, CashScreens()), (ExportCycle, ExportScreens()) }) _cycles[cy] = l.Select(x => new ScreenDef(x.Name, Array.Empty<Col>(), null)).ToArray();
+        _cycles[HomeCycle] = HomeScreens().Select(s => new ScreenDef(s.Name, Array.Empty<Col>(), null)).ToArray();
         // المخازن
         _cycles[WhCycle] = WhScreens().Select(s => new ScreenDef(s.Name, Array.Empty<Col>(), null)).ToArray();
         // المالية — 32 شاشة (Finance/MainWindow.Finance.cs)
@@ -105,7 +102,7 @@ public partial class MainWindow : Window
     }
 
     private static readonly string[] CycleOrder =
-        { "المبيعات المحلية","النقدية","التصدير","المخازن","المالية","التكاليف", HrCycle, ItCycle, ClinicCycle, GateCycle, TaxCycle, AdminCycle };
+        { HomeCycle, "المبيعات المحلية","النقدية","التصدير","المخازن","المالية","التكاليف", HrCycle, ItCycle, ClinicCycle, GateCycle, TaxCycle, AdminCycle };
 
     private void BuildCycles()
     {

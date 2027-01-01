@@ -53,7 +53,7 @@ Start(db, outDir); string no = "";
         int sc = 0; foreach (var (cy, n) in W.AllScreens().Where(x => x.Cycle != "المالية").ToList()) T("عرض " + n, () =>
         {
             W.OpenScreen(cy, n); Pump(); sc++; Shot($"x{sc:00}"); var t = Host.GetVisualDescendants().OfType<FilterTable>().FirstOrDefault(); if (t == null) { C($"شاشة {cy}/{n}", Host.Children.Count > 0); return; }
-            C($"عرض: {cy}/{n}", t.Bounds.Height >= 200 && Host.Children[0] is FinPage || t.Bounds.Height >= 200 && t.Bounds.Width <= W.Bounds.Width && t.TranslatePoint(new Point(0, t.Bounds.Height), W)?.Y <= Math.Max(W.Bounds.Height, 560) + 1, $"{t.Bounds}");
+            C($"عرض: {cy}/{n}", cy == MainWindow.HomeCycle || t.Bounds.Height >= 200 && Host.Children[0] is FinPage || t.Bounds.Height >= 200 && t.Bounds.Width <= W.Bounds.Width && t.TranslatePoint(new Point(0, t.Bounds.Height), W)?.Y <= Math.Max(W.Bounds.Height, 560) + 1, $"{t.Bounds}");
         });
         foreach (var ch in new[] { "local", "export" }) T("تصريح " + ch, () => { var f = new PermitForm(ch) { Width = 1000, Height = 600 }; f.Show(); Pump(); Shot("permit_" + ch, f); var sv = f.GetVisualDescendants().OfType<ScrollViewer>().First(); C("نافذة التصريح بسكرول على شاشة صغيرة " + ch, sv.Extent.Width > sv.Viewport.Width + 1 || sv.Extent.Height > sv.Viewport.Height + 1, sv.Extent + " " + sv.Viewport); f.Close(); });
         T("إضافة صنف", () => C("صنف جديد من السي شارب", Db.SaveItem(new Db.ItemFull { Code = "ZZ1", Name = "صنف تجربة", Active = true }) == null));

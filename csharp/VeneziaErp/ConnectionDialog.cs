@@ -69,7 +69,7 @@ public class ConnectionDialog : Window
         }
         form.Children.Add(new TextBlock { Text = "إعدادات الاتصال بقاعدة البيانات", FontSize = 17, FontWeight = FontWeight.Bold });
         string role = AppInfo.Role;
-        if (first) form.Children.Add(Ui.Hint("أول تشغيل: اختار البرنامج يحفظ بياناته فين. تقدر تغيّر ده بعدين من «⚙ الاتصال»."));
+        if (first) form.Children.Add(Ui.Hint("أول تشغيل: اختار البرنامج يحفظ بياناته فين. الشاشة دي بتظهر أول مرة بس، والمدير يقدر يغيّرها بعدين من «الإعدادات»."));
         if (first && role == "server") form.Children.Add(Ui.Hint("🖥 الجهاز ده اتسطّب «أدمن». اكتب اسم السيرفر اللي عليه قاعدة البيانات (لو على نفس الجهاز مثلاً .\\SQLEXPRESS)، وبعدها هتعمل المدير الرئيسي."));
         if (role == "client") form.Children.Add(Ui.Hint("💻 الجهاز ده اتسطّب «يوزر». اكتب اسم أو IP السيرفر الرئيسي اللي عليه قاعدة البيانات."));
         if (first) _backend.SelectedIndex = role == "" ? 1 : 0;

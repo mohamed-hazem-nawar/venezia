@@ -55,9 +55,9 @@ public partial class MainWindow
         };
         p.Reload(); return p;
     }
-    static bool IsFin(string cycle) => cycle is FinCycle or AdminCycle or WhCycle or CostCycle or HrCycle or ItCycle or ClinicCycle or GateCycle or TaxCycle || IsSale(cycle);      // الأقسام اللي بتشتغل بدخول وصلاحيات
+    static bool IsFin(string cycle) => cycle is HomeCycle or FinCycle or AdminCycle or WhCycle or CostCycle or HrCycle or ItCycle or ClinicCycle or GateCycle or TaxCycle || IsSale(cycle);      // الأقسام اللي بتشتغل بدخول وصلاحيات
     public string[] FinNames() => FinScreens().Where(s => Session.CanSee(s.Name, s.Perms)).Select(s => s.Name).ToArray();
-    List<(string Name, string[] Perms, Func<Control> Build)> Rich() => SaleScreens().Concat(FinScreens()).Concat(AdminScreens()).Concat(WhScreens()).Concat(CostScreens()).Concat(HrScreens()).Concat(ItScreens()).Concat(ClinicScreens()).Concat(GateScreens()).Concat(TaxScreens()).ToList();
+    List<(string Name, string[] Perms, Func<Control> Build)> Rich() => HomeScreens().Concat(SaleScreens()).Concat(FinScreens()).Concat(AdminScreens()).Concat(WhScreens()).Concat(CostScreens()).Concat(HrScreens()).Concat(ItScreens()).Concat(ClinicScreens()).Concat(GateScreens()).Concat(TaxScreens()).ToList();
     bool FinVisible(string name) => Rich().FirstOrDefault(x => x.Name == name) is { Name: not null } s && (Always.Contains(name) && Session.Current != null || Session.CanSee(name, s.Perms));
 
     /// <summary>محتوى دورة المالية: دخول المستخدم الأول (الصلاحيات والسجل محتاجين يوزر حقيقي) وبعدها الشاشة.</summary>
@@ -71,12 +71,11 @@ public partial class MainWindow
     /// <summary>قبل الدخول: مفيش شريط أقسام ولا زرار اتصال — الاتصال بيفتح لوحده لو السيرفر مش متوصل، أو F9 (طلب المستخدم 31-12-2026).</summary>
     void Bare(bool on)
     {
-        foreach (var n in new Control?[] { this.FindControl<WrapPanel>("TopBar"), this.FindControl<ScrollViewer>("TabScroll") }) if (n != null) n.IsVisible = !on; this.FindControl<Panel>("TableHost")!.Margin = on ? new Thickness(0) : new Thickness(14, 8, 14, 10); if (_mark != null) _mark.IsVisible = !on;
+        foreach (var n in new Control?[] { this.FindControl<WrapPanel>("TopBar"), this.FindControl<ScrollViewer>("TabScroll") }) if (n != null) n.IsVisible = !on; this.FindControl<Panel>("TableHost")!.Margin = on ? new Thickness(0) : new Thickness(14, 8, 14, 10); if (_mark != null) _mark.IsVisible = !on; if (_clock != null) _clock.IsVisible = !on;
         // شريط الأقسام: اللي مسموح لليوزر بس
         foreach (var b in this.FindControl<WrapPanel>("CycleBar")!.Children.OfType<Button>()) b.IsVisible = Session.Current == null || CycleOpen((string)b.Content!);
     }
     bool CycleOpen(string c) => !IsFin(c) || _cycles.TryGetValue(c, out var s) && s.Any(x => FinVisible(x.Name));
-    string FirstCycle() => CycleOpen(_activeCycle) ? _activeCycle : CycleOrder.FirstOrDefault(CycleOpen) ?? _activeCycle;
     /// <summary>خلفية الدخول: فحمي ← تركوازي وحرف V كبير بالأبيض والدهبي (نفس الشعار)، والكارت في النص.</summary>
     static Control LoginArt(Control card)
     {
@@ -90,7 +89,7 @@ public partial class MainWindow
     Control FinLogin()
     {
         bool first = Session.NoUsers(); var f = new Fields(1); if (first) f.Text("full", "الاسم الكامل"); f.Text("u", "اسم المستخدم"); f.Text("p", "كلمة المرور", pass: true); var err = Ui.Text("", 13, "#B91C1C", true);
-        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = Session.Stopped(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "") ? "الحساب ده موقوف — كلّم المدير يفعّله" : "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(FirstCycle()); LoggedIn?.Invoke(); } catch (FinError e) { err.Text = e.Message; } }
+        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = Session.Stopped(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "") ? "الحساب ده موقوف — كلّم المدير يفعّله" : "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(HomeCycle); LoggedIn?.Invoke(); } catch (FinError e) { err.Text = e.Message; } }
         f.Ctl["p"].KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
         // كل الكلام في النص: العناوين والخانات والزرار (مش المربع بس)
         foreach (var c in f.Children.OfType<StackPanel>().SelectMany(x => x.Children)) { if (c is TextBlock l) { l.HorizontalAlignment = HorizontalAlignment.Center; l.FontSize = 14; } else if (c is TextBox t) { t.TextAlignment = TextAlignment.Center; t.HorizontalContentAlignment = HorizontalAlignment.Center; t.FontSize = 15; t.MinHeight = 40; t.VerticalContentAlignment = VerticalAlignment.Center; } }
