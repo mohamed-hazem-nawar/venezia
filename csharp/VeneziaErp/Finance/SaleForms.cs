@@ -91,7 +91,8 @@ public sealed class SaleGrid : StackPanel
     }
     /// <summary>للاختبار: كتابة سطر زي المستخدم.</summary>
     public void Type(string code, double boxes, double? price = null, double disc = 0) { var r = Free(); long id = Sa.FindItem(code); if (id == 0) throw new FinError("الصنف مش موجود " + code); Fill(r, id); r.Boxes.Text = N(boxes, 3); if (price is double p) r.Price.Text = N(p); r.Disc.Text = N(disc, 3); }
-    public void Set(IEnumerable<Row> lines) { _rows.Clear(); _body.Children.Clear(); foreach (var l in lines) Add(l); if (!_ro) { Add(); if (_rows.Count == 1) { Add(); Add(); } } Total(); }
+    public void Set(IEnumerable<Row> lines) { _rows.Clear(); _body.Children.Clear(); var list = lines as IList<Row> ?? lines.ToList(); if (list.Count <= 120) { foreach (var l in list) Add(l); SetTail(); return; } int i = 0; void Step() { var sw = System.Diagnostics.Stopwatch.StartNew(); while (i < list.Count && sw.ElapsedMilliseconds < 40) Add(list[i++]); if (i < list.Count) Avalonia.Threading.Dispatcher.UIThread.Post(Step, Avalonia.Threading.DispatcherPriority.Background); else SetTail(); } Step(); }
+    void SetTail() { if (!_ro) { Add(); if (_rows.Count == 1) { Add(); Add(); } } Total(); }
     public List<Sa.Line> Lines() => _rows.Where(r => r.L.Code != "").Select(r => r.L).ToList();
     public bool Pending => _rows.Any(r => (r.Code.Text ?? "").Trim() != r.L.Code);
     /// <summary>أول خانة رقم مكتوب فيها حروف (كانت بتتحسب صفر من غير ما حد ياخد باله).</summary>
