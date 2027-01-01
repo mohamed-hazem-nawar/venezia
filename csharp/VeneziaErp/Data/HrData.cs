@@ -43,8 +43,8 @@ public static partial class Fin
         static string FactoryOf(string t) { t = t.Replace("فينسيا", "فينيسيا"); foreach (char n in "123") if (t.Contains($"فينيسيا {n}") || t.Contains($"فينيسيا{n}")) return $"فينيسيا {n}"; return ""; }
         static readonly string[] EmpText = { "name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no", "insurance_job", "education", "specialty", "notes", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo", "status" };
         /// <summary>save_employee: إضافة أو تعديل (الموجود في data بس).</summary>
-        public static long SaveEmployee(Dictionary<string, object?> d, long id = 0)
-        { using var s = new Sess(true); id = SaveEmp(s, d, id); s.Commit(); return id; }
+        public static long SaveEmployee(Dictionary<string, object?> d, long id = 0, string? seen = null)
+        { using var s = new Sess(true); Same(s, "employees", id, seen); id = SaveEmp(s, d, id); s.Commit(); return id; }
         static long SaveEmp(Sess s, Dictionary<string, object?> d, long id)
         {
             string code = T(d.GetValueOrDefault("code") as string);

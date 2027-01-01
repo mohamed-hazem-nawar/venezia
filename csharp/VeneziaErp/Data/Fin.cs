@@ -92,6 +92,24 @@ public static partial class Fin
     { if (s.Exec("UPDATE settings SET value=@v WHERE [key]=@k", ("v", value), ("k", key)) == 0) s.Exec("INSERT INTO settings([key],value) VALUES(@k,@v)", ("k", key), ("v", value)); }
     static string Pref(Sess s, string key, string def) => s.One("SELECT value FROM settings WHERE [key]=@k", ("k", key)) is string v && v.Trim().Length > 0 ? v.Trim() : def;
 
+    // ---- اتنين فاتحين نفس السجل: التاني مايحفظش فوق تعديل الأول من غير ما يعرف (طلب المستخدم 1-1-2027)
+    static readonly Dictionary<string, (string Lines, string Fk, string Name)> SeenT = new() { ["permits"] = ("permit_lines", "permit_id", "number"), ["invoices"] = ("invoice_lines", "invoice_id", "number"), ["employees"] = ("", "", "code"), ["customers"] = ("", "", "name"), ["items"] = ("", "", "code") };
+    /// <summary>بصمة السجل وسطوره وقت ما الفورم اتفتح.</summary>
+    public static string Seen(string table, long id) { if (id == 0) return ""; using var s = new Sess(); return Stamp(s, table, id); }
+    static string Stamp(Sess s, string table, long id)
+    {
+        var t = SeenT[table]; string R_(System.Data.Common.DbDataReader r) { var b = new System.Text.StringBuilder(); for (int i = 0; i < r.FieldCount; i++) b.Append(r.IsDBNull(i) ? "" : Convert.ToString(r.GetValue(i), CultureInfo.InvariantCulture)).Append('\u001f'); return b.ToString(); }
+        string x = string.Join("\n", s.All($"SELECT * FROM {table}{(Db.IsMssql ? " WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE id=@i", R_, ("i", id))); if (t.Lines != "") x += "\n" + string.Join("\n", s.All($"SELECT * FROM {t.Lines} WHERE {t.Fk}=@i ORDER BY id", R_, ("i", id)));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(x)));
+    }
+    /// <summary>جوه حركة الحفظ نفسها (السجل مقفول): لو اتغيّر بعد ما اتفتح، الحفظ بيقف والمستخدم بيعرف مين وإمتى.</summary>
+    static void Same(Sess s, string table, long id, string? seen)
+    {
+        if (id == 0 || string.IsNullOrEmpty(seen) || Stamp(s, table, id) == seen) return; string nm = s.One($"SELECT {SeenT[table].Name} FROM {table} WHERE id=@i", ("i", id)) as string ?? ""; if (nm == "") throw new FinError("السجل ده اتمسح من جهاز تاني بعد ما فتحته.");
+        var w = s.All("SELECT username,at FROM audit_log WHERE target=@t OR target LIKE @a ORDER BY id DESC" + Top(1), r => $"{r.Str(0)} الساعة {Stamp(r, 1):HH:mm}", ("t", nm), ("a", nm + " %")).FirstOrDefault();
+        throw new FinError($"⚠ «{nm}» اتعدّل من جهاز تاني بعد ما فتحته{(w != null ? $" (آخر حركة: {w})" : "")}، فماتحفظش عشان تعديله مايضيعش. اقفل وافتحه تاني تشوف آخر تعديل، واكتب تعديلك عليه.");
+    }
+
     /// <summary>db.next_number — عدّاد في settings مع قفل صفّه على SQL Server، وبيعدّي الأرقام المستخدمة.</summary>
     static string Next(Sess s, string table, string prefix, string key)
     {

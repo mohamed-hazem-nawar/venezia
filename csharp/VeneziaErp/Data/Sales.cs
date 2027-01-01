@@ -54,7 +54,7 @@ public static partial class Fin
 
         /// <summary>أرقام السطر المستحيلة بتتوقف قبل الحفظ (سعر بالسالب، خصم برّه 0–100%).</summary>
         static void CheckLines(IEnumerable<Line> l) { foreach (var x in l) { if (x.Price < 0) throw new FinError($"الصنف {x.Code}: السعر ماينفعش بالسالب"); if (x.Disc < 0 || x.Disc > 100) throw new FinError($"الصنف {x.Code}: الخصم لازم يكون من 0 لـ 100% (مكتوب {x.Disc:0.##})"); } }
-        public static (long Id, string Number, string Status) SavePermit(long id, DateOnly date, long customer, string payment, string saleType, string notes, string channel, double rate, List<Line> lines, bool submit, string user, Dictionary<string, string>? extra = null)
+        public static (long Id, string Number, string Status) SavePermit(long id, DateOnly date, long customer, string payment, string saleType, string notes, string channel, double rate, List<Line> lines, bool submit, string user, Dictionary<string, string>? extra = null, string? seen = null)
         {
             if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "").ToList(); foreach (var l in clean) { if (l.Qty == 0) l.Qty = Cycle.M2(l.Boxes, l.Mpb); l.Qty = Services.R3(l.Qty); }
             clean = clean.Where(l => l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("التصريح فاضي — ضيف صنف بعدد كراتين"); CheckLines(clean);
@@ -63,7 +63,7 @@ public static partial class Fin
             if (js == "{}") js = ""; DateTime now = DateTime.Now; string st = submit ? PPend : PDraft; object? sent = submit ? now : null;
             if (id != 0)
             {
-                var o = s.All("SELECT number,status FROM permits WHERE id=@i", r => (N: r.Str(0), S: r.Str(1)), ("i", id)).FirstOrDefault(); if (o.S is not (PDraft or PRej)) throw new FinError($"التصريح حالته «{o.S}» — مينفعش يتعدّل"); number = o.N;
+                var o = s.All("SELECT number,status FROM permits WHERE id=@i", r => (N: r.Str(0), S: r.Str(1)), ("i", id)).FirstOrDefault(); if (o.S is not (PDraft or PRej)) throw new FinError($"التصريح حالته «{o.S}» — مينفعش يتعدّل"); number = o.N; Same(s, "permits", id, seen);
                 s.Exec("UPDATE delivery_lines SET permit_line_id=NULL WHERE permit_line_id IN (SELECT id FROM permit_lines WHERE permit_id=@i)", ("i", id)); s.Exec("DELETE FROM permit_lines WHERE permit_id=@i", ("i", id));
                 s.Exec("UPDATE permits SET date=@d,customer_id=@c,payment=@p,notes=@n,channel=@ch,sale_type=@sa,currency=@cu,rate=@r,status=@st,reject_reason='',subtotal=@a,discount=@b,vat=@v,total=@t,boxes=@bx,meters=@m" + (submit ? ",submitted_at=@at" : "") + (extra != null ? ",extra=@ex" : "") + " WHERE id=@i",
                     ("d", date), ("c", customer), ("p", payment), ("n", notes), ("ch", channel), ("sa", saleType), ("cu", ex ? "USD" : "EGP"), ("r", rate), ("st", st), ("a", t.Subtotal), ("b", t.Discount), ("v", t.Vat), ("t", t.Total), ("bx", bx), ("m", mt), ("at", now), ("ex", js), ("i", id));
@@ -218,12 +218,12 @@ public static partial class Fin
             var i = s.All("SELECT delivery_id,kind,warehouse_id,date,number,channel FROM invoices WHERE id=@i", r => (D: !r.IsDBNull(0), K: r.Str(1), W: r.IsDBNull(2) ? 0 : r.Lng(2), T: Date(r, 3) ?? Today, N: r.Str(4), Ch: r.Str(5)), ("i", inv))[0]; if (i.D) return; int g = i.K == "sale" ? -1 : 1; long wh = i.W != 0 ? i.W : ChWh(s, i.Ch);
             foreach (var l in ILines(s, inv)) if (l.L("item_id") != 0) Move(s, i.T, l.L("item_id"), wh, g * l.D("qty"), g * l.D("boxes"), g < 0 ? "مبيعات" : "مرتجع مبيعات", i.N, user, inv);
         }
-        public static (long Id, string Number, string Status) SaveInvoice(long id, DateOnly date, long customer, long? wh, string payment, string notes, string status, List<Line> lines, string user, string reason = "")
+        public static (long Id, string Number, string Status) SaveInvoice(long id, DateOnly date, long customer, long? wh, string payment, string notes, string status, List<Line> lines, string user, string reason = "", string? seen = null)
         {
             if (customer == 0) throw new FinError("اختار العميل"); var clean = lines.Where(l => T(l.Code) != "" && l.Qty > 0).ToList(); if (clean.Count == 0) throw new FinError("الفاتورة فاضية — ضيف صنف بكمية"); CheckLines(clean); var c = clean.Select(Calc).ToList(); var t = Services.CalcTotals(c); using var s = new Sess(true); string number;
             if (id != 0)
             {
-                var o = s.All("SELECT number,status,delivery_id FROM invoices WHERE id=@i", r => (N: r.Str(0), S: r.Str(1), D: r.IsDBNull(2) ? 0 : r.Lng(2)), ("i", id)).FirstOrDefault(); if (o.S != PDraft) throw new FinError("الفاتورة دي مش مسودة — مينفعش تتعدّل"); number = o.N; if (status == "نهائية" && o.D != 0 && s.One("SELECT status FROM deliveries WHERE id=@i", ("i", o.D)) as string != DInv) status = PDraft; if (o.D != 0) SyncQty(s, o.D, clean, reason, user);
+                var o = s.All("SELECT number,status,delivery_id FROM invoices WHERE id=@i", r => (N: r.Str(0), S: r.Str(1), D: r.IsDBNull(2) ? 0 : r.Lng(2)), ("i", id)).FirstOrDefault(); if (o.S != PDraft) throw new FinError("الفاتورة دي مش مسودة — مينفعش تتعدّل"); number = o.N; Same(s, "invoices", id, seen); if (status == "نهائية" && o.D != 0 && s.One("SELECT status FROM deliveries WHERE id=@i", ("i", o.D)) as string != DInv) status = PDraft; if (o.D != 0) SyncQty(s, o.D, clean, reason, user);
                 s.Exec("DELETE FROM invoice_lines WHERE invoice_id=@i", ("i", id)); s.Exec("UPDATE invoices SET date=@d,customer_id=@c,warehouse_id=@w,payment=@p,notes=@n,status=@s,subtotal=@a,discount=@b,vat=@v,total=@t WHERE id=@i", ("d", date), ("c", customer), ("w", wh), ("p", payment), ("n", notes), ("s", status), ("a", t.Subtotal), ("b", t.Discount), ("v", t.Vat), ("t", t.Total), ("i", id));
             }
             else { number = payment == "نقدي" ? No(s, "invoices", "number", Pre(s, "cashinv_prefix", "N-"), "cashinv_next") : No(s, "invoices", "number", Pre(s, "inv_prefix", "A-"), "inv_next"); id = s.Insert("invoices", InvHead(number, date, customer, wh, payment, status, notes, t, user, "sale", null, null, payment == "نقدي" ? "cash" : "local", "EGP", 1)); }

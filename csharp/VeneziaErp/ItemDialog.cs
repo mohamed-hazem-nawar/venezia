@@ -26,9 +26,10 @@ public class ItemDialog : Window
     readonly TextBlock _err = new() { Foreground = Brushes.Crimson, Margin = new Thickness(0, 4, 0, 0) };
     public bool Saved { get; private set; }
 
+    string _seen = "";
     public ItemDialog(long itemId = 0, bool gs1Only = false, bool readOnly = false, bool export = false)
     {
-        _itemId = itemId; _gs1Only = gs1Only;
+        _itemId = itemId; _seen = Data.Fin.Seen("items", itemId); _gs1Only = gs1Only;
         string ttl = readOnly ? "معاينة الصنف" : gs1Only ? "تعديل باركود GS1" : (itemId == 0 ? "إضافة صنف جديد" : "تعديل صنف");
         Title = ttl;
         Width = 580; Height = 700;
@@ -158,7 +159,7 @@ public class ItemDialog : Window
         try
         {
             var v = _text.ToDictionary(k => k.Key, k => (object?)(k.Value.Text ?? "")); foreach (var (k, w) in _num) { string nt = (w.Text ?? "").Trim(); if (nt != "" && (!nt.Any(char.IsDigit) || nt.Any(char.IsLetter))) throw new Data.FinError($"«{nt}» مش رقم — راجع المتر/الكرتونة والسعر"); double d = Data.Fin.ToNumber(nt); if (d < 0) throw new Data.FinError("الأرقام ماينفعش بالسالب"); v[k] = d; } v["active"] = _active.IsChecked == true;
-            var cf = _cft.ToDictionary(k => "item:" + k.Key, k => (k.Value.Text ?? "").Trim()); foreach (var (l, w) in _cfl) cf["item:" + l] = w.SelectedItem as string ?? ""; Data.Fin.Sa.SaveItem(_itemId, v, cf, Session.Name); Saved = true; Close();
+            var cf = _cft.ToDictionary(k => "item:" + k.Key, k => (k.Value.Text ?? "").Trim()); foreach (var (l, w) in _cfl) cf["item:" + l] = w.SelectedItem as string ?? ""; Data.Fin.Sa.SaveItem(_itemId, v, cf, Session.Name, _seen); Saved = true; Close();
         }
         catch (Data.FinError e) { _err.Text = e.Message; }
         catch (Exception e) { _err.Text = "حصل خطأ ومفيش حاجة اتحفظت: " + e.Message; }
