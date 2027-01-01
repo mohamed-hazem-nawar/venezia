@@ -1490,3 +1490,70 @@ CREATE TABLE trash (
 	restored_by NVARCHAR(60) NOT NULL, 
 	PRIMARY KEY (id)
 );
+
+--GO--
+
+IF OBJECT_ID(N'pay_runs', N'U') IS NULL
+CREATE TABLE pay_runs (
+	id INTEGER NOT NULL IDENTITY, 
+	kind NVARCHAR(10) NOT NULL, 
+	year INTEGER NOT NULL, 
+	month INTEGER NOT NULL, 
+	title NVARCHAR(150) NOT NULL, 
+	params NVARCHAR(MAX) NOT NULL, 
+	created_by NVARCHAR(60) NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
+
+IF OBJECT_ID(N'leave_years', N'U') IS NULL
+CREATE TABLE leave_years (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    employee_id INT NULL,
+    year INT NULL DEFAULT 0,
+    annual FLOAT NULL DEFAULT 0,
+    casual FLOAT NULL DEFAULT 0,
+    carry BIT NULL DEFAULT 0,
+    used_a FLOAT NULL DEFAULT 0,
+    used_c FLOAT NULL DEFAULT 0,
+    updated_at DATETIME NULL
+);
+
+--GO--
+
+IF OBJECT_ID(N'pay_run_lines', N'U') IS NULL
+CREATE TABLE pay_run_lines (
+	id INTEGER NOT NULL IDENTITY, 
+	run_id INTEGER NOT NULL, 
+	employee_id INTEGER NOT NULL, 
+	code NVARCHAR(40) NOT NULL, 
+	name NVARCHAR(150) NOT NULL, 
+	dept NVARCHAR(150) NOT NULL, 
+	cat NVARCHAR(40) NOT NULL, 
+	base FLOAT NOT NULL, 
+	days NVARCHAR(MAX) NOT NULL, 
+	h1 FLOAT NOT NULL, 
+	h2 FLOAT NOT NULL, 
+	h3 FLOAT NOT NULL, 
+	d_abs FLOAT NOT NULL, 
+	d_ann FLOAT NOT NULL, 
+	d_nopay FLOAT NOT NULL, 
+	d_sick FLOAT NOT NULL, 
+	d_inj FLOAT NOT NULL, 
+	d_clin FLOAT NOT NULL, 
+	amount FLOAT NOT NULL, 
+	tax_mode NVARCHAR(10) NOT NULL, 
+	tax_val FLOAT NOT NULL, 
+	tax_f NVARCHAR(200) NOT NULL, 
+	pay_method NVARCHAR(20) NOT NULL, 
+	removed BIT NOT NULL, 
+	note NVARCHAR(200) NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'ix_leave_years_emp') CREATE INDEX ix_leave_years_emp ON leave_years(employee_id);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'ix_pay_run_lines_run') CREATE INDEX ix_pay_run_lines_run ON pay_run_lines(run_id);

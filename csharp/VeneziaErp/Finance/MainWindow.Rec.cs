@@ -92,7 +92,7 @@ public partial class MainWindow
     void RowActs(FinPage p, FinPage.Tbl t, string screen, Button? mine)
     {
         string own = t.RecTable != "" ? t.RecTable : t == p.Tables[0] ? Rec.TableOf(screen) : ""; bool main = t == p.Tables[0];
-        bool write = own != "" ? !(Rec.Tables.TryGetValue(own, out var sp) && sp.Group == 4) : main && Rec.HasActs(screen);
+        bool write = own == "-" ? false /* جدول محسوب: سطوره مش سجلات */ : own != "" ? !(Rec.Tables.TryGetValue(own, out var sp) && sp.Group == 4) : main && Rec.HasActs(screen);
         Pick P(string[] c) => new(t.Cols.Select(x => x.Title).ToArray(), c.Take(t.Cols.Length).ToArray(), t.Map.TryGetValue(c, out var r) ? FinPage.IdOf(r) : 0, t.RecTable);
         var l = t.T.RowButtons?.ToList() ?? new(); int v = l.FindIndex(x => x.Glyph == "👁"); if (v < 0) l.Insert(0, ("👁", "#0284C7", "معاينة", c => Safe(() => RecView(screen, P(c))))); else if (v > 0) { var x = l[v]; l.RemoveAt(v); l.Insert(0, x); }
         if (write)

@@ -18,7 +18,7 @@ static class Tests
         var tmp = Path.Combine(Path.GetTempPath(), "venezia_schema_test.db");
         if (File.Exists(tmp)) File.Delete(tmp);
         Db.SetDbPath(tmp); Db.Init();
-        C($"عدد الجداول = 74 (اللي اتعمل: {Db.TableCount()})", Db.TableCount() == 74);
+        C($"عدد الجداول = 77 (اللي اتعمل: {Db.TableCount()})", Db.TableCount() == 77);
         using var c = Db.Open();
         bool Has(string t)
         {

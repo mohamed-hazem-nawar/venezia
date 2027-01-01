@@ -106,7 +106,7 @@ public partial class MainWindow
     Control CostProduct()
     {
         FinPage p = null!; p = new FinPage(this, "كارتة تكلفة المتر المربع", "تكلفة المتر للمنتج التام = تكلفة الأحبار (بطاقة التصميم) + تكلفة التعبئة (BOM المقاس)", Teal, "كارتة المتر", Ref(() => p)); var d = p.AddFilter("التصميم", new Ui.Combo(() => Cost.Designs().Select(x => x.S("code")), "", "اختر تصميم", "التصميم") { Width = 280 }); var z = p.AddFilter("المقاس", new TextBox { Width = 130 }); p.FilterRow(); p.Root.Children.Add(Ui.Hint("اختر تصميم أو اكتب مقاس (المقاس بيتاخد من التصميم لو سيبته فاضي)."));
-        p.Reload = () => { var c = Cost.Product(d.Value, (z.Text ?? "").Trim()); Ui.Kpis(p.Kpi, ("التصميم / المقاس", $"{(d.Value == "" ? "—" : d.Value)} · {(c.Size == "" ? "—" : c.Size)}", InkC), ("تكلفة الأحبار للمتر", F4(c.Ink), Purple), ("تكلفة التعبئة للمتر", F4(c.Pack), Amber), ("إجمالي تكلفة المتر", F4(c.Total) + " ج.م/م²", Teal)); }; d.Changed += () => p.Reload(); z.TextChanged += (_, _) => p.Reload(); p.Reload(); return p;
+        p.Reload = () => { var c = Cost.Product(d.Value, (z.Text ?? "").Trim()); Ui.Kpis(p.Kpi, ("التصميم / المقاس", $"{(d.Value == "" ? "—" : d.Value)} · {(c.Size == "" ? "—" : c.Size)}", InkC), ("تكلفة الأحبار للمتر", F4(c.Ink), Purple), ("تكلفة التعبئة للمتر", F4(c.Pack), Amber), ("إجمالي تكلفة المتر", F4(c.Total) + " ج.م/م²", Teal)); }; d.Live(() => p.Reload()); z.TextChanged += (_, _) => p.Reload(); p.Reload(); return p;
     }
     Control CostCps()
     {

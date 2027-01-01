@@ -17,9 +17,9 @@ public sealed class FinPage : UserControl
     public static Col S(string t, double w, string k, string kind = "") => new(t, w, r => r.S(k), kind); public static Col F(string t, double w, Func<Row, string> f, string kind = "") => new(t, w, f, kind);
 
     public readonly StackPanel Root = new() { Spacing = 11, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top /* ارتفاعه الحقيقي مش ارتفاع الشاشة: عليه بيتحسب مقاس الجدول لما الشاشة تكبر */ }; public readonly Grid Kpi = new(); public readonly WrapPanel Filter = new(), Tools = new(); public readonly TextBlock Sum = Ui.Text("", 13, "#334155", true), Warn = Ui.Text("", 13, "#92400E", true);
-    public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    public bool NoRec; public TextBox? Q; public DateRange? Dr; public Action Reload = () => { }; public string ExportTitle; readonly MainWindow _w; readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(250) };
     public sealed class Tbl { public FilterTable T = null!; public Col[] Cols = null!; public readonly Dictionary<string[], Row> Map = new(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); public Control Host = null!; /** جدول السجلات اللي صفوفه منه (لو مختلف عن جدول الشاشة) */ public string RecTable = ""; public string? State; }
-    public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; readonly WrapPanel _bottomBar = new() { VerticalAlignment = VerticalAlignment.Center }; Button? _toolsBtn; public int ActiveIx; public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
+    public readonly List<Tbl> Tables = new(); TabControl? _tabs; StackPanel? _head; readonly WrapPanel _bottomBar = new() { VerticalAlignment = VerticalAlignment.Center }; Button? _toolsBtn; public int ActiveIx; public void ShowTab(int i) { if (_tabs != null) _tabs.SelectedIndex = i; } public Tbl Active => Tables[_tabs?.SelectedIndex is int i and >= 0 ? i : ActiveIx];
 
     public FinPage(MainWindow w, string title, string sub, string color, string exportTitle, params Button[] btns)
     {
@@ -46,7 +46,7 @@ public sealed class FinPage : UserControl
         outer.Children.Add(Tools);       // الأدوات (تتطوى) فوق الشريط
         outer.Children.Add(_head);       // الترويسة مثبّتة فوق
         outer.Children.Add(_scroll);     // الجدول ياخد باقي الارتفاع ويسكرول
-        Content = outer;
+        Content = outer; void Sq() => Ui.Squeeze(_head); Sq(); AttachedToVisualTree += (_, _) => { Ui.CompactChanged += Sq; Sq(); }; DetachedFromVisualTree += (_, _) => Ui.CompactChanged -= Sq;
         // الجدول بياخد أغلب ارتفاع الشاشة مهما كان مقاسها، والباقي بالسكرول
         _scroll.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => FitTables(_scroll), DispatcherPriority.Background); Kpi.SizeChanged += (_, _) => Dispatcher.UIThread.Post(() => FitTables(_scroll), DispatcherPriority.Background);
         _t.Tick += (_, _) => { _t.Stop(); _typing = true; try { Reload(); } finally { _typing = false; } };
@@ -59,7 +59,7 @@ public sealed class FinPage : UserControl
         foreach (var b in Tables) { if (!one && Tables.Count(t => t.Host.IsVisible && t.Host.Parent == Root) > 1) { b.T.Height = Math.Clamp(h * .74, 220, 900); continue; } if (b.Host.IsEffectivelyVisible && b.T.Bounds.Height > 0) _rest = Root.Bounds.Height - b.T.Bounds.Height; b.T.Height = Math.Max(h < 260 ? 130 : 200, h - _rest - 2); }
     }
     public string Query => (Q?.Text ?? "").Trim(); public DateOnly? D1 => Dr?.D1; public DateOnly? D2 => Dr?.D2;
-    public FinPage Search(string ph) { Q = new TextBox { Watermark = "🔍 " + ph, Width = 330, Margin = new Thickness(0, 0, 10, 7) }; Q.TextChanged += (_, _) => { _t.Stop(); _t.Start(); }; Filter.Children.Add(Q); return this; }
+    public FinPage Search(string ph) { Q = new TextBox { Watermark = "🔍 " + ph, Width = 330, Margin = new Thickness(0, 0, 10, 7) }; Q.TextChanged += (_, _) => { _t.Stop(); _t.Start(); }; Q.KeyDown += (_, e) => { if (e.Key != Avalonia.Input.Key.Enter) return; e.Handled = true; _t.Stop(); _typing = true; try { Reload(); } finally { _typing = false; } }; Filter.Children.Add(Q); return this; }
     public FinPage Dates(int back, bool all = false) { Dr = new DateRange(back, all, () => Reload()); Dr.Margin = new Thickness(0, 0, 0, 7); Filter.Children.Add(Dr); return this; }
     public T AddFilter<T>(string label, T c) where T : Control { if (label == "") { c.Margin = new Thickness(0, 0, 10, 7); Filter.Children.Add(c); return c; } var l = Ui.Text(label + " ", bold: true); l.Margin = new Thickness(0, 0, 4, 0); l.VerticalAlignment = VerticalAlignment.Center; Filter.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 7), Children = { l, c } }); return c; }   // الاسم مع خانته: مايتفصلوش على سطرين
     public FinPage FilterRow() { (_head ?? Root).Children.Add(Filter); return this; }

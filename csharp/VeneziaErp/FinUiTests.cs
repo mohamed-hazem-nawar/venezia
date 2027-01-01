@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -16,7 +16,7 @@ namespace VeneziaErp;
 static partial class FinUiTests
 {
     static MainWindow W = null!; static int _ok, _bad; static string _out = "";
-    static void Pump() { for (int i = 0; i < 6; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); } }
+    public static int PumpN = 6; public static bool Fast; static void Pump() { for (int i = 0; i < PumpN; i++) { Dispatcher.UIThread.RunJobs(); if (Fast) { W.UpdateLayout(); foreach (var o in W.OwnedWindows) o.UpdateLayout(); Dispatcher.UIThread.RunJobs(); } else AvaloniaHeadlessPlatform.ForceRenderTimerTick(); } }
     static void Wait(int ms) { using var c = new CancellationTokenSource(ms); Dispatcher.UIThread.MainLoop(c.Token); Pump(); }
     static void C(string m, bool ok, object? x = null) { Console.WriteLine((ok ? "✅ " : "❌ ") + m + (ok ? "" : $"   ← {x}")); if (ok) _ok++; else _bad++; }
     static void Shot(string n, TopLevel? t = null) { Pump(); (t ?? W).CaptureRenderedFrame()?.Save(Path.Combine(_out, n + ".png")); }
@@ -31,7 +31,7 @@ static partial class FinUiTests
     /// <summary>الحقل بالعنوان بتاعه (Fields).</summary>
     static Control F(string label, ILogical? r = null) => All<StackPanel>(r).First(s => s.Children.Count == 2 && s.Children[0] is TextBlock t && t.Text == label).Children[1] as Control ?? throw new Exception(label);
     static void Put(string label, object v, ILogical? r = null) { var c = F(label, r); if (!c.IsEffectivelyEnabled) throw new Exception("مقفول: " + label); Set(c, v); }
-    static void Set(Control c, object v) { switch (c) { case TextBox t: t.Text = (string)v; break; case NumericUpDown n: n.Value = Convert.ToDecimal(v); break; case Ui.Combo k: k.Value = (string)v; break; case ComboBox b: b.SelectedItem = v; if (!Equals(b.SelectedItem, v)) throw new Exception("مش في القايمة: " + v); break; case CalendarDatePicker d: d.SelectedDate = DateTime.Parse((string)v); break; default: throw new Exception(c.GetType().Name); } Pump(); }
+    static void Set(Control c, object v) { switch (c) { case TextBox t: t.Text = (string)v; break; case NumericUpDown n: n.Value = Convert.ToDecimal(v); break; case Ui.Combo k: k.Value = (string)v; k.Flush(); break; case ComboBox b: b.SelectedItem = v; if (!Equals(b.SelectedItem, v)) throw new Exception("مش في القايمة: " + v); break; case CalendarDatePicker d: d.SelectedDate = DateTime.Parse((string)v); break; default: throw new Exception(c.GetType().Name); } Pump(); }
     static Control Cell(int row, int col, ILogical? r = null) { var g = All<LinesGrid>(r).First(); var body = (StackPanel)((StackPanel)((Border)g.Children[0]).Child!).Children[1]; return (Control)((Grid)body.Children[row]).Children[col]; }
     static bool Sel(string text, int t = 0) { var tb = P.Tables[t].T; var c = tb.VisibleRows.FirstOrDefault(r => r.Any(x => x.Contains(text))); if (c == null) return false; tb.Select(c); Pump(); return true; }
     static int N(int t = 0) => P.Tables[t].T.VisibleRows.Count; static string Say { get { var s = W.LastSay; W.LastSay = ""; return s; } }
@@ -42,7 +42,7 @@ static partial class FinUiTests
 
     static void Start(string db, string outDir)
     {
-        _out = outDir; Directory.CreateDirectory(outDir); Db.SetDbPath(db); AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).WithInterFont().SetupWithoutStarting();
+        _out = outDir; Directory.CreateDirectory(outDir); Db.SetDbPath(db); AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false /*F*/ }).WithInterFont().SetupWithoutStarting();
         W = new MainWindow { Width = int.Parse(Environment.GetEnvironmentVariable("UIW") ?? "1440"), Height = int.Parse(Environment.GetEnvironmentVariable("UIH") ?? "900") }; W.Show(); Pump();
     }
     public static void Run(string db, string outDir)
@@ -87,7 +87,7 @@ Start(db, outDir); string no = "";
             Sel("7,000.00"); Click("✓ تحصّل"); Yes(); C("اتحصّل", Say.Contains("اتحصّل")); Sel("333.00"); Click("✗ ارتد"); PromptOk("رصيد غير كافي"); All<ComboBox>().First().SelectedItem = "مرتدة"; Pump(); C("فلتر المرتدة", N() == 1 && Sel("333.00"));
         });
         T("بنوك", () => { Go("الإيداعات البنكية (خزنة ← بنك)"); double b0 = Kn(0); Click("إيداع (خزنة"); Put("البنك", "بنك مصر", Dlg); Put("المبلغ", 100, Dlg); Click("حفظ", Dlg); string s = Say; C("إيداع بنكي: " + s, s.Contains("BK-") && Kn(0) == b0 + 100, Kp(0)); Go("المقبوضات البنكية"); Sel("40,000.00"); Click("إيصال احترافي"); C("إيصال بنكي", DocText.Contains("أربعون ألف") && DocText.Contains("صورة")); });
-        T("كشوف", () => { Go("حسابات العملاء وكشف الحركات"); Sel("حسين رمضان"); P.Tables[0].T.RowButtons![0].Run(P.Tables[0].T.SelectedRow!); Pump(); C("كشف من الأرصدة", DText.Contains("الرصيد النهائي")); Shot("d_stmt", Dlg); Close(); Go("كشف حساب العملاء"); All<Ui.Combo>().First().Value = Fin.Customers().First(c => c.Name.Contains("النور")).Label; Pump(); C("كشف عميل", N() > 0 && All<TextBlock>().Any(t => t.Text?.StartsWith("الرصيد النهائي: ") == true)); Go("كشف حساب الموردين"); All<ComboBox>().First().SelectedItem = "مناجم سيناء"; Pump(); foreach (var r in All<DateRange>()) r.All(); Pump(); C("كشف مورد", Sel("PU-")); });
+        T("كشوف", () => { Go("حسابات العملاء وكشف الحركات"); Sel("حسين رمضان"); P.Tables[0].T.RowButtons![0].Run(P.Tables[0].T.SelectedRow!); Pump(); C("كشف من الأرصدة", DText.Contains("الرصيد النهائي")); Shot("d_stmt", Dlg); Close(); Go("كشف حساب العملاء"); Set(All<Ui.Combo>().First(), Fin.Customers().First(c => c.Name.Contains("النور")).Label); Pump(); C("كشف عميل", N() > 0 && All<TextBlock>().Any(t => t.Text?.StartsWith("الرصيد النهائي: ") == true)); Go("كشف حساب الموردين"); Set(All<Ui.Combo>().First(), "مناجم سيناء"); Pump(); foreach (var r in All<DateRange>()) r.All(); Pump(); C("كشف مورد", Sel("PU-")); });
         T("مسحوبات", () => { Go("حساب مسحوبات العملاء"); foreach (var r in All<DateRange>()) r.All(); Pump(); int a = N(); var cb = All<ComboBox>().First(); cb.SelectedIndex = 1; Pump(); C("كل الفواتير أكتر من الآجل", N() > a && N(1) > 0); All<TabControl>().First().SelectedIndex = 1; Pump(); Shot("w_items"); });
         T("موردين", () => { Go("سجل الموردين الموحّد"); Click("إضافة مورد"); Put("اسم المورد الرسمي", "مورد شارب", Dlg); Put("رصيد افتتاحي (علينا)", -250, Dlg); Shot("d_sup", Dlg); Click("حفظ", Dlg); C("مورد جديد برصيد سالب", Sel("مورد شارب") && P.Cur!.D("opening") == -250); Click("تعديل"); C("التعديل متملّي", ((TextBox)F("اسم المورد الرسمي", Dlg)).Text == "مورد شارب"); Put("المحافظة", "الجيزة", Dlg); Click("حفظ", Dlg); C("التعديل اتحفظ", Sel("الجيزة")); All<ComboBox>().First().SelectedItem = "زيوت"; Pump(); C("فلتر التصنيف", N() > 0 && P.Tables[0].T.VisibleRows.All(r => r.Contains("زيوت"))); Go("دليل وحسابات الموردين"); Sel("المتحدة"); Click("دفعة لمورد"); Put("المبلغ", 500, Dlg); Click("حفظ", Dlg); string s = Say; C(s, s.Contains("SP-")); });
         T("مشتريات", () =>

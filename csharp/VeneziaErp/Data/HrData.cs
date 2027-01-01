@@ -21,7 +21,7 @@ public static partial class Fin
         public static string DayName(DateOnly d) => ArDays[(int)d.DayOfWeek]; static double R1(double x) => Math.Round(x, 1, MidpointRounding.ToEven);
         public static (DateOnly A, DateOnly B) Cycle(int y, int m) => (new DateOnly(y, m, 1).AddMonths(-1).AddDays(20), new DateOnly(y, m, 20));
         public static string CycleLabel(int y, int m) { int p = m == 1 ? 12 : m - 1; return $"{ArMonths[m]} {y} (21 {ArMonths[p]} – 20 {ArMonths[m]})"; }
-        static bool Hit(Row e, string q) => q == "" || e.S("code").Hit(q) || e.S("name").Hit(q);
+        static bool Hit(Row e, string q) => q == "" || e.S("code").Hit(q) || e.S("name").Hit(q) || T(q).Length >= 3 && new[] { "national_id", "insurance_no", "mobile", "phone", "card_code", "job", "form_emp", "sub_form_emp" }.Any(k => e.S(k).Hit(q));
         static bool Fac(Row e, string f) => f is "" or "all" or AllF || e.S("factory") == f;
 
         // ------------------------------------------------------------------ الموظفين
@@ -102,14 +102,46 @@ public static partial class Fin
             using var s = new Sess(); double ex = s.Num("SELECT COUNT(*) FROM card_swipes WHERE employee_id=@e AND kind=@k AND swipe_at>=@a AND swipe_at<@b", ("e", eid), ("k", "انصراف"), ("a", a.ToDateTime(TimeOnly.MinValue)), ("b", b.AddDays(1).ToDateTime(TimeOnly.MinValue)));
             return new Row { ["present"] = (long)r.Count(x => x.S("effect") == "حضور"), ["absent"] = (long)r.Count(x => x.S("effect") == "غياب"), ["late_days"] = (long)r.Count(x => x.L("late") > 0), ["late_min"] = r.Sum(x => x.L("late")), ["exits"] = (long)ex, ["bd"] = bd };
         }
-        static (double A, double C) Bal(Sess s, long eid) => s.All("SELECT annual_total,casual_total FROM employee_balances WHERE employee_id=@e", r => (r.Dbl(0), r.Dbl(1)), ("e", eid)).FirstOrDefault();
-        public static Row EffectsSummary(long eid)
-        { using var s = new Sess(); var (at, ct) = Bal(s, eid); var l = s.All("SELECT effect,late_minutes FROM employee_effects WHERE employee_id=@e", r => (E: r.Str(0), L: r.Lng(1)), ("e", eid)); double au = l.Sum(x => An(x.E)), cu = l.Sum(x => Ca(x.E)); return new Row { ["annual_total"] = at, ["casual_total"] = ct, ["annual_used"] = au, ["casual_used"] = cu, ["annual_left"] = at - au, ["casual_left"] = ct - cu, ["late_total"] = l.Sum(x => x.L) }; }
-        public static void SetBalance(long eid, double? a, double? c, bool add = false) { using var s = new Sess(true); SetBal(s, eid, a, c, add); s.Commit(); }
-        static void SetBal(Sess s, long eid, double? a, double? c, bool add)
+        /// <summary>سنة واحدة من رصيد موظف: O = رصيد السنة نفسها، K = المرحّل من اللي قبلها، At/Ct = الإجمالي، Au/Cu = المستخدم (أيام مسجّلة + X مستخدم من بره البرنامج)، Row = ليها رصيد متسجّل، Year = آخر سنة نزل فيها رصيد.</summary>
+        public readonly record struct Lv(double Oa, double Oc, double Ka, double Kc, double Au, double Cu, double Xa, double Xc, bool Carry, bool Row, int Year) { public double At => Oa + Ka; public double Ct => Oc + Kc; public double Al => At - Au; public double Cl => Ct - Cu; }
+        /// <summary>رصيد الإجازات سنة ورا سنة من أول سنة مسجّلة لحد y — أي عدد سنين. الترحيل محسوب: باقي السنة اللي قبلها (لو مش سالب) فوق رصيد السنة. سنة منزلش ليها رصيد بتكمّل بالباقي زي ما هو.</summary>
+        static Dictionary<long, SortedDictionary<int, Lv>> LeaveAll(Sess s, int y, long eid = 0)
         {
-            if (s.One("SELECT id FROM employee_balances WHERE employee_id=@e", ("e", eid)) == null) s.Insert("employee_balances", ("employee_id", eid), ("annual_total", 0.0), ("casual_total", 0.0), ("year", (long)Today.Year), ("updated_at", DateTime.Now)); string p = add ? "{0}={0}+@v" : "{0}=@v";
-            if (a != null) s.Exec($"UPDATE employee_balances SET {string.Format(p, "annual_total")},updated_at=@t WHERE employee_id=@e", ("v", a), ("t", DateTime.Now), ("e", eid)); if (c != null) s.Exec($"UPDATE employee_balances SET {string.Format(p, "casual_total")},updated_at=@t WHERE employee_id=@e", ("v", c), ("t", DateTime.Now), ("e", eid));
+            string w = eid > 0 ? "employee_id=@e" : "employee_id>@e"; var own = new Dictionary<long, SortedDictionary<int, (double A, double C, bool K, double Xa, double Xc)>>(); SortedDictionary<int, (double A, double C, bool K, double Xa, double Xc)> Of(long i) { if (!own.TryGetValue(i, out var d)) own[i] = d = new(); return d; }
+            foreach (var r in Rs(s, "i:i y:i a:n c:n k:b xa:n xc:n", $"SELECT employee_id,year,annual,casual,carry,used_a,used_c FROM leave_years WHERE {w}", ("e", eid))) Of(r.L("i"))[(int)r.L("y")] = (r.D("a"), r.D("c"), r.B("k"), r.D("xa"), r.D("xc"));
+            foreach (var r in Rs(s, "i:i y:i a:n c:n", $"SELECT employee_id,year,annual_total,casual_total FROM employee_balances WHERE {w}", ("e", eid))) { int q = r.L("y") <= 2000 ? Today.Year : (int)r.L("y"); Of(r.L("i")).TryAdd(q, (r.D("a"), r.D("c"), false, 0, 0)); }
+            var used = new Dictionary<long, SortedDictionary<int, (double A, double C)>>();
+            foreach (var l in Rs(s, "eid:i date:d effect", $"SELECT employee_id,date,effect FROM employee_effects WHERE {w} AND date<=@z AND effect IN(@x1,@x2,@x3)", ("e", eid), ("z", new DateOnly(y, 12, 31)), ("x1", "يوم سنوي"), ("x2", "نصف يوم سنوي"), ("x3", "عارضة"))) { if (l.Dt("date") is not { } t) continue; long i = l.L("eid"); if (!used.TryGetValue(i, out var d)) used[i] = d = new(); var (a, c) = d.GetValueOrDefault(t.Year); d[t.Year] = (a + An(l.S("effect")), c + Ca(l.S("effect"))); }
+            var o = new Dictionary<long, SortedDictionary<int, Lv>>();
+            foreach (long i in own.Keys.Concat(used.Keys).Distinct())
+            {
+                var w1 = own.GetValueOrDefault(i); var u1 = used.GetValueOrDefault(i); int from = new[] { w1?.Keys.First() ?? y, u1?.Keys.First() ?? y }.Min(), last = 0; double pa = 0, pc = 0; var d = o[i] = new();
+                for (int q = from; q <= y; q++)
+                {
+                    var (ua, uc) = u1?.GetValueOrDefault(q) ?? default; Lv v;
+                    if (w1 != null && w1.TryGetValue(q, out var b)) { last = q; v = new(b.A, b.C, b.K ? Math.Max(0, pa) : 0, b.K ? Math.Max(0, pc) : 0, ua + b.Xa, uc + b.Xc, b.Xa, b.Xc, b.K, true, q); } else v = new(0, 0, last > 0 ? pa : 0, last > 0 ? pc : 0, ua, uc, 0, 0, last > 0, false, last);
+                    d[q] = v; pa = v.Al; pc = v.Cl;
+                }
+            }
+            return o;
+        }
+        static Dictionary<long, Lv> LeaveOf(Sess s, int y, long eid = 0) => LeaveAll(s, y, eid).Where(x => x.Value.ContainsKey(y)).ToDictionary(x => x.Key, x => x.Value[y]);
+        public static Lv LeaveYear(long eid, int y) { using var s = new Sess(); return LeaveOf(s, y, eid).GetValueOrDefault(eid); }
+        /// <summary>السنين اللي تتاح للاختيار: من السنة الجاية لحد 30 سنة ورا.</summary>
+        public static List<string> Years(int next = 1) => Enumerable.Range(0, 31 + next).Select(i => (Today.Year + next - i).ToString()).ToList();
+        public static Row EffectsSummary(long eid)
+        { using var s = new Sess(); var lv = LeaveOf(s, Today.Year, eid).GetValueOrDefault(eid); double at = lv.At, ct = lv.Ct, au = lv.Au, cu = lv.Cu; var l = s.All("SELECT effect,late_minutes FROM employee_effects WHERE employee_id=@e", r => (E: r.Str(0), L: r.Lng(1)), ("e", eid)); return new Row { ["annual_total"] = at, ["casual_total"] = ct, ["annual_used"] = au, ["casual_used"] = cu, ["annual_left"] = at - au, ["casual_left"] = ct - cu, ["late_total"] = l.Sum(x => x.L) }; }
+        public static void SetBalance(long eid, double? a, double? c, bool add = false, int year = 0, bool? carry = null, double? ua = null, double? uc = null) { using var s = new Sess(true); SetBal(s, eid, a, c, add, year, carry, ua, uc); s.Commit(); }
+        /// <summary>رصيد سنة معيّنة (0 = الحالية). carry = رحّل باقي اللي قبلها فوقه. ua/uc = إجمالي المستخدم في السنة (بيتخصم منه المسجّل بالتاريخ والباقي بيتحفظ كمستخدم من بره البرنامج).</summary>
+        static void SetBal(Sess s, long eid, double? a, double? c, bool add, int year = 0, bool? carry = null, double? ua = null, double? uc = null)
+        {
+            if (year <= 0) year = Today.Year; if (year < 1980 || year > Today.Year + 2) throw new FinError($"السنة {year} مش مظبوطة");
+            var cur = Rs(s, "y:i a:n c:n", "SELECT year,annual_total,casual_total FROM employee_balances WHERE employee_id=@e", ("e", eid)).FirstOrDefault(); int cy = cur == null ? 0 : cur.L("y") <= 2000 ? Today.Year : (int)cur.L("y"); if (cur != null && Id(cy) == null) Ins(cy, cur.D("a"), cur.D("c"), false, 0, 0);
+            var l = LeaveOf(s, year, eid).GetValueOrDefault(eid); double na = (add || a == null ? l.Oa : 0) + (a ?? 0), nc = (add || c == null ? l.Oc : 0) + (c ?? 0); bool k = carry ?? (l.Row ? l.Carry : add);
+            double X(double? tot, double x, double all, string n) { if (tot == null) return x; double days = all - x; if (tot < days - 1e-9) throw new FinError($"مسجّل له {days:0.##} يوم {n} بالتاريخ في سنة {year} — المستخدم مينفعش يبقى أقل من كده"); return tot.Value - days; }
+            double xa = X(ua, l.Xa, l.Au, "سنوي"), xc = X(uc, l.Xc, l.Cu, "عارضة"); if (Id(year) is { } id) s.Exec("UPDATE leave_years SET annual=@a,casual=@c,carry=@k,used_a=@x,used_c=@z,updated_at=@t WHERE id=@i", ("a", na), ("c", nc), ("k", k), ("x", xa), ("z", xc), ("t", DateTime.Now), ("i", id)); else Ins(year, na, nc, k, xa, xc);
+            int top = Math.Max(year, cy); var v = LeaveOf(s, top, eid).GetValueOrDefault(eid); if (cur == null) s.Insert("employee_balances", ("employee_id", eid), ("annual_total", v.At), ("casual_total", v.Ct), ("year", (long)top), ("updated_at", DateTime.Now)); else s.Exec("UPDATE employee_balances SET annual_total=@a,casual_total=@c,year=@y,updated_at=@t WHERE employee_id=@e", ("a", v.At), ("c", v.Ct), ("y", (long)top), ("t", DateTime.Now), ("e", eid));
+            object? Id(int y) => s.One("SELECT id FROM leave_years WHERE employee_id=@e AND year=@y", ("e", eid), ("y", (long)y)); void Ins(int y, double x1, double x2, bool x3, double x4, double x5) => s.Insert("leave_years", ("employee_id", eid), ("year", (long)y), ("annual", x1), ("casual", x2), ("carry", x3), ("used_a", x4), ("used_c", x5), ("updated_at", DateTime.Now));
         }
 
         // المؤثرات المخصصة (EffectTypesDialog)

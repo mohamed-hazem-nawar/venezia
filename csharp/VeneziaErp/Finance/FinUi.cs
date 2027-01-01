@@ -30,6 +30,10 @@ public static class Ui
     public static TextBlock Text(string t, double size = 13, string color = "#1C2635", bool bold = false) => new() { Text = t, FontSize = size, Foreground = C(color), FontWeight = bold ? FontWeight.Bold : FontWeight.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     public static TextBlock Hint(string t) => Text(t, 12.5, "#475569");
 
+    /// <summary>شاشة صغيرة: ترويسة رفيعة وكروت مضغوطة.</summary>
+    public static bool Compact; public static Action? CompactChanged;
+    public static void Squeeze(StackPanel head) { bool c = Compact; head.Spacing = c ? 5 : 11; foreach (var x in head.Children) { if (x is Border { Child: Grid } b && b.Background != null) b.Padding = c ? new Thickness(14, 1) : new Thickness(16, 7); if (x is Grid g) foreach (var k in g.Children.OfType<Border>()) if (k.Child is DockPanel d && d.Children.LastOrDefault() is StackPanel s) Card(s); } }
+    static void Card(StackPanel s) { s.Margin = Compact ? new Thickness(9, 1) : new Thickness(11, 4); for (int i = 0; i < s.Children.Count; i++) if (s.Children[i] is TextBlock t) { t.FontSize = i == 0 ? Compact ? 14.5 : 16.5 : Compact ? 11 : 12.5; if (i > 0) { t.TextWrapping = Compact ? TextWrapping.NoWrap : TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; ToolTip.SetTip(t, Compact ? t.Text : null); } } }
     public static Control Banner(string title, string sub, string color, IEnumerable<Button> btns)
     {
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") }; var bar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 900 }; foreach (var b in btns) { b.Margin = new Thickness(7, 3, 0, 3); bar.Children.Add(b); }
@@ -45,7 +49,7 @@ public static class Ui
             host.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
             var b = new Border { Background = Brushes.White, BorderBrush = C("#E3E8EF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Margin = new Thickness(i == 0 ? 0 : 5, 0, i == items.Length - 1 ? 0 : 5, 0), ClipToBounds = true,
                 Child = new DockPanel { Children = { new Border { Width = 5, Background = C(c), [DockPanel.DockProperty] = Dock.Left }, new StackPanel { Margin = new Thickness(11, 4), Children = { Text(v, 16.5, c, true), Text(l, 12.5, "#64748B") } } } } };
-            Grid.SetColumn(b, i++); host.Children.Add(b);
+            if (Compact) Card((StackPanel)((DockPanel)b.Child!).Children[1]); Grid.SetColumn(b, i++); host.Children.Add(b);
         }
     }
 
@@ -57,11 +61,30 @@ public static class Ui
         {
             _items = items; ColumnDefinitions = new ColumnDefinitions("*,Auto"); Box = new AutoCompleteBox { Text = value, Watermark = watermark, FilterMode = AutoCompleteFilterMode.Custom, TextFilter = (q, item) => item.Hit(q), MinimumPrefixLength = 1, ItemsSource = items().ToList(), MinWidth = 60, HorizontalAlignment = HorizontalAlignment.Stretch };
             Box.TextChanged += (_, _) => Changed?.Invoke(); _b = new Button { Content = "▾", Padding = new Thickness(9, 6), Margin = new Thickness(4, 0, 0, 0), Background = C("#EEF2FB"), VerticalAlignment = VerticalAlignment.Stretch }; ToolTip.SetTip(_b, "القايمة (F2)"); _b.Click += (_, _) => Open(title);
-            KeyDown += (_, e) => { if (e.Key == Key.F2 && _b.IsEnabled) { e.Handled = true; Open(title); } }; Children.Add(Box); SetColumn(_b, 1); Children.Add(_b);
+            KeyDown += (_, e) => { if (e.Key == Key.F2 && _b.IsEnabled) { e.Handled = true; Open(title); } }; AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter && Enter(title)) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel); Children.Add(Box); SetColumn(_b, 1); Children.Add(_b);
         }
         public string Value { get => (Box.Text ?? "").Trim(); set => Box.Text = value; }
         public void SetItems(Func<IEnumerable<string>> f) { _items = f; Box.ItemsSource = f().ToList(); }
-        void Open(string title) { if (TopLevel.GetTopLevel(this) is Window w) { var p = new Picker(title, _items().Where(x => x != "").Distinct().Select(x => (x, false)).ToList(), false); p.Done += r => { if (r.Count > 0) Box.Text = r[0]; }; _ = p.ShowDialog(w); } }
+        List<string> All => (Box.ItemsSource as IEnumerable<string>)?.ToList() ?? new();
+        /// <summary>اللي الكلام المكتوب بيدل عليه: سطر كامل، أو كود كامل، أو جزء من الكود/الاسم مابينطبقش غير على واحد.</summary>
+        string? Match()
+        {
+            string q = Value; if (q == "") return null; var l = All; if (l.Contains(q)) return q; var code = l.Where(x => x.StartsWith(q + " — ", StringComparison.OrdinalIgnoreCase)).Distinct().Take(2).ToList(); if (code.Count == 1) return code[0];
+            var hit = q.Length < 2 ? new() : l.Where(x => x.Hit(q)).Distinct().Take(2).ToList(); return hit.Count == 1 ? hit[0] : null;
+        }
+        /// <summary>للبحث في الشاشات: القيمة المقصودة من غير ما يختار من القايمة ولا يدوس Enter.</summary>
+        public string Pick => Match() ?? Value;
+        Action? _live; Avalonia.Threading.DispatcherTimer? _lt;
+        /// <summary>بحث لحظي: الشاشة بتتحدّث وهو بيكتب (300 مللي بعد آخر حرف)، و Enter بيحدّثها فوراً — طلب المستخدم 1-1-2027.</summary>
+        public void Live(Action a) { _live = a; _lt = new() { Interval = TimeSpan.FromMilliseconds(300) }; _lt.Tick += (_, _) => { _lt.Stop(); a(); }; Changed += () => { _lt.Stop(); _lt.Start(); }; }
+        public void Flush() { if (_lt is { IsEnabled: true }) { _lt.Stop(); _live!(); } }
+        /// <summary>Enter: واحد بس مطابق = بيتكتب كامل؛ أكتر من واحد = القايمة بتفتح على اللي كتبه؛ قيمة كاملة أصلاً = Enter بيعدّي للفورم (حفظ).</summary>
+        bool Enter(string title)
+        {
+            if (Box.IsDropDownOpen && Box.SelectedItem != null && _live == null) return false; string v = Value; if (v != "" && !All.Contains(v)) { if (Match() is { } m) { Box.Text = m; Box.IsDropDownOpen = false; if (_live == null) return true; } else if (All.Count(x => x.Hit(v)) > 1 && All.Any(x => x.Contains(" — "))) { Box.IsDropDownOpen = false; Open(title, v); return true; } }
+            if (_live == null) return false; _lt!.Stop(); Box.IsDropDownOpen = false; _live(); return true;
+        }
+        void Open(string title, string find = "") { if (TopLevel.GetTopLevel(this) is Window w) { var p = new Picker(title, _items().Where(x => x != "").Distinct().Select(x => (x, false)).ToList(), false) { Find = find }; p.Done += r => { if (r.Count > 0) Box.Text = r[0]; }; _ = p.ShowDialog(w); } }
     }
 
     /// <summary>علامة V خفيفة فوق الشاشة كلها: مابتاخدش ضغطة ماوس ولا بتغطي على الكلام.</summary>
@@ -70,7 +93,7 @@ public static class Ui
     public static Border Box(TextBlock t, bool alt = false) { t.VerticalAlignment = VerticalAlignment.Center; return new() { Child = t, Margin = new Thickness(1), MinHeight = 31, BorderThickness = new Thickness(1), BorderBrush = C("#94A3B8"), CornerRadius = new CornerRadius(3), Background = C(alt ? "#EEF2F7" : "#FFFFFF") }; }
     public static CalendarDatePicker DateBox(DateOnly? v) => new() { SelectedDate = (v ?? Fin.Today).ToDateTime(TimeOnly.MinValue), SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "yyyy-MM-dd", FirstDayOfWeek = DayOfWeek.Saturday, MinWidth = 135, HorizontalAlignment = HorizontalAlignment.Stretch };
     public static DateOnly Val(this CalendarDatePicker d) => d.SelectedDate is DateTime t ? DateOnly.FromDateTime(t) : Fin.Today;
-    public static NumericUpDown Num(double v = 0, double min = 0, double max = 1e12, string fmt = "N2") { var n = new NumericUpDown { Value = (decimal)v, Minimum = -1000000000000m, Maximum = 1000000000000m, Tag = (min, max), FormatString = fmt, NumberFormat = CultureInfo.InvariantCulture.NumberFormat, ShowButtonSpinner = false, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 70 }; IBrush? bb = null; n.ValueChanged += (_, _) => { bool bad = n.Val() < min - 1e-9 || n.Val() > max + 1e-9; bb ??= n.BorderBrush; n.BorderBrush = bad ? C("#DC2626") : bb; ToolTip.SetTip(n, bad ? $"المسموح من {min:#,0.###} لـ {max:#,0.###}" : null); }; return n; }
+    public static NumericUpDown Num(double v = 0, double min = 0, double max = 1e12, string fmt = "N2") { var n = new NumericUpDown { Value = (decimal)v, Minimum = -1000000000000m, Maximum = 1000000000000m, Tag = (min, max), FormatString = fmt, NumberFormat = CultureInfo.InvariantCulture.NumberFormat, ShowButtonSpinner = false, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 70 }; n.ValueChanged += (_, _) => { bool bad = n.Val() < min - 1e-9 || n.Val() > max + 1e-9; if (bad) n.BorderBrush = C("#DC2626"); else n.ClearValue(Avalonia.Controls.Primitives.TemplatedControl.BorderBrushProperty); ToolTip.SetTip(n, bad ? $"المسموح من {min:#,0.###} لـ {max:#,0.###}" : null); }; return n; }
     public static double Val(this NumericUpDown n) => (double)(n.Value ?? 0);
     /// <summary>رقم بره الحدود: الخانة بتحمرّ والحفظ بيقف برسالة — قبل كده كانت بتاكل الأرقام في صمت (200 بقت 20).</summary>
     public static void CheckNums(Control root) { foreach (var n in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(root).OfType<NumericUpDown>()) if (n.IsEnabled && n.Tag is (double a, double b) && (n.Val() < a - 1e-9 || n.Val() > b + 1e-9)) { n.Focus(); throw new FinError(n.Val() > b ? $"الرقم {n.Val():#,0.###} أكبر من المسموح ({b:#,0.###})" : $"الرقم {n.Val():#,0.###} أقل من المسموح ({a:#,0.###})"); } }
@@ -120,6 +143,7 @@ public sealed class DateRange : WrapPanel
 /// <summary>TablePicker / PickFromList — بحث واختيار (F2)، واحد أو أكتر.</summary>
 public sealed class Picker : Window
 {
+    public string Find { set { _q.Text = value; _q.CaretIndex = value.Length; } }
     public event Action<List<string>>? Done; readonly TextBox _q = new() { Watermark = "🔍 ابحث بأي حاجة…" }; readonly StackPanel _list = new() { Spacing = 1 }; readonly List<(string T, bool On)> _items; readonly HashSet<int> _on = new(); readonly bool _multi; readonly string[]? _headers; readonly List<string[]>? _cells;
     public Picker(string title, List<(string, bool)> items, bool multi) : this(title, null, null, items, multi) { }
     /// <summary>نسخة بأعمدة وصفوف: عناوين أعمدة + خلايا كل صف (بدل سطر واحد مدموج بـ |).</summary>

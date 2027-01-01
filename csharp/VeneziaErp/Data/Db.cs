@@ -331,6 +331,12 @@ public static class Db
             id INTEGER PRIMARY KEY, employee_id INTEGER, annual_total REAL DEFAULT 0, casual_total REAL DEFAULT 0, year INTEGER DEFAULT 0,
             updated_at TEXT);";
 
+        // رصيد الإجازات لكل سنة لوحدها (2025 و 2026 و 2027…) — employee_balances فيها آخر سنة بس
+        yield return @"CREATE TABLE IF NOT EXISTS leave_years(
+            id INTEGER PRIMARY KEY, employee_id INTEGER, year INTEGER DEFAULT 0, annual REAL DEFAULT 0, casual REAL DEFAULT 0,
+            carry INTEGER DEFAULT 0, used_a REAL DEFAULT 0, used_c REAL DEFAULT 0, updated_at TEXT);";
+        yield return "CREATE INDEX IF NOT EXISTS ix_leave_years_emp ON leave_years(employee_id);";
+
         yield return @"CREATE TABLE IF NOT EXISTS employee_salaries(
             id INTEGER PRIMARY KEY, employee_id INTEGER, shamel REAL DEFAULT 0, adaa REAL DEFAULT 0, arbah REAL DEFAULT 0,
             tamayoz REAL DEFAULT 0, taqyeem REAL DEFAULT 0, shahri REAL DEFAULT 0, tamayoz1 REAL DEFAULT 0, tamayoz2 REAL DEFAULT 0,
@@ -451,6 +457,16 @@ public static class Db
             id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id INTEGER NOT NULL, year INTEGER, month INTEGER, shamel REAL DEFAULT 0,
             tamayoz_fixed REAL DEFAULT 0, tamayoz_prev REAL DEFAULT 0, tax REAL DEFAULT 0, penalty_days REAL DEFAULT 0,
             pay_method TEXT DEFAULT 'بنك', left_work INTEGER DEFAULT 0, note TEXT DEFAULT '', created_at TEXT)";
+        // كشوف الصرف بره المرتب: الإضافي، التكليف، حافز الإنتاج، تميز 2/20/3
+        yield return @"CREATE TABLE IF NOT EXISTS pay_runs(
+            id INTEGER PRIMARY KEY, kind TEXT DEFAULT '', year INTEGER DEFAULT 0, month INTEGER DEFAULT 0, title TEXT DEFAULT '', params TEXT DEFAULT '',
+            created_by TEXT DEFAULT '', created_at TEXT);";
+        yield return @"CREATE TABLE IF NOT EXISTS pay_run_lines(
+            id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, employee_id INTEGER DEFAULT 0, code TEXT DEFAULT '', name TEXT DEFAULT '', dept TEXT DEFAULT '', cat TEXT DEFAULT '',
+            base REAL DEFAULT 0, days TEXT DEFAULT '', h1 REAL DEFAULT 0, h2 REAL DEFAULT 0, h3 REAL DEFAULT 0, d_abs REAL DEFAULT 0, d_ann REAL DEFAULT 0, d_nopay REAL DEFAULT 0,
+            d_sick REAL DEFAULT 0, d_inj REAL DEFAULT 0, d_clin REAL DEFAULT 0, amount REAL DEFAULT 0, tax_mode TEXT DEFAULT '', tax_val REAL DEFAULT 0, tax_f TEXT DEFAULT '',
+            pay_method TEXT DEFAULT '', removed INTEGER DEFAULT 0, note TEXT DEFAULT '');";
+        yield return "CREATE INDEX IF NOT EXISTS ix_pay_run_lines_run ON pay_run_lines(run_id);";
         yield return @"CREATE TABLE IF NOT EXISTS payroll_entries(
             id INTEGER PRIMARY KEY, employee_id INTEGER, year INTEGER DEFAULT 0, month INTEGER DEFAULT 0, taminat REAL DEFAULT 0,
             shamel REAL DEFAULT 0, adaa REAL DEFAULT 0, arbah REAL DEFAULT 0, company_ins REAL DEFAULT 0, tax REAL DEFAULT 0,
