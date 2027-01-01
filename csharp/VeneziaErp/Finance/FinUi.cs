@@ -118,21 +118,37 @@ public sealed class DateRange : WrapPanel
 /// <summary>TablePicker / PickFromList — بحث واختيار (F2)، واحد أو أكتر.</summary>
 public sealed class Picker : Window
 {
-    public event Action<List<string>>? Done; readonly TextBox _q = new() { Watermark = "🔍 ابحث بأي حاجة…" }; readonly StackPanel _list = new() { Spacing = 1 }; readonly List<(string T, bool On)> _items; readonly HashSet<int> _on = new(); readonly bool _multi;
-    public Picker(string title, List<(string, bool)> items, bool multi)
+    public event Action<List<string>>? Done; readonly TextBox _q = new() { Watermark = "🔍 ابحث بأي حاجة…" }; readonly StackPanel _list = new() { Spacing = 1 }; readonly List<(string T, bool On)> _items; readonly HashSet<int> _on = new(); readonly bool _multi; readonly string[]? _headers; readonly List<string[]>? _cells;
+    public Picker(string title, List<(string, bool)> items, bool multi) : this(title, null, null, items, multi) { }
+    /// <summary>نسخة بأعمدة وصفوف: عناوين أعمدة + خلايا كل صف (بدل سطر واحد مدموج بـ |).</summary>
+    public Picker(string title, string[] headers, List<(string[] Cells, bool On)> items, bool multi) : this(title, headers, items.Select(x => x.Cells).ToList(), items.Select(x => (string.Join(" | ", x.Cells.Where(c => !string.IsNullOrEmpty(c))), x.On)).ToList(), multi) { }
+    Picker(string title, string[]? headers, List<string[]>? cells, List<(string, bool)> items, bool multi)
     {
-        _items = items; _multi = multi; for (int i = 0; i < items.Count; i++) if (items[i].Item2) _on.Add(i); Title = title; Width = 640; Height = 560; FlowDirection = FlowDirection.RightToLeft; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        _items = items; _multi = multi; _headers = headers; _cells = cells; for (int i = 0; i < items.Count; i++) if (items[i].Item2) _on.Add(i); Title = title; Width = headers != null ? 920 : 640; Height = 560; FlowDirection = FlowDirection.RightToLeft; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var all = new CheckBox { Content = "(تحديد الكل)", IsVisible = multi }; all.IsCheckedChanged += (_, _) => { foreach (int i in Hits()) if (all.IsChecked == true) _on.Add(i); else _on.Remove(i); Draw(); }; _q.TextChanged += (_, _) => Draw(); _q.KeyDown += (_, e) => { if (e.Key == Key.Enter) Ok(); };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) }; if (multi) bar.Children.Add(Ui.Btn("موافق", "primary", Ok)); bar.Children.Add(Ui.Btn("إلغاء", "", Close));
-        var d = new DockPanel { Margin = new Thickness(16) }; var top = new StackPanel { Spacing = 6, Children = { Ui.Text(title, 16, bold: true), _q, all } }; DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bar, Dock.Bottom); d.Children.Add(top); d.Children.Add(bar); d.Children.Add(new ScrollViewer { Content = _list, Margin = new Thickness(0, 8, 0, 0) }); Content = d; Draw(); Opened += (_, _) => _q.Focus(); KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        var top = new StackPanel { Spacing = 6 }; top.Children.Add(Ui.Text(title, 16, bold: true)); top.Children.Add(_q); top.Children.Add(all); if (_headers != null) top.Children.Add(HeaderRow());
+        var d = new DockPanel { Margin = new Thickness(16) }; DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bar, Dock.Bottom); d.Children.Add(top); d.Children.Add(bar); d.Children.Add(new ScrollViewer { Content = _list, Margin = new Thickness(0, 8, 0, 0) }); Content = d; Draw(); Opened += (_, _) => _q.Focus(); KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
+    Grid Cols() { var g = new Grid(); if (_multi) g.ColumnDefinitions.Add(new ColumnDefinition(34, GridUnitType.Pixel)); foreach (var _ in _headers!) g.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star)); return g; }
+    Control HeaderRow() { var g = Cols(); g.Background = Ui.C("#334155"); int off = _multi ? 1 : 0; for (int c = 0; c < _headers!.Length; c++) { var t = Ui.Text(_headers[c], 12, "#FFFFFF", true); t.Margin = new Thickness(6, 6); t.TextAlignment = TextAlignment.Center; Grid.SetColumn(t, c + off); g.Children.Add(t); } return new Border { CornerRadius = new CornerRadius(6, 6, 0, 0), Child = g }; }
     IEnumerable<int> Hits() { string w = FilterTable.Fold(_q.Text); return Enumerable.Range(0, _items.Count).Where(i => FilterTable.Fold(_items[i].T).Contains(w, StringComparison.Ordinal)); }
     void Draw()
     {
         _list.Children.Clear(); var h = Hits().ToList();
         foreach (int i in h.Take(600))
-            if (_multi) { var c = new CheckBox { Content = _items[i].T, IsChecked = _on.Contains(i) }; c.IsCheckedChanged += (_, _) => { if (c.IsChecked == true) _on.Add(i); else _on.Remove(i); }; _list.Children.Add(c); }
-            else { var b = new Button { Content = _items[i].T, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.White, Padding = new Thickness(10, 7) }; b.Click += (_, _) => Finish(new() { i }); _list.Children.Add(b); }
+        {
+            int idx = i;
+            if (_cells != null)
+            {
+                var g = Cols(); g.Margin = new Thickness(0, 1); int off = _multi ? 1 : 0; var cells = _cells[i];
+                for (int c = 0; c < _headers!.Length; c++) { var t = new TextBlock { Text = c < cells.Length ? cells[c] : "", FontSize = 12.5, Margin = new Thickness(6, 5), TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(t, c + off); g.Children.Add(t); }
+                if (_multi) { var cb = new CheckBox { IsChecked = _on.Contains(i), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) }; cb.IsCheckedChanged += (_, _) => { if (cb.IsChecked == true) _on.Add(idx); else _on.Remove(idx); }; Grid.SetColumn(cb, 0); g.Children.Add(cb); _list.Children.Add(new Border { Background = i % 2 == 0 ? Brushes.White : Ui.C("#F8FAFC"), Child = g }); }
+                else { var b = new Border { Background = Brushes.White, Child = g, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) }; b.PointerPressed += (_, _) => Finish(new() { idx }); _list.Children.Add(b); }
+            }
+            else if (_multi) { var c = new CheckBox { Content = _items[i].T, IsChecked = _on.Contains(i) }; c.IsCheckedChanged += (_, _) => { if (c.IsChecked == true) _on.Add(idx); else _on.Remove(idx); }; _list.Children.Add(c); }
+            else { var b = new Button { Content = _items[i].T, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.White, Padding = new Thickness(10, 7) }; b.Click += (_, _) => Finish(new() { idx }); _list.Children.Add(b); }
+        }
         if (h.Count > 600) _list.Children.Add(Ui.Hint($"ظاهر أول 600 من {h.Count} — اكتب في البحث عشان تضيّق."));
     }
     public List<int> Chosen { get; private set; } = new();

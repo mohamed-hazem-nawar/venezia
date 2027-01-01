@@ -113,7 +113,7 @@ public sealed class FinPage : UserControl
     void Export() => _w.ExportTable(TitleNow, Heads(), Clean(), Active.Cols.Select(c => c.Kind == "m").ToArray());
     public async void PickRows()
     {
-        var t = Active.T; var rows = t.VisibleRows; if (rows.Count == 0) { _w.Say("مفيش بيانات تختار منها"); return; } var on = t.CheckedRows.ToHashSet(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); var p = new Picker("بحث واختيار", rows.Select(r => (string.Join(" | ", r.Where(c => c != "")), on.Contains(r))).ToList(), true); bool done = false; p.Done += _ => done = true; await p.ShowDialog(_w);
+        var t = Active.T; var rows = t.VisibleRows; if (rows.Count == 0) { _w.Say("مفيش بيانات تختار منها"); return; } var on = t.CheckedRows.ToHashSet(ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); var p = new Picker("بحث واختيار", Heads(), rows.Select(r => (r, on.Contains(r))).ToList(), true); bool done = false; p.Done += _ => done = true; await p.ShowDialog(_w);
         if (!done) return; var set = new HashSet<string[]>(p.Chosen.Select(i => rows[i]), ReferenceEqualityComparer.Instance as IEqualityComparer<string[]>); t.CheckRows(set); if (set.Count == 1) t.Select(set.First());
     }
 }
