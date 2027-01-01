@@ -41,7 +41,7 @@ public sealed class SaleGrid : StackPanel
         {
             Live(r.Code, id => { Fill(r, id); r.Boxes.Focus(); }, () => !r.Busy && (r.Code.Text ?? "").Trim() != r.L.Code);
             r.Code.LostFocus += (_, _) => { if (!_pick) _ = Resolve(r); }; r.Code.KeyDown += (_, e) => { if (e.Key == Key.Enter && !e.Handled) { e.Handled = true; _ = Resolve(r, true); } }; r.Boxes.TextChanged += (_, _) => Edit(r, true); r.Qty.TextChanged += (_, _) => { if (_inv) Edit(r, false); }; r.Price.TextChanged += (_, _) => Edit(r, null); r.Price.LostFocus += (_, _) => { if (double.TryParse(r.Price.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pv) && pv > 0) r.Price.Text = pv.ToString("0.00##", System.Globalization.CultureInfo.InvariantCulture); }; r.Disc.TextChanged += (_, _) => Edit(r, null); if (!_inv) r.Tone.TextChanged += (_, _) => r.L.Tone = r.Tone.Text ?? "";
-            foreach (var t in new[] { r.Boxes, r.Qty, r.Price, r.Disc }) t.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; int i = _rows.IndexOf(r); if (_lock) { if (i < _rows.Count - 1) _rows[i + 1].Price.Focus(); return; } if (i == _rows.Count - 1) Add(); _rows[i + 1].Code.Focus(); } };
+            foreach (var t in new[] { r.Boxes, r.Qty, r.Price, r.Disc }) { t.GotFocus += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(t.SelectAll); t.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; int i = _rows.IndexOf(r); if (_lock) { if (i < _rows.Count - 1) _rows[i + 1].Price.Focus(); return; } if (i == _rows.Count - 1) Add(); _rows[i + 1].Code.Focus(); } }; }
         }
         return r;
     }

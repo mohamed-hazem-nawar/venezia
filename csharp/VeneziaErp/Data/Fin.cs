@@ -84,7 +84,7 @@ public static partial class Fin
     /// <summary>دقايق الخمول قبل الخروج الأوتوماتيك (زي البايثون: فاضي/غلط = 60، صفر = مقفول).</summary>
     public static string IdleKey => $"idle_user_{Session.Current?.Id}";
     /// <summary>اختيار المستخدم نفسه من «الملف الشخصي» الأول، ولو مااختارش يبقى إعداد البرنامج. 0 = مايقفلش (للمدير بس).</summary>
-    public static int IdleMinutes() { try { if (Session.Current is { } u && int.TryParse(Setting(IdleKey), out var m) && (m > 0 || u.IsAdmin)) return m; } catch { } return IdleDefault(); }
+    public static int IdleMinutes() { try { if (Session.Current is { } u) { if (int.TryParse(Setting(IdleKey), out var m) && (m > 0 || u.IsAdmin)) return m; if (u.IsAdmin) return 0; } } catch { } return IdleDefault(); }
     public static void SetMyIdle(string v) { if (Session.Current is not { } u) return; if (v != "" && (!int.TryParse(v, out var m) || m < 0 || m > 720)) throw new FinError("اختار مدة من القايمة"); if (v == "0" && !u.IsAdmin) throw new FinError("«مايقفلش» للمدير بس"); SetSetting(IdleKey, v); Audit("مدة القفل التلقائي", u.Username, v == "" ? "زي إعداد البرنامج" : v == "0" ? "مايقفلش" : v + " دقيقة", u.Username); }
     public static int IdleDefault() { try { var v = Setting("idle_logout_min", "120"); return v == "" ? 120 : int.TryParse(v, out var m) ? m : 120; } catch { return 120; } }
     public static void SetSetting(string key, string value) { using var s = new Sess(true); PutSetting(s, key, value); s.Commit(); }
