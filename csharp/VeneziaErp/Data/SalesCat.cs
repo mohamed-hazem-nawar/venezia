@@ -199,6 +199,10 @@ public static partial class Fin
         // ------------------------------------------------------------------ قائمة أسعار التصدير
         public static readonly (string K, string Label)[] Specs = { ("digital", "ديجيتال (لامع / مط / ديكور / فورم)"), ("heavy", "هيفي 12 مللي (H.D / H.W)"), ("laser", "ديجيتال قطع ليزر"), ("strips", "شرائح") };
         public static readonly (string K, string Label, string Def)[] Adds = { ("exp_add_dark", "أسود/كحلي", "0.50"), ("exp_add_red", "أحمر/موف", "0.85"), ("exp_add_laser", "ليزر", "0.20"), ("exp_second_diff", "الفرز الثاني أقل بـ", "0.20") };
+        /// <summary>زيادة مخصّصة للتسعير: اسم + شرط على لون البلاطة ونوعها + قيمة ($ للمتر). فاضي = أي. تنطبق فوق الزيادات الثابتة.</summary>
+        public sealed record CustomAdd(string Name, string Color, string Type, double Value);
+        public static List<CustomAdd> CustomAdds() { try { var s = Setting("exp_custom_adds"); return string.IsNullOrWhiteSpace(s) ? new() : System.Text.Json.JsonSerializer.Deserialize<List<CustomAdd>>(s) ?? new(); } catch { return new(); } }
+        public static void SaveCustomAdds(IEnumerable<CustomAdd> l) { using var s = new Sess(true); PutSetting(s, "exp_custom_adds", System.Text.Json.JsonSerializer.Serialize(l.ToList())); s.Commit(); }
         public sealed record Rule(string Sizes, string Spec, string Label, double First, double Second);
         static readonly Rule[] Seed = { new("60*30", "digital", "ديجيتال لامع + مط", 2.50, 2.30), new("60*20|60*14.5", "strips", "شرائح — ديجيتال لامع + فارمة + مط قطع ليزر", 2.90, 2.70), new("80*40", "digital", "ديجيتال لامع + مط", 2.70, 2.50), new("41.9*41.9", "heavy", "هيفي 12 مللي", 2.75, 2.55), new("50*50", "digital", "ديجيتال لامع + مط", 2.60, 2.40), new("60*60", "heavy", "هيفي 12 مللي", 2.80, 2.60), new("60*60", "laser", "ديجيتال قطع ليزر", 2.60, 2.40), new("120*60", "laser", "ديجيتال قطع ليزر", 3.65, 3.45) };
         static (double, double)? Dims(string z) { var n = Regex.Matches(z.Replace("،", "."), @"\d+(?:\.\d+)?").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).Take(2).OrderBy(x => x).ToArray(); return n.Length == 2 ? (n[0], n[1]) : null; }
@@ -213,16 +217,16 @@ public static partial class Fin
             using var s = new Sess(true); s.Exec("DELETE FROM export_price_rules"); for (int i = 0; i < l.Count; i++) Rule_(s, l[i], i); foreach (var (k, v) in add) PutSetting(s, k, v.ToString("0.0###", CultureInfo.InvariantCulture)); s.Commit(); Audit("قائمة أسعار التصدير", $"{l.Count} سطر", "", user);
         }
         /// <summary>سعر المتر بالدولار من القائمة — 0 لو مفيش قاعدة.</summary>
-        public static double UsdPrice(Row it, List<Rule>? rules = null, Dictionary<string, double>? sur = null)
+        public static double UsdPrice(Row it, List<Rule>? rules = null, Dictionary<string, double>? sur = null, List<CustomAdd>? custom = null)
         {
-            rules ??= Rules(); sur ??= AddsNow(); var d = Dims(it.S("size")); string sp = SpecOf(it), so = Services.CanonSorting(it.S("sorting")); if (d == null || so is not ("أول" or "ثاني")) return 0; var c = rules.Where(r => r.Sizes.Split('|').Any(z => Dims(z) == d)).ToList(); var u = c.FirstOrDefault(r => r.Spec == sp); double ex = 0;
+            rules ??= Rules(); sur ??= AddsNow(); custom ??= CustomAdds(); var d = Dims(it.S("size")); string sp = SpecOf(it), so = Services.CanonSorting(it.S("sorting")); if (d == null || so is not ("أول" or "ثاني")) return 0; var c = rules.Where(r => r.Sizes.Split('|').Any(z => Dims(z) == d)).ToList(); var u = c.FirstOrDefault(r => r.Spec == sp); double ex = 0;
             if (u == null && sp == "laser") { u = c.FirstOrDefault(r => r.Spec == "digital"); if (u != null) ex += sur["exp_add_laser"]; } if (u == null && c.Count == 1) u = c[0]; if (u == null) return 0; double b = so == "أول" ? u.First : u.Second != 0 ? u.Second : u.First - sur["exp_second_diff"]; string col = it.S("color");
-            if (new[] { "اسود", "أسود", "كحلي", "كحلى" }.Any(col.Contains)) ex += sur["exp_add_dark"]; else if (new[] { "احمر", "أحمر", "موف" }.Any(col.Contains)) ex += sur["exp_add_red"]; return Math.Round(b + ex, 4, MidpointRounding.ToEven);
+            if (new[] { "اسود", "أسود", "كحلي", "كحلى" }.Any(col.Contains)) ex += sur["exp_add_dark"]; else if (new[] { "احمر", "أحمر", "موف" }.Any(col.Contains)) ex += sur["exp_add_red"]; foreach (var ca in custom) { bool cm = ca.Color.Length == 0 || col.Contains(ca.Color); bool tm = ca.Type.Length == 0 || ($"{it.S("spec")} {it.S("name")}").Contains(ca.Type); if (cm && tm) ex += ca.Value; } return Math.Round(b + ex, 4, MidpointRounding.ToEven);
         }
         public static double ExportPrice(Row it) => it.D("price_usd") != 0 ? it.D("price_usd") : UsdPrice(it);
         public static (int Total, int Priced, List<Row> Missing) Coverage()
         {
-            var ru = Rules(); var su = AddsNow(); var l = Items(true).Where(i => Services.CanonSorting(i.S("sorting")) is "أول" or "ثاني").ToList(); var no = l.Where(i => UsdPrice(i, ru, su) == 0).ToList();
+            var ru = Rules(); var su = AddsNow(); var cu = CustomAdds(); var l = Items(true).Where(i => Services.CanonSorting(i.S("sorting")) is "أول" or "ثاني").ToList(); var no = l.Where(i => UsdPrice(i, ru, su, cu) == 0).ToList();
             return (l.Count, l.Count - no.Count, no.GroupBy(i => (Z: i.S("size") == "" ? "؟" : i.S("size"), P: i.S("spec") == "" ? "-" : i.S("spec"), S: i.S("sorting") == "" ? "-" : i.S("sorting"))).OrderByDescending(g => g.Count()).Take(60).Select(g => new Row { ["size"] = g.Key.Z, ["spec"] = g.Key.P, ["sorting"] = g.Key.S, ["n"] = (double)g.Count() }).ToList());
         }
         public static readonly string[] RuleHead = { "المقاس", "المواصفات", "الوصف", "أول ($)", "ثاني ($)" };
