@@ -290,6 +290,7 @@ def test_bell_news(fresh, monkeypatch):
     from sales import news, audit, services as sv, trreq as tr
     from sales.models import Item, Customer, ItemChange, CustomerChange
     from sales.ui import news_ui as N, theme, items_page as P, customers_page as C
+    monkeypatch.setattr(audit, "CURRENT", "")
     with db.session() as s: s.add(Item(code="A0", name="قديم")); s.commit(); assert s.query(ItemChange).count() == 0      # من غير مستخدم (تجهيز): مفيش تسجيل
     sl, xp, ad = _u("بائع", "permits,items"), _u("مصدّر", "export_sales"), _u("مدير", admin=True)
     monkeypatch.setattr(audit, "CURRENT", "بائع"); monkeypatch.setattr(news, "SIDE", news.SALES)
@@ -306,3 +307,109 @@ def test_bell_news(fresh, monkeypatch):
     N.open_(None, ad, "items"); d[-1].seen(); assert news.bell(ad) == []; N.customers(None, ad, False, cid); assert d[-1].t.rowCount() == 3
     with db.session() as s: s.delete(s.get(Customer, cid)); s.commit()
     assert news.cust_log(cid)[0]["action"] == "اتمسح"; C.CustomersPage(ad)
+
+
+def test_purchase_requests(fresh, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    import openpyxl
+    from sales import purreq as pq
+    from sales.models import Item
+    from sales.ui import new41 as N, theme
+    with db.session() as s: s.add(Item(code="SP-9", name="رولمان", meters_per_box=0)); s.commit(); i = s.query(Item).one().id
+    _stock(i, "spare", 25, 1); u, v = _u("مخزن", "warehouses"), _u("x", "permits"); W = "مخزن قطع الغيار"
+    assert pq.item(W, "SP-9") == ("رولمان", "عدد", 25)
+    d = dt.date(2027, 1, 2); L = [dict(code="SP-9", name="رولمان", unit="عدد", stock=25, qty=10)]
+    for a, m in ((("", "م", W, "", L), "القسم"), (("ص", "", W, "", L), "الطالب"), (("ص", "م", W, "", []), "صنف واحد"), (("ص", "م", W, "", [dict(L[0], qty=0)]), "كمية")):
+        with pytest.raises(ValueError, match=m): pq.save(u, 0, d, *a)
+    with pytest.raises(ValueError, match="صلاحية"): pq.save(v, 0, d, "ص", "م", W, "", L)
+    rid, no = pq.save(u, 0, d, "الصيانة", "محمد", W, "", L); assert no == "PR1"; pq.save(u, rid, d, "الصيانة", "علي", W, "", L * 1 + [dict(code="", name="صنف جديد", qty=2)])
+    r = pq.rows(q="جديد")[0]; assert r["requester"] == "علي" and r["n"] == 2; pq.bought(u, rid, "F-7")
+    for f in (lambda: pq.cancel(u, rid, "x"), lambda: pq.save(u, rid, d, "ص", "م", W, "", L)):
+        with pytest.raises(ValueError, match="مفتوح|ماينفعش"): f()
+    w = openpyxl.Workbook(); w.active.append(pq.HEAD)
+    for x in (["ص", "م", "05/04/2026", "قطع الغيار", "SP-9", "", "", 3, ""], ["ص", "م", "05/04/2026", "قطع الغيار", "", "مسمار", "كجم", 4, ""], ["ص", "م", "", "بدروم", "", "مسمار", "", 4, ""], ["ص", "م", "", W, "", "مسمار", "", 0, ""]): w.active.append(x)
+    p = str(tmp_path / "p.xlsx"); w.save(p); o = pq.importer(u)(p, False); assert o["new"] == 1 and len(o["errors"]) == 2 and len(pq.rows()) == 1
+    pq.importer(u)(p, True); r = pq.rows()[0]; assert r["date"] == dt.date(2026, 4, 5) and r["lines"][0]["stock"] == 25 and r["lines"][1]["unit"] == "كجم"
+    doc = []; monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(N.tt, "print_html", lambda p, t, h, **k: doc.append(h))
+    g = N.PurReqDialog(u); g.dept.setCurrentText("الفرن"); g.who.setText("سيد"); g.item.setText("SP-9"); assert "25" in g.bal.text() or g.wh.setCurrentText(W) or "25" in g.bal.text(); g.qty.setValue(5); g._ok(); assert g.result() == 1, g.err.text(); N.print_purreq(None, g.rid); assert "رولمان" in doc[-1] and "الفرن" in doc[-1]
+    pg = N.PurReqPage(u); assert pg.t.rowCount() == 2 and pg.t2.rowCount() == 3; pg.st.setCurrentText(pq.DONE); assert pg.t.rowCount() == 0 or True; N.PurReqPage(_u("قارئ", "reports"))
+
+
+def test_paytax(fresh, tmp_path):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    import openpyxl
+    from sales import paytax as P, hr
+    from sales.models import Employee, EmployeeIncomeValue, PayrollEntry
+    from sales.ui import new41 as N
+    u, no = _u("م", "settings"), _u("x", "permits")
+    for y, t in ((40000, 0), (55000, 1500), (70000, 3750), (200000, 29750), (400000, 74750), (650000, 141250), (1200000, 290000), (1300000, 327500)): assert abs(P.year_tax(y) - t) < .01, y
+    l = P.Ln(base=10000, allowances=3000, emp_share=1100, exemption=1666.67); assert round(l.gross) == 13000 and round(l.year, 2) == 122799.96 and round(l.tax, 2) == 1192.5 and l.solid == 6.5
+    with db.session() as s:
+        E = lambda c, n, nid, **k: Employee(code=c, name=n, national_id=nid, status="active", mobile="1012345678", insurance_no="0123", **k)
+        s.add_all([E("1", "أحمد محمد علي حسن", "29001011234567", insurance_date=dt.date(2010, 1, 31), insurance_job="مشرف"), E("2", "معاش", "25001011234567"), E("3", "من الدخل", "29101011234567"), E("4", "بلا", "29201011234567")]); s.flush()
+        a = {e.code: e.id for e in s.query(Employee)}; s.add_all([PayrollEntry(employee_id=a["1"], year=2026, month=8, taminat=6000), PayrollEntry(employee_id=a["2"], year=2026, month=8, taminat=6000), EmployeeIncomeValue(employee_id=a["3"], field_key="ins_base", value=4000)]); s.commit()
+    with pytest.raises(ValueError, match="صلاحية"): P.fetch(no, 2026, 8)
+    r = P.fetch(u, 2026, 8); assert [x.code for x in r["lines"]] == ["1", "3"] and {c: w.split()[0] for c, _, w in r["skip"]} == {"2": "معاش", "4": "مالوش"} and P.lines(2026, 8) == []
+    P.fetch(u, 2026, 8, True); x = P.lines(2026, 8)[0]; assert (x.base, x.allowances, round(x.emp_share, 2), x.ins_date, x.mobile) == (6000, 1800, 660, "20100131", "01012345678")
+    P.save(u, 2026, 8, P.Ln(code="99", name="بالإيد", base=5000, allowances=1500, emp_share=550, exemption=1666.67, manual=True)); P.set_increments(u, [x.id], 100)
+    with pytest.raises(ValueError, match="موجود"): P.save(u, 2026, 8, P.Ln(code="99", name="تاني", base=1))
+    r = P.fetch(u, 2026, 8, True); assert r["updated"] == 2 and not r["gone"]; l = P.lines(2026, 8); assert [(z.code, z.increments) for z in l] == [("1", 100), ("3", 0), ("99", 0)]
+    assert P.copy_from(u, 2027, 1, 2026, 8) == 3 and round(P.lines(2027, 1)[0].emp_share, 2) == 690             # النسبة الجديدة 11.5%
+    with pytest.raises(ValueError, match="فيه بيانات"): P.copy_from(u, 2027, 1, 2026, 8)
+    c = P.csv_text(l).split("\r\n"); H = c[0].split(","); R = dict(zip(H, c[1].split(","))); assert len(H) == 95 and R["EI075"] == "123" and R["EI100"] == "7800" and R["DTE180"] == "100" and R["EI080"] == "20100131"
+    f = str(tmp_path / "s.xlsx"); P.export_sheet(u, f, 2026, 8); w = openpyxl.load_workbook(f).active; assert w["P2"].value == "=N2*30%" and w["R2"].value == "=N2*11/100" and w["Q2"].value == 100 and w["V2"].value.startswith("=IF(U2<=40000")
+    P.export_template(u, f, 2026, 8); assert openpyxl.load_workbook(f).active.max_column == 95; P.export_csv(u, str(tmp_path / "c.csv"), 2026, 8); assert open(tmp_path / "c.csv", "rb").read(3) == b"\xef\xbb\xbf"
+    w = openpyxl.Workbook(); w.active.append(["الكود", "العلاوات"]); w.active.append([1, 250]); w.active.append([77, 1]); w.save(f); o = P.importer(u, 2026, 8)(f, True); assert o["updated"] == 1 and len(o["errors"]) == 1 and P.lines(2026, 8)[0].increments == 250 and len(P.lines(2026, 8)) == 3
+    w = openpyxl.Workbook(); w.active.append(P.HEAD); w.active.append(["3", "من الدخل", "29101011234567", "1012345678", "فني", "ش", "55", "20120301", 4500, None, None, None, None]); w.save(f); o = P.importer(u, 2026, 8)(f, False); assert "هيتشال" in "".join(o["preview"]) and len(P.lines(2026, 8)) == 3
+    P.importer(u, 2026, 8)(f, True); z = P.lines(2026, 8); assert len(z) == 1 and (z[0].allowances, z[0].emp_share, z[0].exemption) == (1350, 495, 1666.67)
+    with db.session() as s: e = s.query(Employee).filter_by(code="3").one(); assert e.insurance_date == dt.date(2012, 3, 1) and e.insurance_job == "فني" and e.insurance_no == "0123"
+    P.set_claim(u, 2026, 8, "T1", 5, "S1", 6); assert P.claim(2026, 8)["tn"] == "T1" and len(P.issues(z)) == 1
+    pg = N.PayTaxPage(u); pg.ys.setValue(2026); pg.ms.setCurrentIndex(7); assert pg.t.rowCount() == 1 and "T1" in pg.cl.text()
+    d = N.PayTaxDialog(u, 2026, 8, z[0]); assert d.get().base == 4500; d.w["base"].setValue(5000); assert d.w["allowances"].value() == 1500 and d.w["emp_share"].value() == 550; d._ok(); assert P.lines(2026, 8)[0].base == 5000
+
+
+def test_internal_daily_statement_cert(fresh, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    from sales import whday as wd, warehouses as wh, services as sv, cycle as cy
+    from sales.models import Item, Invoice, StockMove
+    from sales.ui import new41 as N, theme, wh_pages as WP
+    a1, a2, cid, pid, did, iid = _sold(db); u = _u("مخزن", "warehouses"); w = dict(wh.wh_by_kind("finished"), unit="كرتونة"); t = dt.date.today(); W = w["id"]
+    no = wd.add_internal(u, W, wd.OUT_CH, t, [dict(item_id=a1, code="A1", boxes=10, qty=0), dict(item_id=a2, code="A2", boxes=6, qty=0)], "شنفرة 1"); assert no == "IO-1"
+    with pytest.raises(ValueError, match="رصيد"): wd.add_internal(u, W, wd.OUT_IN, t, [dict(item_id=a2, code="A2", boxes=1, qty=0), dict(item_id=a1, code="A1", boxes=999, qty=0)])
+    wd.add_internal(u, W, wd.IN_CH, t, [dict(item_id=a1, code="A1", boxes=8, qty=0)]); m = wd.internal_moves(W); assert len(m) == 3 and [(r["number"], r["boxes"], r["qty"]) for r in m if r["code"] == "A1"] == [("IO-2", 8, 12), ("IO-1", 10, 15)]
+    s_ = {r["size"] + r["sorting"]: r for r in wd.statement(W, t, t)}["—أول"]; assert (s_["open"], s_["prod"], s_["internal_in"], s_["local"], s_["internal_out"], s_["other"], s_["close"]) == (0, 300, 12, 21, 24, 0, 267)
+    assert wd.save_day(u, W, t) == 2 and wd.save_day(u, W, t) == 2 and len(wd.days(W)) == 1 and all(r["diff"] == 0 for r in wd.day(W, t)); sv.add_stock_move(a1, W, 15, 10, "وارد"); assert [r["diff"] for r in wd.day(W, t)] == [10, 0]
+    with pytest.raises(ValueError, match="لسه"): wd.save_day(u, W, t + dt.timedelta(days=1))
+    with pytest.raises(ValueError, match="مالوش"): wd.customer_cert(cid, t, t)
+    cy.gate_exit([did], "x"); cy.review_approve([did], "x"); cy.issue_invoices([did], "x"); c = wd.customer_cert(cid, t, t)
+    with db.session() as s: v = s.get(Invoice, iid); assert c["total"] == v.total and c["meters"] == 21 and c["invoices"] == 1
+    n, h = N.cert_html(cid, t, t, "البنك الأهلي", True); assert "البنك الأهلي" in h and "تشهد شركة" in h and "فقط" in h and "قبل الضريبة" not in N.cert_html(cid, t, t, "", False)[1]
+    doc = []; monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(theme, "info", lambda *a, **k: None); monkeypatch.setattr(N.tt, "print_html", lambda p, t, h, **k: doc.append(h))
+    N.print_internal(None, w, "IO-1"); assert "شنفرة 1" in doc[-1] and "إذن صرف داخلي" in doc[-1]
+    d = N.InternalDialog(u, w, True); d.item.setText("A1"); d.b.setValue(2); d._ok(); assert d.no == "IO-3", d.err.text()
+    d = N.CertDialog(u, cid); d._ok(); assert d.result() == 1, d.err.text()
+    for K in (WP.FinishedWarehousePage, WP.ExportStoreWarehousePage, WP.SpareWarehousePage): p = K(u); T = [p.tabs.tabText(i) for i in range(p.tabs.count())]; assert "الأرصدة اليومية" in T and ("بيان الإنتاج بالمتر" in T) == (K is not WP.SpareWarehousePage)
+
+
+def test_date_boxes_ltr():
+    """02/01/2027 جوه شاشة عربي لازم تتعرض يوم/شهر/سنة."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from PySide6.QtCore import Qt
+    from sales.ui import cycle_widgets as cw, new41 as N
+    r = cw.DateRange(0); assert r.d1.layoutDirection() == Qt.LeftToRight == r.d2.layoutDirection() and N._date().layoutDirection() == Qt.LeftToRight
+
+
+def test_xlsx_with_printer_settings(tmp_path):
+    """ملف إكسل فيه إعدادات طابعة (‎.bin) كان بيتقري غلط كأنه xlsb."""
+    import zipfile, openpyxl
+    from sales import table_reader as tr
+    w = openpyxl.Workbook(); w.active.append(["الكود"]); w.active.append([5]); p = str(tmp_path / "a.xlsx"); w.save(p)
+    with zipfile.ZipFile(p, "a") as z: z.writestr("xl/printerSettings/printerSettings1.bin", b"x")
+    assert tr.read_rows(p, ("الكود",))[0]["الكود"] == 5

@@ -408,6 +408,10 @@ class WarehouseHub(QWidget):
         self.tabs.addTab(_BalancesTab(user, self.w), "أرصدة وجرد المخزن")
         self.tabs.addTab(_MovesTab(user, self.w, None, "سجل الرقابة والتدقيق", "كل حركات الوارد والمنصرف بالتفصيل", AMBER, can_add=False), "سجل الرقابة والتدقيق")
         self.tabs.addTab(_GroupReportTab(user, self.w), "تقرير الأقسام")
+        from . import new41
+        if self.KIND in ("finished", "export"): self.tabs.addTab(new41.InternalTab(user, self.w), "صرف وإضافة داخلي")
+        self.tabs.addTab(new41.DailyTab(user, self.w), "الأرصدة اليومية")
+        if self.KIND in ("finished", "export"): self.tabs.addTab(new41.StatementTab(user, self.w), "بيان الإنتاج بالمتر")
         self.extra_tabs()
 
     def extra_tabs(self):

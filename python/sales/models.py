@@ -2,7 +2,7 @@
 كل النصوص Unicode (NVARCHAR على SQL Server) عشان العربي يتخزن صح."""
 from __future__ import annotations
 import datetime as dt
-from sqlalchemy import Unicode as String, UnicodeText, Integer, Float, Boolean, Date, DateTime, ForeignKey
+from sqlalchemy import Unicode as String, UnicodeText, Integer, Float, Boolean, Date, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects import mssql
 
 # نص طويل: NVARCHAR(max) على SQL Server (مش NTEXT القديم)
@@ -1372,3 +1372,71 @@ class CustomerChange(Base):
     old_value: Mapped[str] = mapped_column(String(300), default="")
     new_value: Mapped[str] = mapped_column(String(300), default="")
     user: Mapped[str] = mapped_column(String(60), default="")
+
+
+class PurchaseRequest(Base):
+    """طلب شراء: ورقة داخلية — فاتورة المشتريات مش مستنياه ولا بتتوقف عليه."""
+    __tablename__ = "purchase_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    dept: Mapped[str] = mapped_column(String(100), default="")
+    requester: Mapped[str] = mapped_column(String(100), default="")
+    wh: Mapped[str] = mapped_column(String(80), default="")
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(20), default="")
+    done_ref: Mapped[str] = mapped_column(String(60), default="")
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[str] = mapped_column(String(60), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class PurchaseRequestLine(Base):
+    __tablename__ = "purchase_request_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(Integer, index=True)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    unit: Mapped[str] = mapped_column(String(30), default="")
+    stock: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    notes: Mapped[str] = mapped_column(String(200), default="")
+
+
+class PayTaxLine(Base):
+    """ملف ضريبة المرتبات الشهري (على الأجر التأميني بس) — مالوش علاقة بالمرتبات."""
+    __tablename__ = "paytax_lines"
+    __table_args__ = (UniqueConstraint("year", "month", "code"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year: Mapped[int] = mapped_column(Integer)
+    month: Mapped[int] = mapped_column(Integer)
+    code: Mapped[str] = mapped_column(String(30), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    national_id: Mapped[str] = mapped_column(String(20), default="")
+    mobile: Mapped[str] = mapped_column(String(20), default="")
+    ins_job: Mapped[str] = mapped_column(String(150), default="")
+    company: Mapped[str] = mapped_column(String(150), default="")
+    ins_no: Mapped[str] = mapped_column(String(20), default="")
+    ins_date: Mapped[str] = mapped_column(String(10), default="")
+    base: Mapped[float] = mapped_column(Float, default=0)
+    allowances: Mapped[float] = mapped_column(Float, default=0)
+    increments: Mapped[float] = mapped_column(Float, default=0)
+    emp_share: Mapped[float] = mapped_column(Float, default=0)
+    exemption: Mapped[float] = mapped_column(Float, default=0)
+    manual: Mapped[bool] = mapped_column(Boolean, default=False)
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class DailyBalance(Base):
+    """أرصدة المخزن المحفوظة كل يوم."""
+    __tablename__ = "daily_balances"
+    __table_args__ = (UniqueConstraint("date", "warehouse_id", "item_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[dt.date] = mapped_column(Date)
+    warehouse_id: Mapped[int] = mapped_column(Integer)
+    item_id: Mapped[int] = mapped_column(Integer)
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)

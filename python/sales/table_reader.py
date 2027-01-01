@@ -280,7 +280,7 @@ def _sniff(path):
             with zipfile.ZipFile(path) as z: names = z.namelist()
         except zipfile.BadZipFile: return "text"
         if "content.xml" in names and "mimetype" in names: return "ods"
-        if any(n.endswith(".bin") and n.startswith("xl/") for n in names): return "xlsb"
+        if "xl/workbook.bin" in names: return "xlsb"
         return "xlsx"
     if head.startswith(b"\xd0\xcf\x11\xe0"): return "xls"
     low = head.lower().lstrip()

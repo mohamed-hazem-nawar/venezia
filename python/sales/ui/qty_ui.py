@@ -51,7 +51,7 @@ class QtyDialog(QDialog):
     def __init__(self, user, news=False, parent=None):
         super().__init__(parent); self.user = user; self.news = news; self.setLayoutDirection(Qt.RightToLeft); self.resize(1280, 560); v = QVBoxLayout(self)
         self.setWindowTitle("كميات اتعدّلت في فواتير" if news else "تعديلات كميات الفواتير (آخر 60 يوم)")
-        self.t = cw.table(["الوقت", "الإذن", "الفاتورة", "العميل", "الكود", "كانت", "بقت", "الفرق", "مين عدّل", "السبب", "المخزن", "المدير"], (125, 80, 80, 170, 120, 70, 70, 70, 95, 160, 170, 150), multi=False); v.addWidget(self.t, 1)
+        self.t = cw.table(["الوقت", "الإذن", "الفاتورة", "العميل", "الكود", "كانت", "بقت", "الفرق", "مين عدّل", "السبب", "المخزن", "المدير"], (175, 80, 85, 170, 120, 70, 70, 70, 95, 160, 170, 150), multi=False); v.addWidget(self.t, 1)
         h = QHBoxLayout(); B = lambda s, k, f: h.addWidget(theme.btn(s, k, lambda: self.run(f))); B("🖨 ورقة التعديل", "", lambda r: print_paper(self, r["delivery_id"]))
         if sv.has_perm(user, "warehouse_issue") or sv.has_perm(user, "delivery_review"): B("📦 تأكيد الكمية (المخزن — اختياري)", "gold", self.settle)
         if user.is_admin: B("✓ المدير: موافق", "green", lambda r: (qr.manager(user, [r["delivery_id"]], True), self.load())); B("✗ المدير: رفض", "danger", self.refuse)

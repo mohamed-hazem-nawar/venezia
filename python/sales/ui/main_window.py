@@ -47,6 +47,7 @@ from .returns_page import ReturnsPage
 from .wh_pages import (FinishedWarehousePage, SpareWarehousePage, CartonWarehousePage,
                        PackagingWarehousePage, RawWarehousePage, OilsWarehousePage, AllWarehousesPage)
 from .transfer_ui import WarehouseTransferPage
+from .new41 import PayTaxPage, PurReqPage
 from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
@@ -325,6 +326,7 @@ NAV = [
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"),
                  ("المخازن (كل المخازن)", "box"),
+                 ("طلبات الشراء", "report"),
                  ("تحويل بين المخازن", "box"),
                  ("إدارة المخازن", "box")]),
     ("الإدارة المالية والحسابات", [("شجرة التوجيه الحسابي", "report"), ("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("توجيهات صادر الصندوق", "report"), ("الموافقة على تصاريح الصرف", "approve"), ("الرقابة والتدقيق", "report"), ("الأستاذ العام", "report"), ("ميزان المراجعة", "report"), ("قائمة الدخل", "report"), ("المركز المالي", "report"), ("الأصول الثابتة والإهلاك", "box"), ("قيود اليومية", "report"), ("يومية حركة الخزينة", "wallet"),
@@ -363,7 +365,7 @@ NAV = [
     ("عهد تكنولوجيا المعلومات", [("عهد تكنولوجيا المعلومات", "box")]),
     ("العيادة والخدمات الطبية", [("العيادة والخدمات الطبية", "plus")]),
     ("مكتب الأمن", [("بيان دخول الموظفين (حضور)", "users2"), ("ضبط ماكينة الحضور والانصراف", "settings"), ("تسجيل عودة إذون الخروج", "logout"), ("اعتماد خروج الشحنات", "gate"), ("بيان منصرف مكتب أمن البوابة", "truck"), ("سيارات التصدير بالدول (خروج)", "globe")]),
-    ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
+    ("الضرائب", [("الفواتير الإلكترونية", "send"), ("ملف ضريبة المرتبات", "tax"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("الحقول الإضافية", "settings"), ("المحذوفات", "archive"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
 ]
 
@@ -471,7 +473,7 @@ class MainWindow(QMainWindow):
                    "ورديات الموظفين": c("hr", "settings"), "التقرير الشامل": c("hr", "reports", "settings"),
                    "مراسلات الموظفين (QR)": c("hr", "settings"), "عهد تكنولوجيا المعلومات": c("hr", "settings"),
                    "العيادة والخدمات الطبية": c("hr", "settings"), "الاستحقاقات": c("settings"), "الجزاءات والتلفيات": c("settings"), "التميز الشهري": c("settings"), "المرتب الشهري": c("settings"),
-                   "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "الملف الشخصي": True, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
+                   "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "الملف الشخصي": True, "التقارير": sv.can(user, "reports") or inv_ok, "ملف ضريبة المرتبات": c("settings", "reports"), "طلبات الشراء": c("warehouses", "reports", "settings"), "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الحقول الإضافية": sv.can(user, "settings"), "المحذوفات": c("trash_view", "trash_restore"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
@@ -490,7 +492,7 @@ class MainWindow(QMainWindow):
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "دليل أصناف التصدير": ExportItemsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "المخازن (كل المخازن)": AllWarehousesPage,
                    "اعتماد خروج الشحنات": SecurityPage, "تسجيل عودة إذون الخروج": GateReturnPage, "بيان دخول الموظفين (حضور)": GateAttendancePage, "ضبط ماكينة الحضور والانصراف": GateMachinePage, "بيان منصرف مكتب أمن البوابة": SecurityDispatchPage, "سيارات التصدير بالدول (خروج)": ExportCarsPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
-                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "المحذوفات": TrashPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
+                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "ملف ضريبة المرتبات": PayTaxPage, "طلبات الشراء": PurReqPage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "المحذوفات": TrashPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "سجل الإنذارات والجزاءات": WarningsPage, "الشهادات والمستخرجات": CertificatesPage, "كشوف وبطاقات": SheetsBadgesPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
                    "تسجيل كروت الموظفين": CardRegistrationPage,
                    "محطة الحضور (الكارت)": AttendanceKioskPage, "نسيان ضرب الكارت": CardMissPage, "من بالداخل الآن": LivePresencePage,

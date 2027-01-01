@@ -1546,6 +1546,11 @@ def legal_pension_age(on_date):
     return age
 
 
+def pension_on(national_id):
+    """تاريخ المعاش من الرقم القومي (None لو الرقم مش سليم)."""
+    return pension_for(nid_birthdate(national_id))[1]
+
+
 def pension_for(birthdate):
     """سن وتاريخ خروج الموظف على المعاش حسب الجدول التدريجي (يعتمد على تاريخ بلوغه السن)."""
     if not birthdate:

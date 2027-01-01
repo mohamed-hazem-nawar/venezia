@@ -156,7 +156,7 @@ class RequestsDialog(QDialog):
     def __init__(self, user, news=False, parent=None):
         super().__init__(parent); self.user = user; self.news = news; self.changed = False; self.setLayoutDirection(Qt.RightToLeft)
         self.setWindowTitle("طلبات تحويل بين المخازن" if news else "طلبات التحويل (آخر 60 يوم)"); self.resize(1280, 560); v = QVBoxLayout(self)
-        self.t = cw.table(["الطلب", "الحالة", "من ← إلى", "الوقت", "الأصناف (كرتونة)", "الإجمالي", "السبب", "طلبه", "المبيعات المحلية", "التصدير"], (70, 190, 190, 120, 220, 80, 150, 90, 130, 130), multi=False); v.addWidget(self.t, 1)
+        self.t = cw.table(["الطلب", "الحالة", "من ← إلى", "الوقت", "الأصناف (كرتونة)", "الإجمالي", "السبب", "طلبه", "المبيعات المحلية", "التصدير"], (110, 180, 190, 150, 200, 90, 140, 90, 150, 130), multi=False); v.addWidget(self.t, 1)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:bold"); h = QHBoxLayout()
         B = lambda s, k, f: h.addWidget(theme.btn(s, k, lambda: self.run(f)))
         B("🖨 ورقة التحويل", "", lambda r: print_request(self, r["id"]))

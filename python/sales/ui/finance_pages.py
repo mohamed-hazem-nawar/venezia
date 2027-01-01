@@ -767,7 +767,9 @@ class CustomerStatementPage(QWidget):
         b.addWidget(QLabel("العميل")); b.addWidget(self.cust); self.dr = cw.DateRange(90, on_change=self.reload); b.addWidget(self.dr)
         b.addWidget(theme.btn("عرض", "primary", self.reload)); b.addStretch()
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كشف الحساب")))
-        b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "كشف حساب العميل", self.cust.currentText()))); v.addLayout(b)
+        b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "كشف حساب العميل", self.cust.currentText())))
+        from .new41 import CertDialog
+        b.addWidget(theme.btn("📜 شهادة مسحوبات", "", lambda: CertDialog(self.user, self.cust.currentData(), self).exec())); v.addLayout(b)
         self.cust.currentIndexChanged.connect(self.reload)
         self.t = cw.table(["التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"], (110, 100, 300, 120, 120, 130), multi=True)
         v.addLayout(cw.view_tools(self, self.t, "كشف حساب العميل")); v.addWidget(self.t, 1); self.lbl = theme.hint(""); v.addWidget(self.lbl)
