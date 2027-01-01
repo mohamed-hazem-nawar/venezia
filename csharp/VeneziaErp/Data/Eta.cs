@@ -209,7 +209,7 @@ public static partial class Fin
         /// <summary>رسايل المصلحة المعروفة بالعربي، والنص الأصلي بعدها.</summary>
         public static string ArErr(string e)
         {
-            if (e == "") return e; string h = e.Contains("Issuance date time value is out of the range", StringComparison.OrdinalIgnoreCase) ? "تاريخ الفاتورة أقدم من المدة المسموح فيها بالإرسال — شغّل «📅 إرسال بتاريخ اليوم» وابعتها تاني" : e.Contains("identical to a previous payload", StringComparison.OrdinalIgnoreCase) ? "المصلحة مابتقبلش نفس الفاتورة مرتين في 10 دقايق" : ""; return h == "" ? e : $"{h} [{e}]";
+            if (e == "") return e; string h = e.Contains("Issuance date time value is out of the range", StringComparison.OrdinalIgnoreCase) ? "تاريخ الفاتورة أقدم من المدة المسموح فيها بالإرسال — شغّل «📅 إرسال بتاريخ اليوم» وابعتها تاني" : e.Contains("identical to a previous payload", StringComparison.OrdinalIgnoreCase) ? "المصلحة مابتقبلش نفس الفاتورة مرتين في 10 دقايق" : e.Contains("TaxpayerProfile", StringComparison.OrdinalIgnoreCase) ? "الرقم الضريبي للعميل مش متسجل عند المصلحة — راجعه في بيانات العميل" : ""; return h == "" || e.StartsWith(h) ? e : $"{h} [{e}]";
         }
         /// <summary>الفواتير اللي المصلحة قالت «استنى» عليها: بترجع للانتظار وماتتبعتش قبل ميعادها.</summary>
         static readonly System.Collections.Concurrent.ConcurrentDictionary<long, DateTime> _hold = new();
@@ -238,7 +238,7 @@ public static partial class Fin
         }
         public static int Refresh(Acc s, Action<string> log)
         {
-            List<Row> l; using (var w = new Sess()) l = Rs(w, "id:i number uuid", "SELECT id,number,eta_uuid FROM invoices WHERE eta_status='Submitted' AND eta_env=@e AND eta_uuid<>'' ORDER BY id" + Top(50), ("e", s.Env)); if (l.Count == 0) return 0; using var api = new Api(s); var res = new Dictionary<long, Rs_>(); foreach (var r in l) { var (st, err) = api.Status(r.S("uuid")); if (st is "Valid" or "Invalid" or "Cancelled" or "Rejected") { res[r.L("id")] = new() { Status = st, Err = err }; log($"{r.S("number")}: {st} {err}".Trim()); } } if (res.Count > 0) SaveRes(res, s.Env); return res.Count;
+            List<Row> l; using (var w = new Sess()) l = Rs(w, "id:i number uuid", "SELECT id,number,eta_uuid FROM invoices WHERE eta_status='Submitted' AND eta_env=@e AND eta_uuid<>'' ORDER BY id" + Top(50), ("e", s.Env)); if (l.Count == 0) return 0; using var api = new Api(s); var res = new Dictionary<long, Rs_>(); foreach (var r in l) { var (st, err) = api.Status(r.S("uuid")); if (st is "Valid" or "Invalid" or "Cancelled" or "Rejected") { err = ArErr(err); res[r.L("id")] = new() { Status = st, Err = err }; log($"{r.S("number")}: {st} {err}".Trim()); } } if (res.Count > 0) SaveRes(res, s.Env); return res.Count;
         }
         public static int Pending() { using var s = new Sess(); return (int)s.Num("SELECT COUNT(*) FROM invoices WHERE eta_status IN(@q,'Submitted')", ("q", Queued)); }
 

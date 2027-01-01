@@ -29,7 +29,7 @@ public static class HrPrint
 
     public static string Payslip(long id)
     {
-        var (e, v, inc) = Fin.Hd.IncomeOne(id); double V(string k) => v.GetValueOrDefault(k); string R(double x, string l) => $"<tr><td class='n'>{M(x)}</td><td>{E(l)}</td></tr>"; double ded = V("deductions"), tax = ded - V("ins_emp") - V("zamala") - V("prev_period");
+        var (e, v, inc) = Fin.Hd.IncomeOne(id); double V(string k) => v.GetValueOrDefault(k); string R(double x, string l) => $"<tr><td>{E(l)}</td><td class='n'>{M(x)}</td></tr>"; double ded = V("deductions"), tax = ded - V("ins_emp") - V("zamala") - V("prev_period");
         string Sh(string p) => string.Concat(new[] { "الأولى", "الثانية", "الثالثة" }.Select((n, i) => $"<tr><td>{n}</td><td class='n'>{M(V($"{p}v{i + 1}"))}</td><td class='n'>{M(V($"{p}t{i + 1}"))}</td><td class='n'>{M(V($"{p}n{i + 1}"))}</td></tr>"));
         return Save($"إيصال مفردات الدخل {e.S("code")}", Tpl("payslip", E(e.S("code")), E(e.S("name")), E(e.S("form_emp")), E(e.S("job")), D(e.Dt("hire_date")), E(e.S("national_id")), E(e.S("insurance_no")), E(Mob(e)), E(e.S("marital")), R(V("ins_emp"), "تأمينات") + R(tax, "ضرائب") + R(V("zamala"), "زمالة") + R(V("prev_period"), "مدة سابقة"), M(ded),
             string.Concat(inc.Select(x => R(V(x.Key), x.Key == "other_rcpt" ? "إيصالات خارجية" : x.Label))), M(V("gross")), M(V("ex_shamel")), Sh("ex_"), M(V("tk_shamel")), Sh("tk_"), M(V("net")), Tafqeet.Of(V("net"), "EGP")));
@@ -40,7 +40,7 @@ public static class HrPrint
     public static string Gov(long id, string dest, string addr)
     {
         var (e, v, _) = Fin.Hd.IncomeOne(id); double V(string k) => v.GetValueOrDefault(k); var (g, tax, net) = GovSums(v); var (_, sex, age) = Fin.Hd.Nid(e.S("national_id"));
-        string R(string l, double x, bool b = false) { string st = b ? "font-weight:bold;background:#FBF6EC" : ""; return $"<tr><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:center;width:36%;{st}'>{M(x)}</td><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:right;{st}'>{l}</td></tr>"; }
+        string R(string l, double x, bool b = false) { string st = b ? "font-weight:bold;background:#FBF6EC" : ""; return $"<tr><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:right;{st}'>{l}</td><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:center;width:36%;{st}'>{M(x)}</td></tr>"; }
         return Save($"شهادة مرتب {e.S("code")}", Tpl("gov", E(e.S("code")), E(e.S("name")), "مدينة 6 أكتوبر - المنطقة الصناعية الرابعة - قطعة 69-70", "10066", "200315234", E(e.S("insurance_job") != "" ? e.S("insurance_job") : e.S("job")), E(e.S("form_emp")), E(e.S("insurance_no")), E(e.S("national_id")), D(e.Dt("hire_date")), E(Mob(e)), sex == "أنثى" ? "👩" : "👨", sex, age?.ToString() ?? "",
             R("الشامل", V("shamel")), R("الأداء + بدلات", V("adaa") + V("tamayoz")), R("حافز + انتظام + أرباح", V("arbah")), R("إجمالي الدخل", g, true), "<tr><td colspan='2' style='background:#C79A3A;color:#fff;font-weight:bold;text-align:center;padding:5px'>يخصم منه</td></tr>", R("حصة تأمين العامل", V("ins_emp")), R("ضرائب مستحقة", tax), R("صندوق زمالة", V("zamala")), R("مدة سابقة", V("prev_period")), R("صافي الأجر المنصرف", net, true),
             Tafqeet.Of(net, "EGP"), E(addr == "" ? e.S("address") : addr), E(dest == "" ? "—" : dest), Fin.Today.ToString("yyyy / MM / dd")));
