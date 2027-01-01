@@ -85,7 +85,7 @@ def moves_list(part_id=None, d1=None, d2=None, direction="") -> list[dict]:
         if d1: st = st.where(SparePartMove.date >= d1)
         if d2: st = st.where(SparePartMove.date <= d2)
         if direction: st = st.where(SparePartMove.direction == direction)
-        return [dict(number=m.number, date=str(m.date), code=p.code, name=p.name, direction=m.direction,
+        return [dict(number=m.number, date=f"{m.date:%d/%m/%Y}" if m.date else "", code=p.code, name=p.name, direction=m.direction,
                      qty=_r2(m.qty), unit=p.unit, party=(m.supplier or m.recipient), ref=m.ref, reason=m.reason,
                      by=m.created_by) for m, p in s.execute(st.limit(2000))]
 

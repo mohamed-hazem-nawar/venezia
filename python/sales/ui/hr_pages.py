@@ -309,8 +309,8 @@ class EmployeeDirectoryPage(QWidget):
             self.t.setItem(i, 5, _cell(e.form_emp))
             self.t.setItem(i, 6, _cell(e.job))
             self.t.setItem(i, 7, _cell(e.insurance_job))
-            self.t.setItem(i, 8, _cell(e.hire_date.strftime("%Y-%m-%d") if e.hire_date else ""))
-            self.t.setItem(i, 9, _cell(e.hire_date_old.strftime("%Y-%m-%d") if e.hire_date_old else ""))
+            self.t.setItem(i, 8, _cell(e.hire_date.strftime("%d/%m/%Y") if e.hire_date else ""))
+            self.t.setItem(i, 9, _cell(e.hire_date_old.strftime("%d/%m/%Y") if e.hire_date_old else ""))
             self.t.setItem(i, 10, _cell(e.national_id))
             self.t.setItem(i, 11, _cell(e.insurance_no))
             self.t.setItem(i, 12, _cell(e.insurance_date.strftime("%d/%m/%Y") if e.insurance_date else ""))
@@ -426,7 +426,7 @@ class EmployeeDialog(QDialog):
         self.hire_old = _opt_date(); f.addRow("تاريخ التعيين القديم", self.hire_old)
         self.shift = QComboBox(); self.shift.addItems(list(hr.SHIFTS.keys())); f.addRow("الوردية", self.shift)
         self.contract = QComboBox(); self.contract.addItems(["عقد", "بدون"]); f.addRow("عقد / بدون", self.contract)
-        self.contract_end = QDateEdit(); self.contract_end.setCalendarPopup(True); self.contract_end.setDisplayFormat("yyyy-MM-dd")
+        self.contract_end = QDateEdit(); self.contract_end.setCalendarPopup(True); self.contract_end.setDisplayFormat("dd/MM/yyyy")
         self.contract_end.setMinimumDate(QDate(2000, 1, 1)); self.contract_end.setSpecialValueText("— بدون تاريخ —")
         self.contract_end.setDate(self.contract_end.minimumDate()); f.addRow("تاريخ انتهاء العقد", self.contract_end)
         self.nat = QLineEdit(); f.addRow("الرقم القومي", self.nat)
@@ -550,7 +550,7 @@ class EmployeeDialog(QDialog):
         nid = self.nat.text().strip()
         b = hr.nid_birthdate(nid); g = hr.nid_gender(nid); a = hr.age_from_nid(nid)
         if b:
-            self.derived.setText(f"النوع: {g or '—'}  •  تاريخ الميلاد: {b:%Y-%m-%d}  •  السن: {a} سنة")
+            self.derived.setText(f"النوع: {g or '—'}  •  تاريخ الميلاد: {b:%d/%m/%Y}  •  السن: {a} سنة")
         else:
             self.derived.setText("— اكتب رقم قومي صحيح لعرض النوع والسن —")
 
@@ -841,7 +841,7 @@ class EmployeeEffectsPage(QWidget):
         rows = self.rows = hr.cycle_rows(self.emp_id, y, m)
         s1, s2 = hr.cycle_bounds(y, m)
         recorded = sum(1 for r in rows if r["effect"])
-        self.cycle_lbl.setText(f"📋 سجل مؤثرات دورة شهر {m}/{y}  (من {s1.strftime('%Y-%m-%d')} إلى {s2.strftime('%Y-%m-%d')})"
+        self.cycle_lbl.setText(f"📋 سجل مؤثرات دورة شهر {m}/{y}  (من {s1.strftime('%d/%m/%Y')} إلى {s2.strftime('%d/%m/%Y')})"
                                f"   —   {recorded} يوم مسجّل من {len(rows)}")
         self._fill_rows(rows)
 
@@ -856,7 +856,7 @@ class EmployeeEffectsPage(QWidget):
             d1, d2 = d2, d1
         rows = self.rows = hr.effect_rows_range(self.emp_id, d1, d2)
         recorded = sum(1 for r in rows if r["effect"])
-        self.cycle_lbl.setText(f"📋 سجل مؤثرات الفترة  (من {d1.strftime('%Y-%m-%d')} إلى {d2.strftime('%Y-%m-%d')})"
+        self.cycle_lbl.setText(f"📋 سجل مؤثرات الفترة  (من {d1.strftime('%d/%m/%Y')} إلى {d2.strftime('%d/%m/%Y')})"
                                f"   —   {recorded} يوم مسجّل من {len(rows)}")
         self._fill_rows(rows)
 
@@ -867,7 +867,7 @@ class EmployeeEffectsPage(QWidget):
         for r in rows:
             i = self.t.rowCount(); self.t.insertRow(i)
             d = r["date"]
-            self.t.setItem(i, 0, _cell(d.strftime("%Y-%m-%d")))
+            self.t.setItem(i, 0, _cell(d.strftime("%d/%m/%Y")))
             self.t.setItem(i, 1, _cell(AR_DAYS[d.weekday()]))
             cur = r["effect"] or "—"
             cit = _paint_effect(_cell(cur), r["effect"])
@@ -1410,7 +1410,7 @@ class DelaysPage(QWidget):
         self.t.setRowCount(0); self._delay_editors = {}
         for r in rows:
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%Y-%m-%d"),
+            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%d/%m/%Y"),
                                      r["shift"], r["log_in"]]):
                 self.t.setItem(i, c, _cell(val))
             # عمود التأخير (دقيقة) قابل للتعديل — تقدر تنزّله (مثلاً 15 → 10)
@@ -1449,8 +1449,8 @@ class ShiftsPage(QWidget):
         w1 = QWidget(); v1 = QVBoxLayout(w1)
         b = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث بكود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
-        self.d1 = QDateEdit(QDate(today.year, today.month, 1)); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("yyyy-MM-dd")
-        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("yyyy-MM-dd")
+        self.d1 = QDateEdit(QDate(today.year, today.month, 1)); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("dd/MM/yyyy")
+        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("dd/MM/yyyy")
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         self.shift = cw.combo(["كل الورديات"] + list(hr.SHIFTS.keys()), first=None)
         b.addWidget(self.q, 1); b.addWidget(QLabel("من:")); b.addWidget(self.d1); b.addWidget(QLabel("إلى:")); b.addWidget(self.d2)
@@ -1500,8 +1500,8 @@ class ShiftsPage(QWidget):
         v3.addWidget(theme.h2("حذف ورديات الموظفين المجمّع"))
         v3.addWidget(theme.hint("⚠ يحذف كل الورديات المسجّلة ضمن المعايير. راجع المعاينة واكتب «تأكيد الحذف» قبل التنفيذ. (الحذف يُسجّل في سجل التدقيق)"))
         gf = QFormLayout()
-        self.dd1 = QDateEdit(QDate(today.year, today.month, 1)); self.dd1.setCalendarPopup(True); self.dd1.setDisplayFormat("yyyy-MM-dd")
-        self.dd2 = QDateEdit(QDate.currentDate()); self.dd2.setCalendarPopup(True); self.dd2.setDisplayFormat("yyyy-MM-dd")
+        self.dd1 = QDateEdit(QDate(today.year, today.month, 1)); self.dd1.setCalendarPopup(True); self.dd1.setDisplayFormat("dd/MM/yyyy")
+        self.dd2 = QDateEdit(QDate.currentDate()); self.dd2.setCalendarPopup(True); self.dd2.setDisplayFormat("dd/MM/yyyy")
         self.del_shift = cw.combo(["كل أنواع الورديات"] + list(hr.SHIFTS.keys()) + ["راحة"], first=None)
         self.del_fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         self.del_sub = QLineEdit(); self.del_sub.setPlaceholderText("قسم فرعي (اختياري)")
@@ -1570,7 +1570,7 @@ class ShiftsPage(QWidget):
         shifts = list(hr.SHIFTS.keys())
         cur = shifts.index(r["shift"]) if r["shift"] in shifts else 0
         val, ok = QInputDialog.getItem(self, "تغيير وردية الموظف",
-                                       f"{r['name']} ({r['code']}) — {r['date']:%Y-%m-%d}\nاختر الوردية الجديدة:",
+                                       f"{r['name']} ({r['code']}) — {r['date']:%d/%m/%Y}\nاختر الوردية الجديدة:",
                                        shifts, cur, False)
         if ok and val:
             hr.update_shift_day(r["id"], val, getattr(self.user, "username", "")); self.reload()
@@ -1582,7 +1582,7 @@ class ShiftsPage(QWidget):
 
     def _refresh_imp_stats(self):
         st = hr.shift_stats()
-        latest = st["latest"].strftime("%Y-%m-%d") if st["latest"] else "—"
+        latest = st["latest"].strftime("%d/%m/%Y") if st["latest"] else "—"
         self.imp_k.set([("إجمالي الورديات المسجلة", f"{st['total']:,}", "#0F172A"),
                         ("ورديات الشهر الحالي", f"{st['current_month']:,}", "#0E7490"),
                         ("أحدث تاريخ وردية", latest, theme.GREEN)])
@@ -1689,8 +1689,8 @@ class ShiftAssignDialog(QDialog):
             wdg.setVisible(False); v.addWidget(wdg)
         f = QFormLayout()
         today = dt.date.today()
-        self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("yyyy-MM-dd")
-        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("yyyy-MM-dd")
+        self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("dd/MM/yyyy")
+        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("dd/MM/yyyy")
         self.shift = cw.combo(list(hr.SHIFTS.keys()), first=None)
         f.addRow("من تاريخ", self.d1); f.addRow("إلى تاريخ", self.d2); f.addRow("الوردية", self.shift)
         v.addLayout(f)
@@ -1929,7 +1929,7 @@ class AttendanceKioskPage(QWidget):
         self.t.setRowCount(0)
         for r in rows:
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([r["code"], r["name"], r["station"], r["kind"], r["at"].strftime("%Y-%m-%d %H:%M")]):
+            for c, val in enumerate([r["code"], r["name"], r["station"], r["kind"], r["at"].strftime("%d/%m/%Y %H:%M")]):
                 self.t.setItem(i, c, _cell(val))
 
     def manage_stations(self):
@@ -2162,7 +2162,7 @@ class ITCustodyPage(QWidget):
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
             for c, val in enumerate([r["code"], r["name"], r["item"], r["serial"], r["qty"],
-                                     r["given"].strftime("%Y-%m-%d") if r["given"] else "", r["status"]]):
+                                     r["given"].strftime("%d/%m/%Y") if r["given"] else "", r["status"]]):
                 self.t.setItem(i, c, _cell(val))
         from . import cf_widgets as _cfw
         from ..models import ITCustody as _ITC
@@ -2214,7 +2214,7 @@ class ClinicPage(QWidget):
         self.t.setRowCount(0)
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([r["code"], r["name"], r["date"].strftime("%Y-%m-%d") if r["date"] else "",
+            for c, val in enumerate([r["code"], r["name"], r["date"].strftime("%d/%m/%Y") if r["date"] else "",
                                      r["complaint"], r["diagnosis"], r["treatment"], r["rest"]]):
                 self.t.setItem(i, c, _cell(val))
         from . import cf_widgets as _cfw
@@ -2512,7 +2512,7 @@ class MonthlyPayrollPage(QWidget):
         import datetime as _dt
         start, end = hr.cycle_bounds(yr, mo)
         m = QMessageBox(self); m.setWindowTitle("ربط بالمؤثرات"); m.setIcon(QMessageBox.Question)
-        m.setText(f"هيتقرأ المؤثرات لدورة شهر {self.MONTHS[mo-1]} {yr}\nمن {start.strftime('%Y-%m-%d')} إلى {end.strftime('%Y-%m-%d')}\n"
+        m.setText(f"هيتقرأ المؤثرات لدورة شهر {self.MONTHS[mo-1]} {yr}\nمن {start.strftime('%d/%m/%Y')} إلى {end.strftime('%d/%m/%Y')}\n"
                   "ويملا أعمدة الأيام (غياب/مرضى/إصابة/بدون أجر/عيادة/تأخيرات). متأكد؟")
         yes = m.addButton("نعم، اربط", QMessageBox.AcceptRole); m.addButton("إلغاء", QMessageBox.RejectRole)
         m.exec()
@@ -2521,7 +2521,7 @@ class MonthlyPayrollPage(QWidget):
         fac = "all" if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
         n, s0, e0 = hr.payroll_link_effects(yr, mo, None if fac == "all" else fac)
         self.reload()
-        theme.info(self, f"اتربطت المؤثرات لـ {n} موظف (من {s0.strftime('%Y-%m-%d')} لـ {e0.strftime('%Y-%m-%d')})، والخصومات اتحسبت.", "تم")
+        theme.info(self, f"اتربطت المؤثرات لـ {n} موظف (من {s0.strftime('%d/%m/%Y')} لـ {e0.strftime('%d/%m/%Y')})، والخصومات اتحسبت.", "تم")
 
     def edit_cfg(self):
         PayrollCfgDialog(self).exec(); self.reload()
@@ -3341,8 +3341,8 @@ class EffectsRegisterPage(QWidget):
         v.addWidget(cw.banner("تسجيل المؤثرات والجزاءات", "سجّل مؤثر (حضور/غياب/سنوي/جزاء…) لموظف في يوم أو فترة", color=COLOR))
         self.picker = EmployeePicker(on_pick=lambda e: setattr(self, "emp_id", e)); v.addWidget(self.picker)
         f = QHBoxLayout()
-        self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("yyyy-MM-dd")
-        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("yyyy-MM-dd")
+        self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("dd/MM/yyyy")
+        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("dd/MM/yyyy")
         self.eff = cw.combo([x for x in hr.effects_all() if x != "لا تغيير"], first=None)
         self.shift = cw.combo(list(hr.SHIFTS.keys()), first=None)
         f.addWidget(QLabel("من:")); f.addWidget(self.d1); f.addWidget(QLabel("إلى:")); f.addWidget(self.d2)
@@ -3389,7 +3389,7 @@ class _PenaltyEntryTab(QWidget):
         self.code = QLineEdit(); self.code.setPlaceholderText("كود الموظف"); self.code.setMaximumWidth(110)
         self.code.editingFinished.connect(self._lookup)
         self.name = QLabel("—"); self.name.setStyleSheet("color:#0F766E;font-weight:600;min-width:220px")
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         self.val = QDoubleSpinBox(); self.val.setRange(0, 1e7); self.val.setDecimals(2)
         if not money:
             self.val.setValue(0.25); self.val.setSingleStep(0.25); self.val.setMaximumWidth(90)
@@ -3470,7 +3470,7 @@ class _PenaltyEntryTab(QWidget):
         for r in rows:
             i = self.t.rowCount(); self.t.insertRow(i)
             vtxt = f"{r['value']:,.2f}" if self.money else f"{r['value']:g}"
-            cells = [r["code"], r["name"], r["dept"], str(r["date"])]
+            cells = [r["code"], r["name"], r["dept"], f"{r['date']:%d/%m/%Y}" if hasattr(r["date"], "year") else str(r["date"])]
             if self.with_reason: cells += [r["reason"]]
             cells += [vtxt]
             if self.with_reason: cells += [r["location"]]
@@ -3744,7 +3744,7 @@ class ExitReturnPage(QWidget):
         self.t.setRowCount(0)
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%Y-%m-%d") if r["date"] else "",
+            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%d/%m/%Y") if r["date"] else "",
                                      r["reason"], r["kind"], r["out"], r["back"]]):
                 self.t.setItem(i, c, _cell(val))
         from . import cf_widgets as _cfw
@@ -3789,7 +3789,7 @@ class GateReturnPage(QWidget):
         self.t.setRowCount(0)
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%Y-%m-%d") if r["date"] else "",
+            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%d/%m/%Y") if r["date"] else "",
                                      r["reason"], r["kind"], r["out"], r["back"] or "— لسه برّه —"]):
                 self.t.setItem(i, c, _cell(val))
 
@@ -3807,7 +3807,7 @@ class CheckoutPage(QWidget):
                               "حدّد الموظفين، طبّق وقت الانصراف عليهم دفعة واحدة، أو عيّن/ألغِ خروج لكل صف", color=COLOR))
         self.k = cw.Kpis(3); v.addWidget(self.k)
         b = QHBoxLayout()
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
         b.addWidget(QLabel("التاريخ:")); b.addWidget(self.day); b.addWidget(self.q, 1)
         b.addWidget(theme.btn("🔄 تحديث", "primary", self.reload)); v.addLayout(b)
@@ -3886,7 +3886,7 @@ class ComprehensiveReportPage(QWidget):
         v.addWidget(cw.banner("تقرير متابعة حركات وحضور الموظفين الشامل",
                               "تقرير تفصيلي لكافة حركات الموظفين اليومية: الحضور، التأخير، الغياب، المأموريات والأذونات، الإجازات والراحات", color=COLOR))
         b = QHBoxLayout()
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         self.dept = cw.combo(["كل الأقسام"] + hr.departments(), first=None)
         self.kind = cw.combo(["كل الحركات"] + [x for x in hr.effects_all() if x != "لا تغيير"], first=None)
@@ -4156,7 +4156,7 @@ class DocumentsDialog(QDialog):
         self.t.setRowCount(0)
         for d in self.docs:
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([d["type"], os.path.basename(d["path"]), d["at"].strftime("%Y-%m-%d") if d["at"] else ""]):
+            for c, val in enumerate([d["type"], os.path.basename(d["path"]), d["at"].strftime("%d/%m/%Y") if d["at"] else ""]):
                 self.t.setItem(i, c, _cell(val))
 
     def upload(self):
@@ -4203,8 +4203,8 @@ class MovementAbsencePage(QWidget):
         tabs = QTabWidget(); v.addWidget(tabs, 1)
         w0 = QWidget(); v = QVBoxLayout(w0)
         b = QHBoxLayout()
-        self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("yyyy-MM-dd")
-        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("yyyy-MM-dd")
+        self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("dd/MM/yyyy")
+        self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("dd/MM/yyyy")
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         b.addWidget(QLabel("من:")); b.addWidget(self.d1); b.addWidget(QLabel("إلى:")); b.addWidget(self.d2)
         b.addWidget(QLabel("المصنع:")); b.addWidget(self.fac); b.addWidget(theme.btn("🔎 بحث الغياب", "primary", self.reload)); v.addLayout(b)
@@ -4225,7 +4225,7 @@ class MovementAbsencePage(QWidget):
         wb = QWidget(); vb = QVBoxLayout(wb)
         vb.addWidget(theme.hint("مثال: يوم إجازة رسمي — اللي حضر وضرب كارت يفضل «حضور»، والباقي تحطّه «غير مكلف» دفعة واحدة للمصنع كله. فعّل «اللي ملهمش حركة بس» عشان متلمسش اللي حضروا."))
         gf = QFormLayout()
-        self.by_day = QDateEdit(QDate.currentDate()); self.by_day.setCalendarPopup(True); self.by_day.setDisplayFormat("yyyy-MM-dd")
+        self.by_day = QDateEdit(QDate.currentDate()); self.by_day.setCalendarPopup(True); self.by_day.setDisplayFormat("dd/MM/yyyy")
         self.by_scope = cw.combo([], first=None)
         self.by_scope.addItem("كل الموظفين", "all"); self.by_scope.addItem("مصنع", "factory")
         self.by_scope.addItem("قسم", "dept"); self.by_scope.addItem("قسم فرعي", "sub")
@@ -4302,7 +4302,7 @@ class MovementAbsencePage(QWidget):
         for n, r in enumerate(self.rows, 1):
             i = self.t.rowCount(); self.t.insertRow(i)
             c0 = _cell(n); c0.setData(Qt.UserRole, (r["emp_id"], r["date"])); self.t.setItem(i, 0, c0)
-            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%Y-%m-%d"), r["effect"]], start=1):
+            for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%d/%m/%Y"), r["effect"]], start=1):
                 self.t.setItem(i, c, _cell(val))
 
     def apply(self):
@@ -4407,7 +4407,7 @@ class WarningDialog(QDialog):
         v.addWidget(self.who)
         f = QFormLayout()
         self.kind = cw.combo(hr.WARNING_KINDS, first=None); f.addRow("درجة الإنذار", self.kind)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         f.addRow("التاريخ", self.date)
         self.reason = QTextEdit(); self.reason.setPlaceholderText("سبب الإنذار (مثلاً: غياب 7 أيام بدون إذن خلال الدورة)")
         self.reason.setMaximumHeight(90); self.reason.setText(reason); f.addRow("السبب", self.reason)
@@ -4485,7 +4485,7 @@ class SheetsBadgesPage(QWidget):
         # تبويب 1: كشف حضور يومي للتوقيع
         w1 = QWidget(); l1 = QVBoxLayout(w1)
         f = QHBoxLayout()
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         self.dept = QComboBox(); self.dept.setEditable(True); self.dept.addItems([""] + hr.departments())
         self.shift = cw.combo(["كل الورديات"] + list(hr.SHIFTS.keys()), first=None)
@@ -4526,7 +4526,7 @@ class SheetsBadgesPage(QWidget):
     def print_sheet(self):
         if not self.roster:
             theme.info(self, "مفيش عاملين في النطاق ده."); return
-        day = self.day.date().toString("yyyy-MM-dd")
+        day = self.day.date().toString("dd/MM/yyyy")
         head = ["#", "كود", "اسم الموظف", "القسم", "الوردية", "توقيع الحضور", "توقيع الانصراف"]
         rows = [[n, r["code"], r["name"], r["dept"], r["shift"], "", ""] for n, r in enumerate(self.roster, 1)]
         sub = f"كشف حضور وتوقيع يوم {day}"
@@ -4732,7 +4732,7 @@ class ExportCarsPage(QWidget):
         v.addWidget(cw.banner("مكتب الأمن والبوابة — سيارات التصدير بالدول", self.SUB, color="#DC2626"))
         bar = QHBoxLayout()
         bar.addWidget(QLabel("حركة اليوم:"))
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.day.dateChanged.connect(self.reload); bar.addWidget(self.day)
         self.alldates = QCheckBox("كل التواريخ"); self.alldates.stateChanged.connect(self.reload); bar.addWidget(self.alldates)
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالسيارة / السائق / العميل / الدولة…"); self.q.textChanged.connect(self._fill)
@@ -4780,7 +4780,7 @@ class ExportCarsPage(QWidget):
         head = ["الدولة", "عدد السيارات", "تصاريح خروج", "خرجت", "داخل المصنع", "إجمالي الأمتار", "إجمالي الكراتين"]
         rows = [[c["country"], c["cars"], c["permits"], c["out"], c["inside"], f"{c['meters']:,.2f}", f"{c['cartons']:,.0f}"]
                 for c in self.data["countries"]]
-        d = "كل التواريخ" if self.alldates.isChecked() else self.day.date().toString("yyyy-MM-dd")
+        d = "كل التواريخ" if self.alldates.isChecked() else self.day.date().toString("dd/MM/yyyy")
         tt.print_html(self, "سيارات التصدير بالدول", tt.table_html("سيارات التصدير بالدول (خروج)", head, rows, f"حركة {d}"), landscape=False)
 
     def refresh(self):
@@ -4797,7 +4797,7 @@ class SecurityDispatchPage(QWidget):
         v.addWidget(cw.banner("بيان منصرف مكتب أمن البوابة", self.SUB, color="#DC2626"))
         bar = QHBoxLayout()
         bar.addWidget(QLabel("تاريخ البيان:"))
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         bar.addWidget(self.day)
         bar.addWidget(QLabel("نوع المنصرف:"))
         self.kind = cw.combo(["الكل (شامل محلي + تصدير + دعاية)", "محلي", "تصدير", "دعاية"], first=None)
@@ -4851,7 +4851,7 @@ class SecurityDispatchPage(QWidget):
         return f"{x:,.2f}" if x else ""
 
     def print_report(self):
-        d = self.day.date().toString("yyyy-MM-dd")
+        d = self.day.date().toString("dd/MM/yyyy")
         head = ["المقاس", "السعة", "أول", "ثاني", "تجاري", "رابع", "الإجمالي"]
         rows = [[r["size"], f"{r['cap']:g}", self._m(r["أول"]), self._m(r["ثاني"]), self._m(r["تجاري"]),
                  self._m(r["رابع"]), self._m(r["total"])] for r in self.data["rows"]]
@@ -4880,8 +4880,8 @@ class GateMachinePage(QWidget):
         tl.addWidget(theme.h2("فترة استعلام الحركات والأرصدة (كافة ماكينات وبوابات الشركة)"))
         tl.addWidget(theme.hint("تحدّد بداية ونهاية الشهر المالي اللي يظهر للموظف حركاته وأرصدته عند تمرير الكارت على أي ماكينة."))
         qf = QHBoxLayout()
-        self.q_from = QDateEdit(QDate.currentDate().addDays(-30)); self.q_from.setCalendarPopup(True); self.q_from.setDisplayFormat("yyyy-MM-dd")
-        self.q_to = QDateEdit(QDate.currentDate()); self.q_to.setCalendarPopup(True); self.q_to.setDisplayFormat("yyyy-MM-dd")
+        self.q_from = QDateEdit(QDate.currentDate().addDays(-30)); self.q_from.setCalendarPopup(True); self.q_from.setDisplayFormat("dd/MM/yyyy")
+        self.q_to = QDateEdit(QDate.currentDate()); self.q_to.setCalendarPopup(True); self.q_to.setDisplayFormat("dd/MM/yyyy")
         qf.addWidget(QLabel("تاريخ بداية فترة الاستعلام:")); qf.addWidget(self.q_from)
         qf.addWidget(QLabel("تاريخ نهاية فترة الاستعلام:")); qf.addWidget(self.q_to); qf.addStretch()
         tl.addLayout(qf); v.addWidget(top)
@@ -4928,7 +4928,7 @@ class GateAttendancePage(QWidget):
         v.addWidget(cw.banner("مكتب الأمن وبوابة الدخول — بيان دخول الموظفين (حضور البوابة)", self.SUB, color="#DC2626"))
         bar = QHBoxLayout()
         bar.addWidget(QLabel("تاريخ الحضور:"))
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.day.dateChanged.connect(self.reload); bar.addWidget(self.day)
         bar.addWidget(QLabel("الوردية:"))
         self.shift = cw.combo(["كل الورديات"] + list(hr.SHIFTS.keys()), first=None); self.shift.currentIndexChanged.connect(self.reload); bar.addWidget(self.shift)
@@ -5010,7 +5010,7 @@ class GateAttendancePage(QWidget):
                 self.t.setItem(i, c, it)
 
     def print_report(self):
-        d = self.day.date().toString("yyyy-MM-dd")
+        d = self.day.date().toString("dd/MM/yyyy")
         head = ["#", "كود", "اسم الموظف", "القسم الفرعي", "المصنع/الإدارة", "الوردية", "حالة التأخير", "وقت الدخول", "وقت الانصراف"]
         rows = [[n, r["code"], r["name"], r["sub"], r["dept"], r["shift"], r["status"],
                  r["log_in"], r["out_time"]] for n, r in enumerate(self.rows, 1)]
@@ -5441,7 +5441,7 @@ class LeaveSheetPage(QWidget):
         if not self.emp:
             theme.info(self, "اختر موظف الأول."); return
         sh = hr.leave_sheet(self.emp, self.year.currentData(), self.scope.currentData())
-        rows = "".join(f"<tr><td>{n}</td><td>{r['date']:%Y-%m-%d}</td><td>{r['day']}</td><td>{r['type']}</td><td>{r['shift']}</td><td>{r['by']}</td></tr>"
+        rows = "".join(f"<tr><td>{n}</td><td>{r['date']:%d/%m/%Y}</td><td>{r['day']}</td><td>{r['type']}</td><td>{r['shift']}</td><td>{r['by']}</td></tr>"
                        for n, r in enumerate(sh["rows"], 1))
         html = (f"<h3 style='text-align:center'>صحيفة إجازات {sh['name']} ({sh['code']}) — سنة {sh['year']}</h3>"
                 f"<p style='text-align:center'>الرصيد السنوي: {sh['annual_total']:.0f} • المتبقي: {sh['annual_left']:.2f} — "
@@ -5678,7 +5678,7 @@ class IncomeDetailWidget(QWidget):
                 elif key == "_age":
                     txt = str(age) if age is not None else "—"
                 elif key == "_birth":
-                    txt = _bd.strftime("%Y-%m-%d") if _bd else "—"
+                    txt = _bd.strftime("%d/%m/%Y") if _bd else "—"
                 elif key == "_namewords":
                     txt = str(hr.name_word_count(r.get("name")))
                 elif key == "_niddigits":
@@ -6459,7 +6459,7 @@ class FormulasWidget(QWidget):
                     m(r.get("tk_v1")), m(r.get("tk_v2")), m(r.get("tk_v3")),
                     m(r.get("ex_v1")), m(r.get("ex_v2")), m(r.get("ex_v3")),
                     gender or "—", str(age) if age is not None else "—",
-                    _bd.strftime("%Y-%m-%d") if _bd else "—",
+                    _bd.strftime("%d/%m/%Y") if _bd else "—",
                     str(hr.name_word_count(r.get("name"))), str(len(str(_nid))) if _nid else "0"]
             for c, txt in enumerate(vals):
                 it = QTableWidgetItem(str(txt)); it.setTextAlignment(Qt.AlignCenter)

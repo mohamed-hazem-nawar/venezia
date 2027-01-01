@@ -180,7 +180,7 @@ class EtaPage(QWidget):
         b2.addStretch()
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الفواتير الإلكترونية")))
         b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "الفواتير الإلكترونية",
-                                                                f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}")))
+                                                                f"من {self.d1.date().toString('dd/MM/yyyy')} إلى {self.d2.date().toString('dd/MM/yyyy')}")))
         v.addLayout(b2)
         self.t = QTableWidget(0, 10)
         self.t.setHorizontalHeaderLabels(["الرقم", "النوع", "التاريخ", "العميل", "الرقم الضريبي", "الإجمالي", "حالة الضرائب", "البيئة", "UUID", "ملاحظات الرد"])
@@ -211,7 +211,7 @@ class EtaPage(QWidget):
         items = []
         for d in docs:
             kindtxt = "مرتجع" if d["kind"] == "return" else ("تصدير" if d["channel"] == "export" else "مبيعات محلي")
-            items.append((f"{d['number']}   —   {kindtxt}   —   {d['date']:%Y-%m-%d}   —   {d['customer']}", d["number"]))
+            items.append((f"{d['number']}   —   {kindtxt}   —   {d['date']:%d/%m/%Y}   —   {d['customer']}", d["number"]))
         dlg = cw.PickFromList(self, "اختَر فاتورة (رقم عام / نوع / تاريخ / عميل)", items, "ابحث برقم الفاتورة / العميل / النوع…")
         if dlg.exec() and dlg.picked:
             self.dr.all.setChecked(True)            # اعرض كل التواريخ عشان الفاتورة تبان مهما كان تاريخها
@@ -324,7 +324,7 @@ class EtaPage(QWidget):
         from . import cycle_widgets as cw
         self.t.blockSignals(True); self.t.setRowCount(0); self.t.setRowCount(len(rows)); tot = 0
         for r, d in enumerate(rows):
-            vals = (d["number"], "مرتجع" if d["kind"] == "return" else ("تصدير" if d["channel"] == "export" else "مبيعات محلي"), f"{d['date']:%Y-%m-%d}", d["customer"], d["tax_id"],
+            vals = (d["number"], "مرتجع" if d["kind"] == "return" else ("تصدير" if d["channel"] == "export" else "مبيعات محلي"), f"{d['date']:%d/%m/%Y}", d["customer"], d["tax_id"],
                     f"{d['total']:,.2f}", theme.PILL.get(d["eta"], (d["eta"],))[0], {"prod": "فعلي", "preprod": "تجريبي"}.get(d["env"], ""), d["uuid"], d["err"])
             for c_, val in enumerate(vals):
                 it = QTableWidgetItem(val or "")

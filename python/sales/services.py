@@ -559,7 +559,7 @@ INVOICE_IMPORT_COLS = ["رقم الفاتورة في الملف", "التاري�
 
 
 def invoice_template_rows():
-    return [["1", dt.date.today().isoformat(), "اسم العميل زي ما هو في البرنامج", "", "المخزن الرئيسي", "آجل",
+    return [["1", f"{dt.date.today():%d/%m/%Y}", "اسم العميل زي ما هو في البرنامج", "", "المخزن الرئيسي", "آجل",
              "كود الصنف", "", "100", "250", "0", ""]]
 
 
@@ -622,7 +622,7 @@ def invoices_export_data(invoice_ids):
         invs = list(s.scalars(select(Invoice).where(db.many(Invoice.id, list(invoice_ids)))
                               .options(selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.warehouse))
                               .order_by(Invoice.date, Invoice.id)))
-        heads = [[i.number, i.date.isoformat(), i.customer.name, i.customer.tax_id, i.warehouse.name if i.warehouse else "",
+        heads = [[i.number, f"{i.date:%d/%m/%Y}", i.customer.name, i.customer.tax_id, i.warehouse.name if i.warehouse else "",
                   i.payment, i.status, i.subtotal, i.discount, i.vat, i.total] for i in invs]
         lines = [[i.number, l.line_no, l.code, l.gs1, l.description, l.size, l.sorting, l.color, l.boxes, l.qty,
                   l.unit_price, l.discount_pct, l.net, l.vat, l.total] for i in invs for l in i.lines]
@@ -1080,7 +1080,7 @@ def report(name, d1, d2, warehouse_id=None, item_code=""):
             d = days.setdefault(i.date, [0, 0.0, 0.0, 0.0, 0.0])
             if i.kind == "sale": d[0] += 1; d[1] += i.subtotal - i.discount; d[2] += i.vat; d[3] += i.total
             else: d[4] += i.total
-        rows = [[k.isoformat(), v[0], r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), r2(v[3] - v[4])] for k, v in sorted(days.items())]
+        rows = [[f"{k:%d/%m/%Y}", v[0], r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), r2(v[3] - v[4])] for k, v in sorted(days.items())]
         head = ["اليوم", "عدد الفواتير", "الصافي قبل الضريبة", "الضريبة", "إجمالي المبيعات", "المرتجعات", "الصافي بعد المرتجعات"]
         tot = ["الإجمالي"] + [r2(sum(r[c] for r in rows)) for c in range(1, 7)]
         return head, rows, tot
@@ -1106,7 +1106,7 @@ def report(name, d1, d2, warehouse_id=None, item_code=""):
     if name == "المرتجعات":
         with db.session() as s:
             refs = {i.id: i.number for i in s.scalars(select(Invoice).where(Invoice.id.in_([r.ref_invoice_id for r in rets if r.ref_invoice_id])))}
-        rows = [[r.number, r.date.isoformat(), refs.get(r.ref_invoice_id, ""), r.customer.name, r2(r.subtotal - r.discount), r2(r.vat), r2(r.total), r.eta_status]
+        rows = [[r.number, f"{r.date:%d/%m/%Y}", refs.get(r.ref_invoice_id, ""), r.customer.name, r2(r.subtotal - r.discount), r2(r.vat), r2(r.total), r.eta_status]
                 for r in sorted(rets, key=lambda x: (x.date, x.id))]
         head = ["رقم المرتجع", "التاريخ", "الفاتورة الأصلية", "العميل", "الصافي", "الضريبة", "الإجمالي", "حالة الضرائب"]
         return head, rows, ["الإجمالي", "", "", "", r2(sum(r[4] for r in rows)), r2(sum(r[5] for r in rows)), r2(sum(r[6] for r in rows)), ""]
@@ -1119,11 +1119,11 @@ def report(name, d1, d2, warehouse_id=None, item_code=""):
         rows, bal = [], 0.0
         for r in stock_moves(item_code, warehouse_id, None, d2):
             bal += r[5] or 0
-            if r[0] >= d1: rows.append([r[0].isoformat(), r[3], r[4], r[7], r2(r[5]) if r[5] > 0 else "", r2(-r[5]) if r[5] < 0 else "", r2(bal), r[8]])
+            if r[0] >= d1: rows.append([f"{r[0]:%d/%m/%Y}", r[3], r[4], r[7], r2(r[5]) if r[5] > 0 else "", r2(-r[5]) if r[5] < 0 else "", r2(bal), r[8]])
         head = ["التاريخ", "المخزن", "الحركة", "المرجع", "وارد م2", "منصرف م2", "الرصيد", "المستخدم"]
         return head, rows, None
     if name == "الفاتورة الإلكترونية":
-        rows = [[i.number, "مرتجع" if i.kind == "return" else "فاتورة", i.date.isoformat(), i.customer.name, r2(i.total),
+        rows = [[i.number, "مرتجع" if i.kind == "return" else "فاتورة", f"{i.date:%d/%m/%Y}", i.customer.name, r2(i.total),
                  i.eta_status or "لم ترسل", i.eta_env, i.eta_uuid, i.eta_error] for i in sorted(invs, key=lambda x: (x.date, x.id))]
         head = ["الرقم", "النوع", "التاريخ", "العميل", "الإجمالي", "حالة الضرائب", "البيئة", "UUID", "ملاحظات الرد"]
         return head, rows, None

@@ -278,7 +278,7 @@ class Dashboard(QWidget):
             self.top_box.addWidget(w)
         rows = sv.recent_invoices(6); self.recent.setRowCount(len(rows))
         for r, i in enumerate(rows):
-            vals = (i["number"], i["customer"], f"{i['date']:%Y-%m-%d}", "مرتجع" if i["kind"] == "return" else "محلية", i["payment"], f"{i['total']:,.2f} ج.م")
+            vals = (i["number"], i["customer"], f"{i['date']:%d/%m/%Y}", "مرتجع" if i["kind"] == "return" else "محلية", i["payment"], f"{i['total']:,.2f} ج.م")
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(val)
                 if c == 0 or c == 5: f = it.font(); f.setBold(True); it.setFont(f)

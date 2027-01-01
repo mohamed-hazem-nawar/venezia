@@ -50,7 +50,7 @@ def run(name, d1, d2, warehouse_id=None, code=""):
                 k = (l.at.date(), _shift(l.at), l.username, l.action)
                 g = agg.setdefault(k, [0, 0]); g[0] += 1
                 if l.result != "تم": g[1] += 1
-            out = [[k[0].isoformat(), SH[k[1]], k[2], k[3], v[0], v[1]] for k, v in sorted(agg.items(), key=lambda x: (x[0][0], x[0][1], x[0][2]))]
+            out = [[f"{k[0]:%d/%m/%Y}", SH[k[1]], k[2], k[3], v[0], v[1]] for k, v in sorted(agg.items(), key=lambda x: (x[0][0], x[0][1], x[0][2]))]
             return ["اليوم", "الوردية", "الموظف", "العملية", "العدد", "فشل"], out, ["الإجمالي", "", "", "", sum(r[4] for r in out), sum(r[5] for r in out)]
         if name == NAMES[2]:
             first = d2.replace(day=1); months = []
@@ -103,15 +103,15 @@ def run(name, d1, d2, warehouse_id=None, code=""):
             bal = opening
             evs = [(i.date, 0, i.id, i) for i in invs if d1 <= i.date <= d2] + [(p.date, 1, p.id, p) for p in pays if d1 <= p.date <= d2]
             evs.sort(key=lambda e: (e[0], e[1], e[2]))
-            out.append([f"{d1:%Y-%m-%d}", "", "رصيد أول المدة", 0.0, 0.0, _r(bal)])
+            out.append([f"{d1:%d/%m/%Y}", "", "رصيد أول المدة", 0.0, 0.0, _r(bal)])
             for _, typ, _, i in evs:
                 if typ == 1:
                     lbl = f"تحصيل {i.method}" + (f" {i.ref}" if i.ref else "")
-                    out.append([f"{i.date:%Y-%m-%d}", i.number, lbl, 0.0, _r(i.amount), _r(bal - i.amount)]); bal -= i.amount; continue
+                    out.append([f"{i.date:%d/%m/%Y}", i.number, lbl, 0.0, _r(i.amount), _r(bal - i.amount)]); bal -= i.amount; continue
                 if i.kind == "sale":
-                    out.append([f"{i.date:%Y-%m-%d}", i.number, f"فاتورة {i.payment}", _r(i.total), 0.0, _r(bal + i.total)]); bal += i.total
+                    out.append([f"{i.date:%d/%m/%Y}", i.number, f"فاتورة {i.payment}", _r(i.total), 0.0, _r(bal + i.total)]); bal += i.total
                 else:
-                    out.append([f"{i.date:%Y-%m-%d}", i.number, "مرتجع / إشعار خصم", 0.0, _r(i.total), _r(bal - i.total)]); bal -= i.total
+                    out.append([f"{i.date:%d/%m/%Y}", i.number, "مرتجع / إشعار خصم", 0.0, _r(i.total), _r(bal - i.total)]); bal -= i.total
             head = ["التاريخ", "المستند", f"البيان — {c.name} ({cur})", f"مدين ({cur})", f"دائن ({cur})", f"الرصيد ({cur})"]
             return head, out, ["الإجمالي", "", "", _r(sum(r[3] for r in out)), _r(sum(r[4] for r in out)), _r(bal)]
         if name == NAMES[5]:

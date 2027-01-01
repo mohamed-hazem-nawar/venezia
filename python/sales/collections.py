@@ -34,7 +34,7 @@ def cancel_payment(payment_id, reason, user_name=""):
     with db.session() as s:
         p = s.get(Payment, payment_id)
         if not p or p.status == "ملغي": raise ValueError("الإيصال ملغي بالفعل")
-        p.status = "ملغي"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]; s.commit()
+        p.status = "ملغي"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:200]; s.commit()
         return p.number
 
 

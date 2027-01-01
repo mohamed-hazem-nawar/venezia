@@ -32,7 +32,7 @@ class StockMoveDialog(QDialog):
         self.kind = QComboBox(); self.kind.addItems(KINDS); f.addRow("نوع الحركة", self.kind)
         self.qty = QDoubleSpinBox(); self.qty.setRange(-1e9, 1e9); self.qty.setDecimals(2); self.qty.setSuffix(" م2"); f.addRow("الكمية", self.qty)
         self.boxes = QDoubleSpinBox(); self.boxes.setRange(-1e9, 1e9); self.boxes.setDecimals(0); f.addRow("الكراتين", self.boxes)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
         self.notes = QLineEdit(); self.notes.setPlaceholderText("مثلاً: إذن استلام رقم ..."); f.addRow("ملاحظات", self.notes)
         f.addRow(theme.hint("التسوية بالسالب بتنقص الرصيد (مثلاً كسر أو جرد)."))
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
@@ -65,7 +65,7 @@ class MovesDialog(QDialog):
         bal = 0.0; rows = sv.stock_moves(code); self.t.setRowCount(len(rows))
         for r, m in enumerate(rows):
             bal += m[5] or 0
-            for c, val in enumerate((f"{m[0]:%Y-%m-%d}", m[3], m[4], m[7], f"{m[5]:,.2f}" if m[5] > 0 else "", f"{-m[5]:,.2f}" if m[5] < 0 else "", f"{bal:,.2f}", m[8])):
+            for c, val in enumerate((f"{m[0]:%d/%m/%Y}", m[3], m[4], m[7], f"{m[5]:,.2f}" if m[5] > 0 else "", f"{-m[5]:,.2f}" if m[5] < 0 else "", f"{bal:,.2f}", m[8])):
                 self.t.setItem(r, c, QTableWidgetItem(val))
         v.addWidget(self.t)
         h = QHBoxLayout(); tt.bar_buttons(h, self, self.t, f"حركة الصنف {code}"); h.addStretch(); h.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(h)
@@ -154,7 +154,7 @@ class WarehouseTransferPage(QWidget):
         rowi.addWidget(self.item, 1); rowi.addWidget(theme.btn("🔍 اختيار صنف", "", self.pick)); f.addRow("الصنف", rowi)
         self.qty = QDoubleSpinBox(); self.qty.setRange(0, 1e9); self.qty.setDecimals(2); self.qty.setGroupSeparatorShown(True); f.addRow("الكمية (م²)", self.qty)
         self.boxes = QDoubleSpinBox(); self.boxes.setRange(0, 1e9); self.boxes.setDecimals(2); f.addRow("الكراتين", self.boxes)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
         v.addLayout(f)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
@@ -197,7 +197,7 @@ class WarehouseTransferPage(QWidget):
             data = []
             for m in rows:
                 it = s.get(Item, m.item_id); wh = s.get(Warehouse, m.warehouse_id)
-                data.append((str(m.date), f"{it.code if it else ''} — {it.name if it else ''}", wh.name if wh else "",
+                data.append((f"{m.date:%d/%m/%Y}" if m.date else "", f"{it.code if it else ''} — {it.name if it else ''}", wh.name if wh else "",
                              m.kind, f"{abs(m.qty):,.2f}", f"{abs(m.boxes):,.2f}", m.created_by or ""))
         self.t.setRowCount(len(data))
         for r, row in enumerate(data):

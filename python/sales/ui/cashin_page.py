@@ -110,7 +110,7 @@ class CashInPage(QWidget):
 
         # الحقول + التوجيه
         fields = QGridLayout(); fields.setHorizontalSpacing(10); fields.setVerticalSpacing(8)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); self.date.setMinimumHeight(34)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); self.date.setMinimumHeight(34)
         self.amount = QDoubleSpinBox(); self.amount.setRange(0, 1e12); self.amount.setDecimals(2); self.amount.setGroupSeparatorShown(True); self.amount.setMinimumHeight(34)
         self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setInsertPolicy(QComboBox.NoInsert); self.cust.setMinimumHeight(34)
         self.cust.lineEdit().setPlaceholderText("اكتب اسم العميل أو كوده…")

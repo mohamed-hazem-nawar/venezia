@@ -856,7 +856,7 @@ def whatsapp_link(delivery_id) -> tuple[str, str]:
            f"إذن التسليم: {d.number}  —  إذن المخزن: {d.cp_number}\n"
            f"الكمية: {d.boxes:,.0f} كرتونة / {d.meters:,.2f} م2\n"
            f"العربية: {d.car or '-'}  —  السائق: {d.driver or '-'}" + (f" ({d.driver_phone})" if d.driver_phone else "") + "\n"
-           f"وقت الخروج: {(d.exit_at or dt.datetime.now()):%Y-%m-%d %H:%M}\n"
+           f"وقت الخروج: {(d.exit_at or dt.datetime.now()):%d/%m/%Y %H:%M}\n"
            f"شكرًا لتعاملكم معنا")
     return "https://wa.me/" + phone + "?text=" + urllib.parse.quote(msg), phone
 
@@ -951,7 +951,7 @@ def export_post_flag(ids, note, user_name=""):
     with db.session() as s:
         ds = _export_done(s, ids)
         for d in ds:
-            d.review_notes = f"⚠ {note} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:300]
+            d.review_notes = f"⚠ {note} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:300]
             d.reviewed_by = ""; d.reviewed_at = None
         s.commit(); return len(ds)
 

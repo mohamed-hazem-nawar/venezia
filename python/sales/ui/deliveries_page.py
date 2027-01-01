@@ -17,7 +17,7 @@ def print_delivery(parent, did, which="تسليم"):
     rows = [[l.line_no, l.code, l.description, l.size, l.sorting, " / ".join(x for x in (l.color, l.tone) if x), fmt(l.m_per_box, 3),
              fmt(l.boxes, 3), fmt(l.qty)] + ([fmt(l.unit_price), fmt(l.total)] if with_price else []) for l in d.lines]
     meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("التصريح", d.permit.number if d.permit else ""),
-            ("إذن المخزن", d.cp_number), ("إذن التسليم", d.number), ("التاريخ", f"{d.date:%Y-%m-%d}"),
+            ("إذن المخزن", d.cp_number), ("إذن التسليم", d.number), ("التاريخ", f"{d.date:%d/%m/%Y}"),
             ("العربية", d.car), ("السائق", f"{d.driver}  {d.driver_phone}".strip()), ("الحالة", d.status), ("ملاحظات", d.notes)]
     tots = [("إجمالي الكراتين", fmt(d.boxes, 3)), ("إجمالي الأمتار", fmt(d.meters))]
     if with_price: tots += [("قبل الضريبة", fmt(d.subtotal - d.discount)), ("الضريبة", fmt(d.vat)), ("الإجمالي", fmt(d.total) + " ج.م")]
@@ -40,9 +40,9 @@ class DeliveryView(QDialog):
         top.addWidget(theme.btn("طباعة A4", "", lambda: print_delivery(self, did))); v.addLayout(top)
         cf, cl = theme.card(); g = QGridLayout(); g.setHorizontalSpacing(24)
         info = [("العميل", d.customer.name), ("المحافظة", d.customer.governorate), ("التصريح", d.permit.number if d.permit else ""),
-                ("إذن المخزن", d.cp_number), ("التاريخ", f"{d.date:%Y-%m-%d}"), ("العربية", d.car), ("السائق", f"{d.driver} {d.driver_phone}"),
-                ("صرفه", d.created_by), ("خروج", f"{d.exit_by}  {d.exit_at:%Y-%m-%d %H:%M}" if d.exit_at else "—"),
-                ("المراجعة", f"{d.reviewed_by}  {d.reviewed_at:%Y-%m-%d %H:%M}" if d.reviewed_at else "—"),
+                ("إذن المخزن", d.cp_number), ("التاريخ", f"{d.date:%d/%m/%Y}"), ("العربية", d.car), ("السائق", f"{d.driver} {d.driver_phone}"),
+                ("صرفه", d.created_by), ("خروج", f"{d.exit_by}  {d.exit_at:%d/%m/%Y %H:%M}" if d.exit_at else "—"),
+                ("المراجعة", f"{d.reviewed_by}  {d.reviewed_at:%d/%m/%Y %H:%M}" if d.reviewed_at else "—"),
                 ("الفاتورة", d.invoice.number if d.invoice else "—"), ("ملاحظات", d.notes)]
         for i, (a, b) in enumerate(info):
             la = QLabel(a); la.setStyleSheet("color:#64748B"); lb = QLabel(str(b or "")); lb.setStyleSheet("font-weight:600")
@@ -62,7 +62,7 @@ class DeliveryView(QDialog):
             done = bool(who)
             box = QVBoxLayout(); t1 = QLabel(lbl); t1.setStyleSheet(f"font-weight:700;color:{'#166534' if done else '#94A3B8'}")
             t2 = QLabel(who or "—"); t2.setStyleSheet(f"color:{'#0F172A' if done else '#CBD5E1'};font-size:8pt")
-            wtxt = (f"{when:%Y-%m-%d}" if hasattr(when, "year") else "") if done else ""
+            wtxt = (f"{when:%d/%m/%Y}" if hasattr(when, "year") else "") if done else ""
             t3 = QLabel(wtxt); t3.setStyleSheet("color:#64748B;font-size:7.5pt")
             box.addWidget(t1); box.addWidget(t2); box.addWidget(t3); trow.addLayout(box)
             if i < len(trail) - 1:
@@ -561,7 +561,7 @@ class DailyDispatchDialog(QDialog):
         from PySide6.QtCore import QDate
         v = QVBoxLayout(self)
         h = QHBoxLayout(); t = QLabel("بيان المنصرف اليومي بمكتب الأمن"); t.setStyleSheet("font-size:15pt;font-weight:bold"); h.addWidget(t); h.addStretch()
-        self.d = QDateEdit(QDate.currentDate()); self.d.setCalendarPopup(True); self.d.setDisplayFormat("yyyy-MM-dd"); self.d.setMinimumHeight(38)
+        self.d = QDateEdit(QDate.currentDate()); self.d.setCalendarPopup(True); self.d.setDisplayFormat("dd/MM/yyyy"); self.d.setMinimumHeight(38)
         self.d.dateChanged.connect(self.reload); h.addWidget(QLabel("التاريخ:")); h.addWidget(self.d)
         for txt, dd in (("أمس", -1), ("النهارده", 0)):
             h.addWidget(theme.btn(txt, "", lambda _=False, x=dd: self.d.setDate(QDate.currentDate().addDays(x))))
@@ -591,8 +591,8 @@ class DailyDispatchDialog(QDialog):
                 for r in self.data["rows"]]
         tot = self.data["total"]
         rows.append(["الإجمالي", "", f"{tot['boxes']:,.0f}"] + [f"{tot[c]:,.2f}" for c in cy.SORT_COLS] + [f"{tot['total']:,.2f}"])
-        h = cw.document_html("بيان المنصرف اليومي بمكتب الأمن", f"{self.data['day']:%Y-%m-%d}",
-                             [("التاريخ", f"{self.data['day']:%Y-%m-%d}"), ("عدد الإذون", str(self.data["deliveries"]))],
+        h = cw.document_html("بيان المنصرف اليومي بمكتب الأمن", f"{self.data['day']:%d/%m/%Y}",
+                             [("التاريخ", f"{self.data['day']:%d/%m/%Y}"), ("عدد الإذون", str(self.data["deliveries"]))],
                              ["المقاس", "السعة", "الكراتين"] + [f"فرز {c}" for c in cy.SORT_COLS] + ["الإجمالي م2"], rows, [],
                              ("مسئول الأمن", "مدير الأمن", "المخازن"))
         tt.print_html(self, "بيان المنصرف اليومي", h, landscape=False)

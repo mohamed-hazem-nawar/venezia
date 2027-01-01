@@ -57,7 +57,7 @@ class MoveDialog(QDialog):
         for p in parts: self.part.addItem(f"{p['code']} — {p['name']} (رصيد {p['balance']:,.2f})", p["id"])
         self.part.setCurrentIndex(-1); f.addRow("الصنف", self.part)
         self.qty = QDoubleSpinBox(); self.qty.setRange(0, 1e9); self.qty.setDecimals(2); self.qty.setGroupSeparatorShown(True); f.addRow("الكمية", self.qty)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
         if direction == "وارد":
             self.cost = QDoubleSpinBox(); self.cost.setRange(0, 1e9); self.cost.setDecimals(2); f.addRow("تكلفة الوحدة", self.cost)
             self.party = QLineEdit(); f.addRow("المورد", self.party)

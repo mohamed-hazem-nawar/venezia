@@ -27,7 +27,7 @@ class InquiryPage(QWidget):
         self.item = cw.search_box("اكتب اسم الصنف أو كوده (مثال: 6071 أو 1/669)"); self.item.returnPressed.connect(self.run)
         self.period = QComboBox(); self.period.addItems(["يوم محدد", "فترة", "كل الفترات"])
         self.d1 = QDateEdit(); self.d2 = QDateEdit()
-        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd"); d.setDate(dt.date.today())
+        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("dd/MM/yyyy"); d.setDate(dt.date.today())
         self.sort = QComboBox(); self.sort.addItem("جميع الفروز", "")
         for s in cy.item_filter_values()["sortings"]: self.sort.addItem(s, s)
         self.st = cw.combo([cy.D_WAIT, cy.D_OUT, cy.D_APPROVED, cy.D_INVOICED], "الكل")
@@ -64,7 +64,7 @@ class InquiryPage(QWidget):
                                (lambda r: " / ".join(x for x in (r["color"], r["tone"] and "Tone: " + r["tone"]) if x), ""), ("m_per_box", "n"),
                                ("boxes", "n"), ("qty", "n"),
                                (lambda r: " - ".join(x for x in (r.get("driver"), r.get("car")) if x) or "—", ""),
-                               ("status", "s"), (lambda r: f"{r['at']:%Y-%m-%d - %H:%M}  {r['by']}" if r["at"] else "", "")])
+                               ("status", "s"), (lambda r: f"{r['at']:%d/%m/%Y - %H:%M}  {r['by']}" if r["at"] else "", "")])
         from .deliveries_page import print_delivery
         cw.add_actions(self.t, rows, lambda r: [("print", lambda d=r.get("did"): d and print_delivery(self, d))])
         self.k.set([("إجمالي الأمتار المنصرفة", st["meters"], "#1D4ED8"), ("إجمالي الكراتين المنصرفة", st["boxes"], theme.GREEN),
@@ -471,8 +471,8 @@ class SalesStatementPage(QWidget):
         v.addWidget(cw.banner(self.TITLE, "مبيعات العملاء بالمتر المربع مقسومة بالفرز — مسحوبات اليوم، والتراكمي من بداية الفترة، ورصيد ما قبله.",
                               [theme.btn("🔎 عرض البيان", "primary", self.reload)], color="#0F766E"))
         bar = QHBoxLayout()
-        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
-        self.cum = QDateEdit(QDate(QDate.currentDate().year(), QDate.currentDate().month(), 1)); self.cum.setCalendarPopup(True); self.cum.setDisplayFormat("yyyy-MM-dd")
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
+        self.cum = QDateEdit(QDate(QDate.currentDate().year(), QDate.currentDate().month(), 1)); self.cum.setCalendarPopup(True); self.cum.setDisplayFormat("dd/MM/yyyy")
         self.q = cw.search_box("بحث باسم العميل…", self.reload)
         for lbl, w in (("تاريخ اليوم", self.day), ("بداية التراكمي (رصيد ما قبله)", self.cum)):
             bar.addWidget(QLabel(lbl)); bar.addWidget(w)

@@ -62,7 +62,7 @@ class PermitEditor(QDialog):
         self.cust.lineEdit().setPlaceholderText("اكتب اسم العميل أو الوكيل للبحث…"); self.load_customers()
         self.pick_cust = theme.btn("🔍 اختيار (F2)", "", self.choose_customer)   # قائمة بكل العملاء زي بحث الصنف
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"] if channel != "cash" else ["نقدي"])
         self.stype = QComboBox()
         if self.export:
@@ -396,9 +396,9 @@ def print_permit(parent, pid):
     p = cy.get_permit(pid); c = p.customer
     rows = [(l.line_no, l.code, l.description, l.size, l.sorting, l.tone, fmt(l.m_per_box, 3), fmt(l.boxes, 3), fmt(l.qty), fmt(l.unit_price),
              fmt(l.discount_pct, 3), fmt(l.total)) for l in p.lines]
-    meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("الرقم الضريبي", c.tax_id), ("التاريخ", f"{p.date:%Y-%m-%d}"),
+    meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("الرقم الضريبي", c.tax_id), ("التاريخ", f"{p.date:%d/%m/%Y}"),
             ("الدفع", p.payment), ("الحالة", p.status), ("أنشأه", p.created_by),
-            ("الاعتماد", f"{p.approved_by}  {p.approved_at:%Y-%m-%d %H:%M}" if p.approved_at else "—"), ("ملاحظات", p.notes)]
+            ("الاعتماد", f"{p.approved_by}  {p.approved_at:%d/%m/%Y %H:%M}" if p.approved_at else "—"), ("ملاحظات", p.notes)]
     tots = [("إجمالي الكراتين", fmt(p.boxes, 3)), ("إجمالي الأمتار", fmt(p.meters)), ("قبل الضريبة", fmt(p.subtotal - p.discount)),
             ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + " ج.م")]
     h = cw.document_html("تصريح بيع", p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],
@@ -559,7 +559,7 @@ class ApprovalPage(QWidget):
             r["after"] = ci["balance"] + (r["total"] if r["payment"] == "آجل" and r["status"] == cy.P_PENDING else 0)
         def _rec(r):  # حالة + سجل الاعتماد في عمود واحد
             if r["status"] == cy.P_APPROVED and r["approved_by"]:
-                return f"● {r['status']} — {r['approved_by']}" + (f"  {r['approved_at']:%Y-%m-%d %H:%M}" if r.get("approved_at") else "")
+                return f"● {r['status']} — {r['approved_by']}" + (f"  {r['approved_at']:%d/%m/%Y %H:%M}" if r.get("approved_at") else "")
             if r["status"] == cy.P_REJECTED:
                 return f"● {r['status']}" + (f" — {r['reject_reason']}" if r.get("reject_reason") else "")
             return "● " + r["status"]

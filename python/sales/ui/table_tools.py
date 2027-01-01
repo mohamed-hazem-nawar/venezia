@@ -24,7 +24,7 @@ def print_user():
 def print_stamp_html(docname=""):
     """سطر ختم الطباعة (اسم المستند + المستخدم + التاريخ) — يتحط في آخر مستندات الـ PDF اللي ليها HTML خاص (زي الفاتورة)."""
     return (f'<div style="text-align:center;color:#666;font-size:7pt;margin-top:6px;border-top:1px solid #ccc;padding-top:3px">'
-            f'طُبع: {html.escape(str(docname))}   —   بواسطة: {html.escape(_PRINT_USER or "—")}   —   {dt.datetime.now():%Y-%m-%d %H:%M}</div>')
+            f'طُبع: {html.escape(str(docname))}   —   بواسطة: {html.escape(_PRINT_USER or "—")}   —   {dt.datetime.now():%d/%m/%Y %H:%M}</div>')
 
 
 def _watermark():
@@ -70,7 +70,7 @@ def _print_doc_wm(printer, body_html, watermark=True, stamp=True):
         try:
             if not stamp: continue
             from PySide6.QtGui import QFont, QColor
-            stamp = f"طُبع بواسطة {_PRINT_USER or '—'}  ·  {dt.datetime.now():%Y-%m-%d %H:%M}  ·  صفحة {i + 1} من {pages}"
+            stamp = f"طُبع بواسطة {_PRINT_USER or '—'}  ·  {dt.datetime.now():%d/%m/%Y %H:%M}  ·  صفحة {i + 1} من {pages}"
             painter.setOpacity(1.0); fnt = QFont('Tahoma'); fnt.setPointSizeF(7); painter.setFont(fnt); painter.setPen(QColor('#AAAAAA'))
             painter.drawText(QRectF(6, ph - 13, pw - 12, 11), int(Qt.AlignHCenter | Qt.AlignVCenter), stamp)
         except Exception:
@@ -282,7 +282,7 @@ def table_html(title, head, rows, subtitle=""):
     tr = "".join("<tr>" + "".join(f"<td>{html.escape('' if v is None else str(v))}</td>" for v in r) + "</tr>" for r in rows)
     return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:9pt">
 <table width="100%"><tr><td><b style="font-size:13pt">{company}</b></td>
-<td align="left" style="color:#555">{dt.datetime.now():%Y-%m-%d %H:%M}</td></tr></table>
+<td align="left" style="color:#555">{dt.datetime.now():%d/%m/%Y %H:%M}</td></tr></table>
 <h2 style="color:#312e81;margin:4px 0">{html.escape(title)}</h2>
 <div style="color:#555">{html.escape(subtitle)} — عدد الصفوف: {len(rows):,}</div><br>
 <table width="100%" cellspacing="0" cellpadding="4" border="1" style="border-collapse:collapse;border-color:#999">

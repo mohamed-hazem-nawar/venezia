@@ -17,6 +17,17 @@ STATUS_STYLE = {
 }
 
 
+def dmy(v):
+    """تاريخ للعرض: يوم/شهر/سنة."""
+    return f"{v:%d/%m/%Y}" if hasattr(v, "year") else ("" if v is None else str(v))
+
+
+def dkey(x):
+    """مفتاح فرز: «يوم/شهر/سنة [ساعة]» بيترتب زمنيًا، والباقي نص."""
+    import re
+    m = re.match(r"\s*(\d{2})/(\d{2})/(\d{4})(.*)$", x or ""); return f"{m[3]}{m[2]}{m[1]}{m[4]}" if m else x
+
+
 def banner(title, subtitle="", buttons=(), color=None):
     f = QFrame(); f.setObjectName("banner")
     # نحط الخلفية مباشرة (مش بالاعتماد على الإعداد العام) — عشان على بعض الأجهزة الإعداد العام مابيوصلش
@@ -322,7 +333,7 @@ class _FilterDialog(QDialog):
     def __init__(self, parent, colname, values, allowed):
         super().__init__(parent)
         self.setWindowTitle("تصفية: " + colname); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(320); self.setMinimumHeight(440)
-        self._all = sorted(set(values), key=lambda x: (x == "", x)); self._desc = False
+        self._all = sorted(set(values), key=lambda x: (x == "", dkey(x))); self._desc = False
         allow = set(allowed) if allowed is not None else None
         self._checked = {v: (allow is None or v in allow) for v in self._all}
         v = QVBoxLayout(self)
@@ -352,7 +363,7 @@ class _FilterDialog(QDialog):
     def _visible_values(self):
         txt = self.search.text().strip()
         vals = [v for v in self._all if (not txt or txt in (v if v != "" else "(فارغ)"))]
-        vals.sort(key=lambda x: (x == "", x), reverse=self._desc)
+        vals.sort(key=lambda x: (x == "", dkey(x)), reverse=self._desc)
         return vals
 
     def _rebuild(self, *_):
@@ -558,8 +569,8 @@ def fill(t, rows, cols, id_key="id"):
             if kind == "s": it = status_cell(v or "")
             elif kind == "m": it = cell(f"{v or 0:,.2f}")
             elif kind == "n": it = cell(f"{v or 0:,.2f}".rstrip("0").rstrip(".") if v else "0")
-            elif kind == "d": it = cell(f"{v:%Y-%m-%d}" if v else "")
-            elif kind == "t": it = cell(f"{v:%Y-%m-%d  %H:%M}" if v else "")
+            elif kind == "d": it = cell(f"{v:%d/%m/%Y}" if v else "")
+            elif kind == "t": it = cell(f"{v:%d/%m/%Y  %H:%M}" if v else "")
             elif kind == "r": it = cell(v, Qt.AlignVCenter | Qt.AlignRight)
             elif kind == "b": it = cell(v, bold=True, color=theme.PRIMARY_L)
             else: it = cell(v)
@@ -680,7 +691,7 @@ class DateRange(QWidget):
                    "QCalendarWidget QToolButton{color:#0F172A;background:transparent;}"
                    "QCalendarWidget QToolButton:hover{background:#E2E8F0;border-radius:4px;}")
         for d in (self.d1, self.d2):
-            d.setCalendarPopup(True); d.setDisplayFormat("dd / MM / yyyy"); d.setStyleSheet(date_qss)
+            d.setCalendarPopup(True); d.setDisplayFormat("dd/MM/yyyy"); d.setStyleSheet(date_qss)
             calw = d.calendarWidget()                     # تنسيق التقويم المنبثق عشان يبان ويتقرا
             if calw: calw.setStyleSheet(cal_qss)
         self.all = QCheckBox("كل التواريخ"); self.all.setChecked(all_dates)
@@ -817,7 +828,7 @@ def document_html(title, number, meta, head, rows, totals=(), signatures=(), not
     return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:10pt">
 <table width="100%"><tr><td><b style="font-size:15pt">{company}</b><br><span style="color:#555">رقم التسجيل الضريبي: {tax}</span></td>
 <td align="left"><b style="font-size:17pt;color:#0F766E">{e(title)}</b><br><b style="font-size:13pt">{e(number)}</b><br>
-<span style="color:#555">طُبع {dt.datetime.now():%Y-%m-%d %H:%M}</span></td></tr></table><hr>
+<span style="color:#555">طُبع {dt.datetime.now():%d/%m/%Y %H:%M}</span></td></tr></table><hr>
 <table width="100%" cellpadding="3">{mt}</table><br>
 <table width="100%" cellspacing="0" cellpadding="5" border="1" style="border-collapse:collapse;border-color:#999">
 <thead><tr style="background:#0B1B2B;color:white">{th}</tr></thead><tbody>{tr}</tbody></table><br>

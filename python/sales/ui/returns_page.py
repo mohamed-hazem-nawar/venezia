@@ -18,7 +18,7 @@ class ReturnDialog(QDialog):
         top = QHBoxLayout()
         self.num = QLineEdit(invoice_number); self.num.setPlaceholderText("رقم فاتورة المبيعات (مثلاً A-125)")
         top.addWidget(QLabel("الفاتورة الأصلية")); top.addWidget(self.num, 1); top.addWidget(theme.btn("تحميل الفاتورة", "primary", self.load))
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         top.addWidget(QLabel("تاريخ المرتجع")); top.addWidget(self.date); v.addLayout(top)
         self.head = theme.hint("اكتب رقم الفاتورة ودوس «تحميل الفاتورة». المرتجع بياخد نفس أسعار وخصم الفاتورة الأصلية."); v.addWidget(self.head)
         self.t = QTableWidget(0, 8)
@@ -45,7 +45,7 @@ class ReturnDialog(QDialog):
         except ValueError as e: self.err.setText(str(e)); return
         self.inv_id = iid; self.err.setText("")
         eta = self.info["eta_status"] or "لم ترسل"
-        self.head.setText(f"الفاتورة {self.info['number']} — العميل: {self.info['customer']} — بتاريخ {self.info['date']:%Y-%m-%d} — حالة الضرائب: {eta}")
+        self.head.setText(f"الفاتورة {self.info['number']} — العميل: {self.info['customer']} — بتاريخ {self.info['date']:%d/%m/%Y} — حالة الضرائب: {eta}")
         ls = self.info["lines"]; self.t.setRowCount(len(ls)); self.spins = []
         for r, l in enumerate(ls):
             for c, val in enumerate((l["code"], l["description"], l["size"], l["sorting"], f"{l['sold']:g}", f"{l['left']:g}", f"{l['unit_price']:,.2f}")):

@@ -642,7 +642,7 @@ class AuditPage(QWidget):
         from .. import audit
         from . import cycle_widgets as cw
         d1, d2 = self.dr.range(); rows = audit.rows(d1, d2, self.q.text())
-        for r in rows: r["at_s"] = f"{r['at']:%Y-%m-%d %H:%M:%S}"
+        for r in rows: r["at_s"] = f"{r['at']:%d/%m/%Y %H:%M:%S}"
         cw.fill(self.t, rows, [("at_s", ""), ("user", "b"), ("action", ""), ("target", ""), ("details", "r"), ("result", "s"), ("computer", ""), ("ip", "")])
         self.sum.setText(f"{len(rows):,} حركة")
 

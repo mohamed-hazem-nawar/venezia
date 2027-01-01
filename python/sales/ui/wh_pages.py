@@ -46,7 +46,7 @@ class MoveDialog(QDialog):
         f.addRow(f"الكمية ({wspec['unit']})", self.boxes)
         self.qty = QDoubleSpinBox(); self.qty.setMaximum(1e12); self.qty.setDecimals(2)
         f.addRow("المتر المربع م² (اختياري)", self.qty)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         f.addRow("التاريخ", self.date)
         # المخازن اللي بتتورّد من موردين: مورد + رقم فاتورة + سعر الوحدة (عند الإضافة)
         self.supplied = add and wspec["kind"] != "finished"
@@ -204,7 +204,7 @@ class OpeningDialog(QDialog):
         w = QWidget(); w.setLayout(row); f.addRow("الصنف", w)
         self.boxes = QDoubleSpinBox(); self.boxes.setMaximum(1e12); self.boxes.setDecimals(2); f.addRow(f"الكمية ({wspec['unit']})", self.boxes)
         self.qty = QDoubleSpinBox(); self.qty.setMaximum(1e12); self.qty.setDecimals(2); f.addRow("المتر المربع م² (اختياري)", self.qty)
-        self.date = QDateEdit(QDate(QDate.currentDate().year(), 1, 1)); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate(QDate.currentDate().year(), 1, 1)); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         f.addRow("تاريخ بداية المدة", self.date)
         v.addLayout(f); self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED};font-weight:bold"); v.addWidget(self.err)
         bar = QHBoxLayout(); bar.addStretch(); bar.addWidget(theme.btn("إلغاء", "", self.reject)); bar.addWidget(theme.btn("💾 حفظ الرصيد", "primary", self.save)); v.addLayout(bar)

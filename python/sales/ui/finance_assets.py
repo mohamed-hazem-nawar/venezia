@@ -22,7 +22,7 @@ class AssetDialog(QDialog):
         self.cost = QDoubleSpinBox(); self.cost.setRange(0, 1e12); self.cost.setDecimals(2); self.cost.setGroupSeparatorShown(True); f.addRow("تكلفة الشراء:", self.cost)
         self.salvage = QDoubleSpinBox(); self.salvage.setRange(0, 1e12); self.salvage.setDecimals(2); self.salvage.setGroupSeparatorShown(True); f.addRow("القيمة التخريدية:", self.salvage)
         self.life = QSpinBox(); self.life.setRange(1, 100); self.life.setValue(5); f.addRow("العمر الإنتاجي (سنة):", self.life)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("تاريخ الشراء:", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("تاريخ الشراء:", self.date)
         self.notes = QLineEdit(); f.addRow("ملاحظات:", self.notes)
         v.addLayout(f)
         self.prev = QLabel(""); self.prev.setStyleSheet("color:#7C3AED;font-weight:bold"); v.addWidget(self.prev)
@@ -56,7 +56,7 @@ class FixedAssetsPage(QWidget):
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث برقم / اسم الأصل…", self.reload); b.addWidget(self.q, 1)
         lbl = QLabel("الإهلاك محسوب حتى:"); b.addWidget(lbl)
-        self.until = QDateEdit(QDate.currentDate()); self.until.setCalendarPopup(True); self.until.setDisplayFormat("yyyy-MM-dd")
+        self.until = QDateEdit(QDate.currentDate()); self.until.setCalendarPopup(True); self.until.setDisplayFormat("dd/MM/yyyy")
         self.until.dateChanged.connect(self.reload); b.addWidget(self.until)
         b.addWidget(theme.btn("🗙 استبعاد المحدد", "", self._dispose)); v.addLayout(b)
         self.t = cw.table(["رقم", "اسم الأصل", "التصنيف", "تاريخ الشراء", "التكلفة", "العمر (سنة)",

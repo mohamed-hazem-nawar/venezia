@@ -187,8 +187,8 @@ def _show(s, k, v):
     if v is None: return ""
     if isinstance(v, bool): return "نعم" if v else "لا"
     if isinstance(v, float): return f"{v:,.2f}"
-    if isinstance(v, dt.datetime): return f"{v:%Y-%m-%d %H:%M}"
-    if isinstance(v, dt.date): return f"{v:%Y-%m-%d}"
+    if isinstance(v, dt.datetime): return f"{v:%d/%m/%Y %H:%M}"
+    if isinstance(v, dt.date): return f"{v:%d/%m/%Y}"
     return _CHANNEL.get(v, str(v)) if k in ("channel", "kind") else str(v)
 
 
@@ -228,7 +228,7 @@ def info(table, rid):
             for f in SPEC[model][1]:
                 v = getattr(o, f["key"]); fields.append(dict(f, options=_options(f), value=v.isoformat()[:10] if isinstance(v, dt.date) else ("" if v is None else v)))
         return dict(table=table, id=rid, kind=kind, section=sec, title=title, group=SPEC[model][0], pairs=_pairs(s, o), heads=heads, lines=[[str(c) for c in l] for l in lines], fields=fields, no_edit=ed, no_remove=rm,
-                    verb=verb(model, o), history=[dict(at=f"{a.at:%Y-%m-%d %H:%M}", user=a.username, details=a.details) for a in s.scalars(select(M.AuditLog).where(M.AuditLog.action == "تعديل سجل", M.AuditLog.target == f"{kind}: {title}"[:200]).order_by(M.AuditLog.id.desc()).limit(20))])
+                    verb=verb(model, o), history=[dict(at=f"{a.at:%d/%m/%Y %H:%M}", user=a.username, details=a.details) for a in s.scalars(select(M.AuditLog).where(M.AuditLog.action == "تعديل سجل", M.AuditLog.target == f"{kind}: {title}"[:200]).order_by(M.AuditLog.id.desc()).limit(20))])
 
 
 def _parse(f, v):
@@ -244,8 +244,10 @@ def _parse(f, v):
         return int(x) if k == I else x
     if k == D:
         if not v: return None
-        try: return dt.date.fromisoformat(v[:10])
-        except ValueError: raise ValueError(f"«{f['label']}» تاريخ مش مظبوط")
+        for fm in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+            try: return dt.datetime.strptime(v.strip()[:10], fm).date()
+            except ValueError: pass
+        raise ValueError(f"«{f['label']}» تاريخ مش مظبوط")
     return v
 
 
@@ -394,7 +396,7 @@ def _same_row(s, o, cells):
     if isinstance(o, (M.StockMove, M.PriceLog)) and o.item_id: ids = [i.code for i in [s.get(M.Item, o.item_id)] if i]
     if isinstance(o, (M.Customer, M.Supplier, M.AccountNode, M.Contractor, M.Equipment, M.SpareSupplier)): ids.append(o.name)
     if isinstance(o, M.StockMove): ids += [str(o.id), f"IN-{o.id}", f"OUT-{o.id}"] + ([o.ref_no] if o.ref_no else [])
-    if isinstance(o, M.EmployeeEffect): ids.append(f"{o.date:%Y-%m-%d}")
+    if isinstance(o, M.EmployeeEffect): ids += [f"{o.date:%d/%m/%Y}", f"{o.date:%Y-%m-%d}"]
     return not ids or any(i.strip() in seen for i in ids)
 
 

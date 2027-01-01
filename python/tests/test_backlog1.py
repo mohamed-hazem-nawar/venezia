@@ -100,3 +100,22 @@ def test_employee_dialog_dates(fresh):
     d = P.EmployeeDialog(None, emp_id=i, user=None); d.insdate.setDate(QDate(2010, 1, 31)); d.save(); assert not d.err.text()
     e = hr.get_employee(i); assert e["hire_date"] is None and e["insurance_date"] == dt.date(2010, 1, 31)
     d = P.EmployeeDialog(None, emp_id=i, user=None); d.insdate.setDate(QDate.currentDate().addDays(5)); d.save(); assert "ماجاش" in d.err.text()
+
+
+def test_dates_dmy(fresh):
+    from sales import records, reports2, hr
+    from sales.ui import cycle_widgets as cw
+    assert cw.dmy(dt.date(2027, 1, 2)) == "02/01/2027" and cw.dmy(None) == ""
+    assert sorted(["05/01/2027", "31/12/2026", "01/02/2027"], key=cw.dkey) == ["31/12/2026", "05/01/2027", "01/02/2027"]
+    assert records._show(None, "x", dt.date(2027, 1, 2)) == "02/01/2027"
+    assert hr._d("02/01/2027") == dt.date(2027, 1, 2) == hr._d("2027-01-02")
+
+
+def test_costing_bad_date(fresh, tmp_path):
+    import openpyxl
+    from sales import costing
+    def f(d):
+        w = openpyxl.Workbook(); w.active.append(["التاريخ"] + ["x"] * 7); w.active.append([d, "خط 1", "d", "60×60", 1, 2, 3, 4]); p = str(tmp_path / "r.xlsx"); w.save(p); return p
+    fn = next(getattr(costing, n) for n in dir(costing) if n.startswith("import_") and "run" in n or n == "import_production")
+    fn(f("05/04/2026"))
+    with pytest.raises(ValueError): fn(f("كلام"))

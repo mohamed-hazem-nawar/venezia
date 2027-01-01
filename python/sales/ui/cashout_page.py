@@ -123,7 +123,7 @@ def print_voucher(parent, number):
   <td style="padding:10px;text-align:center"><h2 style="margin:0">إذن صرف نقدية</h2>
     <div style="font-size:15pt;letter-spacing:2px">{number}</div></td>
   <td style="padding:10px;width:30%;border-right:1px solid #111">
-    بتاريخ: {edate:%Y-%m-%d}<br><br><b>اسم المستفيد:</b> {payee}</td>
+    بتاريخ: {edate:%d/%m/%Y}<br><br><b>اسم المستفيد:</b> {payee}</td>
 </tr></table>
 <table dir="rtl" width="100%" style="border-collapse:collapse;margin-top:10px">
 <tr style="background:#EEE">
@@ -141,7 +141,7 @@ def print_voucher(parent, number):
 <table width="100%" style="margin-top:22px;text-align:center"><tr>
   <td>الإدارة<br><br>{by or '............'}</td>
   <td>توقيع المستلم<br><br>............</td>
-  <td>طباعة الاذن بواسطة<br><br>{by or '............'}<br>{edate:%Y-%m-%d}</td></tr></table>
+  <td>طباعة الاذن بواسطة<br><br>{by or '............'}<br>{edate:%d/%m/%Y}</td></tr></table>
 </body></html>"""
     tt.print_html(parent, f"إذن صرف {number}", html, landscape=False)
 
@@ -186,7 +186,7 @@ class CashOutPage(QWidget):
         # ───── رأس السند ─────
         head = QGridLayout(); head.setHorizontalSpacing(10)
         self.num = QLabel("—"); self.num.setStyleSheet("font-weight:bold;font-size:13pt;color:#B91C1C")
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); self.date.setMinimumHeight(34)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); self.date.setMinimumHeight(34)
         self.payee = QLineEdit(); self.payee.setMinimumHeight(34); self.payee.setPlaceholderText("اسم المستفيد")
         head.addWidget(QLabel("رقم السند"), 0, 0); head.addWidget(self.num, 0, 1)
         head.addWidget(QLabel("التاريخ"), 0, 2); head.addWidget(self.date, 0, 3)

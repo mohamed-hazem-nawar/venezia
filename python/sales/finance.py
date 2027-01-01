@@ -119,7 +119,7 @@ def bank_moves_list(d1=None, d2=None, bank="", q=""):
         if d2: st = st.where(BankMove.date <= d2)
         if bank: st = st.where(BankMove.bank == bank)
         if q: st = st.where(BankMove.bank.contains(q) | BankMove.ref.contains(q) | BankMove.number.contains(q))
-        return [dict(id=m.id, number=m.number, date=str(m.date), bank=m.bank, direction=m.direction, amount=_r2(m.amount),
+        return [dict(id=m.id, number=m.number, date=f"{m.date:%d/%m/%Y}" if m.date else "", bank=m.bank, direction=m.direction, amount=_r2(m.amount),
                      account_no=m.account_no, ref=m.ref, cash=m.cash_move_number, notes=m.notes, by=m.created_by)
                 for m in s.scalars(st.limit(3000))]
 
@@ -190,7 +190,7 @@ def cancel_expense(expense_id, reason, user_name=""):
     with db.session() as s:
         e = s.get(Expense, expense_id)
         if not e or e.status == "ملغي": raise ValueError("ملغي بالفعل")
-        e.status = "ملغي"; e.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]; s.commit(); num = e.number
+        e.status = "ملغي"; e.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:200]; s.commit(); num = e.number
     _audit("إلغاء سند صرف", num, reason.strip(), user_name)
     return num
 

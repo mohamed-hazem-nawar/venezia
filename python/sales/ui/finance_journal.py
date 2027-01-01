@@ -92,7 +92,7 @@ class JournalEntryPage(QWidget):
         self._can_reverse = sv.can(user, "settings")
         hb = QHBoxLayout()
         ld = QLabel("التاريخ:"); ld.setLayoutDirection(Qt.RightToLeft); hb.addWidget(ld)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         hb.addWidget(self.date)
         lb = QLabel("البيان:"); hb.addWidget(lb)
         self.desc = QLineEdit(); self.desc.setPlaceholderText("بيان القيد (مثلاً: تسوية رصيد / إثبات مصروف…)")

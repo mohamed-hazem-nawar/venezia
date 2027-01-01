@@ -144,7 +144,7 @@ def cancel_purchase(purchase_id, reason, user_name=""):
     with db.session() as s:
         p = s.get(Purchase, purchase_id)
         if not p or p.status == "ملغاة": raise ValueError("ملغاة بالفعل")
-        p.status = "ملغاة"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]
+        p.status = "ملغاة"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:200]
         for (item, wh), (_q, _b, net, boxes) in _purchase_stock(s, p.number).items():      # لو الإذن قديم وكان مزوّد المخزن نرجّعه
             if net: s.add(StockMove(date=dt.date.today(), item_id=item, warehouse_id=wh, qty=-net, boxes=-boxes, kind="إلغاء مشتريات", notes=f"إلغاء {p.number}", created_by=user_name))
         s.commit(); return p.number
@@ -196,7 +196,7 @@ def cancel_supplier_payment(payment_id, reason, user_name=""):
     with db.session() as s:
         y = s.get(SupplierPayment, payment_id)
         if not y or y.status == "ملغي": raise ValueError("ملغي بالفعل")
-        y.status = "ملغي"; y.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]; s.commit(); return y.number
+        y.status = "ملغي"; y.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:200]; s.commit(); return y.number
 
 
 def supplier_payments_list(d1=None, d2=None, q="", supplier_id=None):

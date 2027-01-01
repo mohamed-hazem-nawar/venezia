@@ -165,7 +165,7 @@ class PurchaseInvoiceDialog(QDialog):
         self.serial = QLabel("رقم الإذن: يتولّد تلقائيًا عند الحفظ (PU-تسلسلي)")
         self.serial.setStyleSheet("color:#6B7280"); f.addRow("رقم الإذن", self.serial)
         self.ref = QLineEdit(); self.ref.setPlaceholderText("رقم فاتورة المورد (اختياري)"); f.addRow("رقم الفاتورة", self.ref)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("تاريخ الاستلام", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("تاريخ الاستلام", self.date)
         # طبيعة التعامل: قائمة + كتابة بإيدك + كل نوع بنسبته — والقيم الجديدة بنسبتها بتتحفظ
         self.deal = QComboBox(); self.deal.setEditable(True); self.deal.setInsertPolicy(QComboBox.NoInsert)
         self._deal_rates = dict(form41.DEAL_RATES)          # نوع التعامل → نسبة خصم أ.ت.ص
@@ -335,7 +335,7 @@ class PurchaseJournalPage(QWidget):
         self.t.setRowCount(0)
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
-            vals = [r["number"], r["ref"], str(r["date"]), r["supplier"], r["supplier_tax"], f"{r['before_tax']:,.2f}",
+            vals = [r["number"], r["ref"], cw.dmy(r["date"]), r["supplier"], r["supplier_tax"], f"{r['before_tax']:,.2f}",
                     f"{r['vat']:,.2f}", f"{r['wht']:,.2f}", f"{r['total']:,.2f}", r["status"]]
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(str(val)); it.setTextAlignment(Qt.AlignCenter)
@@ -353,7 +353,7 @@ class PurchaseJournalPage(QWidget):
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel
         d = QDialog(self); d.setWindowTitle(f"معاينة إذن الإضافة {p['number']}"); d.setLayoutDirection(Qt.RightToLeft)
         d.setMinimumWidth(560); lay = QVBoxLayout(d)
-        rows = [("رقم الإذن", p["number"]), ("رقم فاتورة المورد", p["ref"] or "—"), ("التاريخ", str(p["date"])),
+        rows = [("رقم الإذن", p["number"]), ("رقم فاتورة المورد", p["ref"] or "—"), ("التاريخ", cw.dmy(p["date"])),
                 ("المورد", p["supplier"]), ("الرقم الضريبي", p["supplier_tax"] or "—"), ("طبيعة التعامل", p["deal_type"] or "—"),
                 ("المبلغ قبل الضريبة", f"{p['before_tax']:,.2f}"), (f"ض.ق.م {p['vat_rate']:,.0f}%", f"{p['vat']:,.2f}"),
                 (f"الخصم أ.ت.ص {p['wht_rate']:,.0f}% (نموذج 41)", f"{p['wht']:,.2f}"), ("صافي المستحق", f"{p['total']:,.2f}"),
@@ -431,7 +431,7 @@ class MonthlyPurchasesPage(QWidget):
         self.t.setRowCount(0)
         for r in d["rows"]:
             i = self.t.rowCount(); self.t.insertRow(i)
-            vals = [r["n"], KINDS.get(r["kind"], r["kind"]), r["number"], r["invoice"], str(r["date"]), r["supplier"],
+            vals = [r["n"], KINDS.get(r["kind"], r["kind"]), r["number"], r["invoice"], cw.dmy(r["date"]), r["supplier"],
                     r["tax_no"], f"{r['base']:,.2f}", f"{r['vat']:,.2f}", f"{r['wht']:,.2f}", f"{r['net']:,.2f}"]
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(str(val)); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, c, it)
@@ -468,7 +468,7 @@ class Form41Page(QWidget):
         self.t.setRowCount(0)
         for r in self.rep["rows"]:
             i = self.t.rowCount(); self.t.insertRow(i)
-            vals = [r["n"], r["tax_no"], r["supplier"], r["invoice"], str(r["date"]), r["deal_type"],
+            vals = [r["n"], r["tax_no"], r["supplier"], r["invoice"], cw.dmy(r["date"]), r["deal_type"],
                     f"{r['base']:,.2f}", f"{r['rate']:g}%", f"{r['tax']:,.2f}"]
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(str(val)); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, c, it)
@@ -491,7 +491,7 @@ class Form41Page(QWidget):
     <div style="font-size:12pt;font-weight:bold;margin-top:3px">كشف الخصم والتحصيل تحت حساب الضريبة (نموذج 41)</div></div>
   <table width="100%" style="margin-bottom:8px;font-size:10pt">
     <tr><td><b>اسم الممول (الجهة المقدّمة):</b> {company}</td><td style="text-align:left"><b>الرقم الضريبي:</b> {tax_id}</td></tr>
-    <tr><td><b>عن الفترة:</b> {self.rep['label']} {self.rep['year']}</td><td style="text-align:left"><b>تاريخ الإعداد:</b> {dt.date.today():%Y-%m-%d}</td></tr></table>
+    <tr><td><b>عن الفترة:</b> {self.rep['label']} {self.rep['year']}</td><td style="text-align:left"><b>تاريخ الإعداد:</b> {dt.date.today():%d/%m/%Y}</td></tr></table>
   <table width="100%" style="border-collapse:collapse;font-size:9.5pt">
     <tr style="background:#E5E7EB">
       <th style="{C}">م</th><th style="{C}">الرقم الضريبي للممول</th><th style="{C}">اسم الممول (المورد)</th>

@@ -194,7 +194,7 @@ class ProductionDialog(QDialog):
         self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(460)
         v = QVBoxLayout(self); v.addWidget(theme.h2("حصر إنتاج تام (الرقابة الفنية) بالفرز"))
         f = QFormLayout()
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); f.addRow("التاريخ", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
         self.line = QLineEdit(); self.line.setPlaceholderText("خط 1 / 2 / 3"); f.addRow("خط الإنتاج", self.line)
         self.design = QLineEdit(); f.addRow("التصميم", self.design)
         self.size = QLineEdit(); self.size.setPlaceholderText("60×60"); f.addRow("المقاس", self.size)

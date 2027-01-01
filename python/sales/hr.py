@@ -322,7 +322,7 @@ def cycle_counts(emp_id, year=None, month=None):
             breakdown[ef] = breakdown.get(ef, 0) + 1
             dd = r.get("date")
             if dd is not None:
-                breakdown_dates.setdefault(ef, []).append(dd.isoformat() if hasattr(dd, "isoformat") else str(dd))
+                breakdown_dates.setdefault(ef, []).append(f"{dd:%d/%m/%Y}" if hasattr(dd, "year") else str(dd))
     # عدد مرات الانصراف فعلاً (ضربات كارت انصراف) داخل الدورة
     d1, d2 = cycle_bounds(y, m)
     with db.session() as s:
@@ -390,7 +390,7 @@ def leave_exhausted_ack_html(emp_id, date=None):
 <span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
 <h2 style="text-align:center;color:#B45309;margin:20px 0;border:2px solid #B45309;border-radius:8px;padding:10px">
 إقرار استنفاد رصيد الإجازات</h2>
-<p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
+<p style="text-align:left;color:#555">التاريخ: {date.strftime('%d/%m/%Y')}</p>
 <p>أقر أنا الموظف / <b>{name}</b> — الكود <b>{code}</b> — قسم <b>{dept}</b></p>
 <p>بأنني قد <b>استنفدت كامل رصيد إجازاتي</b> لدى الشركة، وأنه <b>لم يَعُد لديّ أي رصيد إجازات</b>.</p>
 <p>وأتعهد بعدم المطالبة بأي إجازة بعد تاريخه إلا وفقًا للوائح الشركة وقانون العمل،
@@ -1233,13 +1233,13 @@ IMPORT_SCHEMAS = {
         "cols": [("كود الموظف", "code", True), ("التاريخ", "date", True),
                  ("الحركة", "effect", True), ("الوردية", "shift", False), ("التأخير (دقيقة)", "late", False)],
         "validations": {"الحركة": [e for e in EFFECTS if e != "لا تغيير"], "الوردية": _shift_names()},
-        "example": ["100099", "2026-12-20", "حضور", "الوردية الأولى", "0"],
+        "example": ["100099", "20/12/2026", "حضور", "الوردية الأولى", "0"],
     },
     "leaves": {
         "title": "الإجازات",
         "cols": [("كود الموظف", "code", True), ("التاريخ", "date", True), ("نوع الإجازة", "effect", True)],
         "validations": {"نوع الإجازة": LEAVE_IMPORT},
-        "example": ["100099", "2026-12-20", "يوم سنوي"],
+        "example": ["100099", "20/12/2026", "يوم سنوي"],
     },
 }
 
@@ -1282,7 +1282,7 @@ def parse_import(path, kind):
             if req and not _s(rec.get(key)):
                 errs.append(f"«{header}» فاضي")
         if "date" in rec and _s(rec.get("date")) and _d(rec["date"]) is None:
-            errs.append("تاريخ غير مفهوم (استخدم 2026-12-20)")
+            errs.append("تاريخ غير مفهوم (اكتبه يوم/شهر/سنة)")
         for header, key, _req in sch["cols"]:
             val = _s(rec.get(key))
             if val and header in allowed and val not in allowed[header]:
@@ -1518,11 +1518,11 @@ def absence_report(year, month, min_days=5, factory=None):
             d = by_emp.setdefault(e.id, {"emp_id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
                                          "factory": e.factory, "mobile": e.mobile, "absences": 0, "days": []})
             d["absences"] += 1
-            d["days"].append(l.date.strftime("%Y-%m-%d"))
+            d["days"].append(l.date.strftime("%d/%m/%Y"))
     rows = sorted(by_emp.values(), key=lambda r: -r["absences"])
     for r in rows:
         r["over"] = r["absences"] > min_days
-        r["days_text"] = "، ".join(sorted(r["days"]))
+        r["days_text"] = "، ".join(sorted(r["days"], key=lambda x: (x[6:], x[3:5], x[:2])))
     return rows
 
 
@@ -1578,7 +1578,7 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
                 days_left = (p_date - today).days
                 if days_left <= pension_within * 365:   # قرب أو تعدّى
                     pension.append({**base, "age": age, "pension_age": p_age,
-                                    "retire_on": p_date.strftime("%Y-%m-%d"),
+                                    "retire_on": p_date.strftime("%d/%m/%Y"),
                                     "overdue": p_date < today})
         gaps = []
         if _mobile_quality(e.mobile) != "سليم":
@@ -1594,7 +1594,7 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
         if e.contract == "عقد" and e.contract_end:
             left = (e.contract_end - today).days
             if left <= contract_within:
-                contracts.append({**base, "end": e.contract_end.strftime("%Y-%m-%d"),
+                contracts.append({**base, "end": e.contract_end.strftime("%d/%m/%Y"),
                                   "days_left": left, "expired": left < 0})
     pension.sort(key=lambda r: -r["age"])
     contracts.sort(key=lambda r: r["days_left"])
@@ -1658,7 +1658,7 @@ def warnings_list(emp_id=None, kind=None, factory=None, limit=500):
             q = q.where(Warning.factory == factory)
         return [{"id": w.id, "emp_id": w.employee_id, "code": w.emp_code, "name": w.emp_name,
                  "dept": w.dept, "factory": w.factory, "kind": w.kind, "reason": w.reason,
-                 "date": w.date.strftime("%Y-%m-%d") if w.date else "", "penalty": w.penalty,
+                 "date": w.date.strftime("%d/%m/%Y") if w.date else "", "penalty": w.penalty,
                  "by_user": w.by_user}
                 for w in s.scalars(q.order_by(Warning.date.desc(), Warning.id.desc()).limit(limit)).all()]
 
@@ -1695,7 +1695,7 @@ def warning_letter_html(emp_id, kind, reason, date=None, penalty=""):
 <span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
 <h2 style="text-align:center;color:#7A1026;margin:18px 0;border:2px solid #7A1026;border-radius:8px;padding:8px">
 {_h.escape(kind)}{(' (' + seq + ')') if seq else ''}</h2>
-<p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
+<p style="text-align:left;color:#555">التاريخ: {date.strftime('%d/%m/%Y')}</p>
 <p>السيد / <b>{name}</b></p>
 <table style="margin:6px 0"><tr><td style="padding:2px 18px">الكود الوظيفي: <b>{code}</b></td>
 <td style="padding:2px 18px">القسم / الإدارة: <b>{dept}</b></td></tr>
@@ -1750,7 +1750,7 @@ def _cert_body(e, kind, to_whom):
     name = e.name or ""
     job = e.job or "—"
     ins_job = e.insurance_job or e.job or "—"   # الوظيفة التأمينية
-    hire = e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "—"
+    hire = e.hire_date.strftime("%d/%m/%Y") if e.hire_date else "—"
     svc = service_years(e.hire_date)
     svc_t = f"{svc} سنة" if svc else "—"
     nid = e.national_id or "—"
@@ -1791,7 +1791,7 @@ def certificate_html(emp_id, kind, to_whom="", date=None):
 <div style="text-align:center"><b style="font-size:17pt">{company}</b><br>
 <span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
 <h2 style="text-align:center;color:#0E7490;margin:22px 0;border:2px solid #0E7490;border-radius:8px;padding:10px">{kind}</h2>
-<p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
+<p style="text-align:left;color:#555">التاريخ: {date.strftime('%d/%m/%Y')}</p>
 <p>{body}</p>
 <br><br>
 <table width="100%" style="margin-top:36px"><tr>
@@ -1820,7 +1820,7 @@ def certificate_docx(path, emp_id, kind, to_whom="", date=None):
     sub = doc.add_paragraph("إدارة الشؤون الإدارية والموارد البشرية"); sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
     t = doc.add_paragraph(); t.alignment = WD_ALIGN_PARAGRAPH.CENTER
     tr = t.add_run(kind); tr.bold = True; tr.font.size = Pt(15)
-    dp = doc.add_paragraph(f"التاريخ: {date.strftime('%Y-%m-%d')}"); dp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    dp = doc.add_paragraph(f"التاريخ: {date.strftime('%d/%m/%Y')}"); dp.alignment = WD_ALIGN_PARAGRAPH.LEFT
     plain = re.sub(r"<[^>]+>", "", (_cert_body(e, kind, to_whom) if e else "").replace("</li>", "\n").replace("<li>", "• "))
     for line in [x for x in plain.split("\n") if x.strip()]:
         p = doc.add_paragraph(line.strip()); p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -1862,7 +1862,7 @@ def certificates_list(emp_id=None, kind=None, limit=500):
             q = q.where(Certificate.kind == kind)
         return [{"id": c.id, "emp_id": c.employee_id, "code": c.emp_code, "name": c.emp_name,
                  "dept": c.dept, "kind": c.kind, "to_whom": c.to_whom,
-                 "date": c.date.strftime("%Y-%m-%d") if c.date else "", "by_user": c.by_user}
+                 "date": c.date.strftime("%d/%m/%Y") if c.date else "", "by_user": c.by_user}
                 for c in s.scalars(q.order_by(Certificate.date.desc(), Certificate.id.desc()).limit(limit)).all()]
 
 
@@ -3255,7 +3255,7 @@ def income_rows(search=None, factory=None, limit=4000):
         for e in emps:
             ev = vals.get(e.id, {})
             d = {"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "job": e.job,
-                 "hire": e.hire_date.strftime("%Y-%m-%d") if e.hire_date else ""}
+                 "hire": e.hire_date.strftime("%d/%m/%Y") if e.hire_date else ""}
             for f in flds:
                 d[f["key"]] = ev.get(f["key"], 0)
             rows.append(d)
@@ -3272,7 +3272,7 @@ def income_one(emp_id):
         ev = {x.field_key: x.value for x in s.scalars(
             select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id == emp_id)).all()}
     out = {"code": e.code, "name": e.name, "dept": e.form_emp, "job": e.job,
-           "insurance_job": e.insurance_job, "hire": e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "",
+           "insurance_job": e.insurance_job, "hire": e.hire_date.strftime("%d/%m/%Y") if e.hire_date else "",
            "national_id": e.national_id, "insurance_no": e.insurance_no, "mobile": e.mobile,
            "marital": e.marital, "address": e.address, "groups": {}}
     for f in flds:
@@ -3618,7 +3618,7 @@ def cashbox_receipts(search=None, limit=1000):
         for r in s.scalars(q.order_by(CashboxReceipt.created_at.desc()).limit(limit)).all():
             rows.append({"id": r.id, "code": r.code, "name": r.name, "dept": r.dept,
                          "amount": r.amount, "reason": r.reason, "seq": r.seq,
-                         "date": r.created_at.strftime("%Y-%m-%d") if r.created_at else "",
+                         "date": r.created_at.strftime("%d/%m/%Y") if r.created_at else "",
                          "by": r.created_by})
         return rows
 
@@ -3630,7 +3630,7 @@ def cashbox_receipt_one(rid):
             return None
         return {"id": r.id, "code": r.code, "name": r.name, "dept": r.dept, "amount": r.amount,
                 "reason": r.reason, "note": r.note or "حسب المرفق", "seq": r.seq,
-                "date": r.created_at.strftime("%Y-%m-%d") if r.created_at else ""}
+                "date": r.created_at.strftime("%d/%m/%Y") if r.created_at else ""}
 
 
 def delete_cashbox_receipt(rid):
@@ -3816,7 +3816,7 @@ def payroll_rows(year, month, q="", factory="all", view="active"):
         out = []
         for pe, e in s.execute(stmt).all():
             row = {"id": pe.id, "eid": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
-                   "hire": e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "",
+                   "hire": e.hire_date.strftime("%d/%m/%Y") if e.hire_date else "",
                    "note": pe.note or "", "pay_method": pe.pay_method or "بنك", "left_work": pe.left_work}
             for key, _lbl in PAYROLL_INPUTS:
                 row[key] = getattr(pe, key, 0) or 0
@@ -4053,7 +4053,7 @@ def removed_employees(factory="all"):
             q = q.where(Employee.factory == factory)
         for e in s.scalars(q.order_by(Employee.code)).all():
             out.append({"code": e.code, "name": e.name, "dept": e.form_emp or e.factory or "",
-                        "job": e.job or "", "hire": e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "",
+                        "job": e.job or "", "hire": e.hire_date.strftime("%d/%m/%Y") if e.hire_date else "",
                         "status": STATUSES.get(e.status, e.status)})
     return out
 
@@ -4237,7 +4237,7 @@ def penalty_export(kind, year, month, path, factory="all"):
     for r in rows:
         line = [r["code"], r["name"], r["dept"]]
         if m["reason"]: line += [r["reason"]]
-        if m["date"]:   line += [str(r["date"])]
+        if m["date"]:   line += [f"{r['date']:%d/%m/%Y}" if hasattr(r["date"], "year") else str(r["date"])]
         line += [r["value"]]
         if m["reason"]: line += [r["location"]]
         ws.append(line)
@@ -4734,7 +4734,7 @@ def tamayoz_rows(year, month, q="", factory="all", view="active"):
         out = []
         for te, e in s.execute(stmt.order_by(Employee.code)).all():
             row = {"id": te.id, "eid": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
-                   "hire": e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "",
+                   "hire": e.hire_date.strftime("%d/%m/%Y") if e.hire_date else "",
                    "pay_method": te.pay_method or "بنك", "left_work": te.left_work,
                    "shamel": te.shamel or 0, "tamayoz_fixed": te.tamayoz_fixed or 0,
                    "tamayoz_prev": te.tamayoz_prev or 0, "tax": te.tax or 0, "penalty_days": te.penalty_days or 0}
@@ -5107,7 +5107,7 @@ def card_miss_report(start, end, factory="all"):
             if not (me or mx):
                 continue
             rows.append({"id": l.id, "code": e.code, "name": e.name, "factory": e.factory or "—",
-                         "dept": e.form_emp, "date": l.date.strftime("%Y-%m-%d"),
+                         "dept": e.form_emp, "date": l.date.strftime("%d/%m/%Y"),
                          "miss_entry": me, "miss_exit": mx,
                          "penalty": 0.25 * ((1 if me else 0) + (1 if mx else 0))})
     return rows

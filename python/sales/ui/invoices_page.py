@@ -66,7 +66,7 @@ class InvoiceEditor(QDialog):
         self.cust.setMinimumWidth(320); self.load_customers()
         self.pick_cust = theme.btn("🔍 اختيار العميل (F2)", "", self.choose_customer)
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"])
         self.wh = QComboBox()
         with db.session() as s:
@@ -566,7 +566,7 @@ class InvoicesPage(QWidget):
     def export_all(self):
         ids = self._all_ids()
         if not ids: theme.info(self, "مفيش فواتير ظاهرة"); return
-        export_invoices(self, ids, f"{self.d1.date().toString('yyyy-MM-dd')}_{self.d2.date().toString('yyyy-MM-dd')}")
+        export_invoices(self, ids, f"{self.d1.date().toString('dd-MM-yyyy')}_{self.d2.date().toString('dd-MM-yyyy')}")
 
     def template(self):
         from .. import invoice_form as F

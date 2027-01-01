@@ -33,7 +33,7 @@ def create(admin) -> str:
     if not (admin and admin.is_admin): raise PermissionError("الأدمن بس اللي يعمل مفتاح الطوارئ")
     raw = "".join(secrets.choice(ALPH) for _ in range(20))
     key = "-".join(raw[i:i + 5] for i in range(0, 20, 5))
-    sv.set_settings({"recovery_hash": hash_password(_norm(key)), "recovery_at": f"{dt.datetime.now():%Y-%m-%d %H:%M}",
+    sv.set_settings({"recovery_hash": hash_password(_norm(key)), "recovery_at": f"{dt.datetime.now():%d/%m/%Y %H:%M}",
                      "recovery_by": admin.username, "recovery_fails": "0", "recovery_lock": ""})
     ig.log(admin.username, "مفتاح الطوارئ", result="تم", note="اتعمل مفتاح طوارئ جديد (القديم اتلغى)")
     return key

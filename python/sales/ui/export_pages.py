@@ -214,7 +214,7 @@ class ExchangeRatePage(QWidget):
         else: self.warn.hide()
         m = ex.market_rate()
         self.mk.setText(f"{m['rate']:,.2f}" if m else "—")
-        self.mk_meta.setText(f"آخر جلب: {m['at']:%Y-%m-%d %H:%M}" if m and m["at"] else "اضغط «جلب سعر السوق» لو فيه إنترنت")
+        self.mk_meta.setText(f"آخر جلب: {m['at']:%d/%m/%Y %H:%M}" if m and m["at"] else "اضغط «جلب سعر السوق» لو فيه إنترنت")
         rows = ex.rate_history(); self.cnt.setText(str(len(rows)))
         cw.fill(self.t, rows, [("month", "b"), ("rate", "b"),
                                (lambda x: "" if x["change"] is None else (f"▲ {x['change']:,.2f}" if x["change"] > 0 else f"▼ {abs(x['change']):,.2f}" if x["change"] < 0 else "—"), ""),
@@ -321,7 +321,7 @@ def print_cps(parent, g):
             rows.append((d.permit.number if d.permit else "", d.customer.name if d.customer else "", l.code, l.description, l.size, l.sorting,
                          l.tone, f"{l.boxes:,.0f}", f"{l.qty:,.2f}"))
     meta = [("الدولة / الوجهة", g["country"]), ("العربية / المقطورة", f"{g['car']}  /  {g['trailer']}"), ("السائق", g["driver"]),
-            ("المندوب", g["rep"]), ("التصاريح", g["permits_txt"]), ("إذون التسليم", " / ".join(g["deliveries"])), ("التاريخ", f"{g['date']:%Y-%m-%d}")]
+            ("المندوب", g["rep"]), ("التصاريح", g["permits_txt"]), ("إذون التسليم", " / ".join(g["deliveries"])), ("التاريخ", f"{g['date']:%d/%m/%Y}")]
     h = cw.document_html("إذن مخزن تصدير موحد", g["cps"], meta, ["التصريح", "العميل", "الكود", "الصنف", "المقاس", "الفرز", "التون", "كراتين", "م2"],
                          rows, [("إجمالي الكراتين", f"{g['boxes']:,.0f}"), ("إجمالي الأمتار", f"{g['meters']:,.2f}")],
                          ("أمين مخزن التصدير", "السائق", "مكتب الأمن"))

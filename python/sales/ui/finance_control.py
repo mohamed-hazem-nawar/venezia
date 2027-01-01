@@ -38,7 +38,7 @@ class AuditPage(QWidget):
     def reload(self, *_):
         d1, d2 = self.dr.range(); self.rows = fin.audit_rows(d1, d2, self.act.currentData() or "", self.q.text())
         cw.fill(self.t, self.rows, [("action", "b"), ("target", ""), ("user", "r"), ("details", "r"),
-                                    (lambda r: f"{r['at']:%Y-%m-%d %H:%M}" if r["at"] else "", ""), ("computer", "")])
+                                    (lambda r: f"{r['at']:%d/%m/%Y %H:%M}" if r["at"] else "", ""), ("computer", "")])
         k = fin.audit_stats(d1, d2)
         self.k.set([("إجمالي الحركات", k["total"], AUDIT_COLOR), ("إنشاء سندات", k["create"], theme.GREEN), ("إلغاء/حذف", k["cancel"], theme.RED)])
 

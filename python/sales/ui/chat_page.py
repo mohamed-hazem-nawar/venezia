@@ -12,7 +12,7 @@ class Bubble(QFrame):
         super().__init__()
         lay = QVBoxLayout(self); lay.setContentsMargins(12, 7, 12, 7); lay.setSpacing(2)
         t = QLabel(text); t.setWordWrap(True); t.setStyleSheet("background:transparent;" + ("color:white" if mine else "color:#1F2937"))
-        tm = QLabel(at.strftime("%Y-%m-%d %H:%M")); tm.setStyleSheet("background:transparent;font-size:8pt;" + ("color:#FBD9E1" if mine else "color:#9CA3AF"))
+        tm = QLabel(at.strftime("%d/%m/%Y %H:%M")); tm.setStyleSheet("background:transparent;font-size:8pt;" + ("color:#FBD9E1" if mine else "color:#9CA3AF"))
         lay.addWidget(t); lay.addWidget(tm, 0, Qt.AlignLeft if mine else Qt.AlignRight)
         self.setStyleSheet(f"QFrame{{background:{theme.PRIMARY if mine else '#FFFFFF'};border:1px solid {'transparent' if mine else theme.BORDER};border-radius:14px}}")
         self.setMaximumWidth(520)

@@ -45,7 +45,7 @@ class ReportsPage(QWidget):
         sc = QShortcut(QKeySequence(Qt.Key_F2), self); sc.activated.connect(lambda: (self.code.setFocus(), self.code.selectAll()))
 
     def subtitle(self):
-        s = f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}"
+        s = f"من {self.d1.date().toString('dd/MM/yyyy')} إلى {self.d2.date().toString('dd/MM/yyyy')}"
         if self.wh.currentData(): s += f" — {self.wh.currentText()}"
         if self.code.text().strip(): s += f" — صنف {self.code.text().strip()}"
         return s

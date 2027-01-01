@@ -19,7 +19,8 @@ def keep_days() -> int:
 
 
 def status() -> dict:
-    return dict(last=sv.get_setting("backup_last", ""), file=sv.get_setting("backup_last_file", ""), err=sv.get_setting("backup_last_err", ""),
+    import re
+    return dict(last=re.sub(r"(\d{4})-(\d\d)-(\d\d)", r"\3/\2/\1", sv.get_setting("backup_last", "") or ""), file=sv.get_setting("backup_last_file", ""), err=sv.get_setting("backup_last_err", ""),
                 folder=folder(), keep=keep_days(), on=(sv.get_setting("backup_auto", "1") or "1") == "1")
 
 

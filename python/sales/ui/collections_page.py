@@ -30,7 +30,7 @@ class PaymentDialog(QDialog):
         self.tf = QLabel(""); self.tf.setStyleSheet("color:#065F46;font-weight:bold;background:#ECFDF5;padding:6px;border-radius:6px"); self.tf.setWordWrap(True)
         f.addRow("المبلغ بالعربي", self.tf)
         self.amount.valueChanged.connect(self._tafqeet); self.cust.currentIndexChanged.connect(self._tafqeet)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
         self.method = QComboBox(); self.method.addItems(col.METHODS); f.addRow("طريقة الدفع", self.method)
         self.ref = QLineEdit(); self.ref.setPlaceholderText("رقم الشيك / الإيصال / التحويل"); f.addRow("رقم المرجع", self.ref)
         from .. import banks
@@ -39,7 +39,7 @@ class PaymentDialog(QDialog):
         for nm in banks.BANKS: self.bank.addItem(banks.badge(nm), nm)
         self.bank.setCurrentIndex(0)
         self.bank.lineEdit().setPlaceholderText("اختار أو اكتب اسم البنك"); f.addRow("البنك", self.bank)
-        self.due = QDateEdit(QDate.currentDate()); self.due.setCalendarPopup(True); self.due.setDisplayFormat("yyyy-MM-dd"); f.addRow("استحقاق الشيك", self.due)
+        self.due = QDateEdit(QDate.currentDate()); self.due.setCalendarPopup(True); self.due.setDisplayFormat("dd/MM/yyyy"); f.addRow("استحقاق الشيك", self.due)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
         from . import cf_widgets as _cfw
         self._cf = _cfw.inputs("payment"); _cfw.add_to_form(f, self._cf)
@@ -89,13 +89,13 @@ def _receipt_card(r, company, cur, bal, label):
     from ..tafqeet import tafqeet
     tafq = tafqeet(r["amount"], r["currency"])
     method = r["method"] + (f" — رقم {r['ref']}" if r["ref"] else "") + (f" — {r['bank']}" if r["bank"] else "") \
-        + (f" — استحقاق {r['due']:%Y-%m-%d}" if r["due"] else "")
+        + (f" — استحقاق {r['due']:%d/%m/%Y}" if r["due"] else "")
     cancel = (f'<div style="color:#B91C1C;font-weight:bold;text-align:center;margin-top:4px">— إيصال ملغي — {r["cancel"] or ""}</div>'
               if r["status"] == "ملغي" else "")
     lblcol = "#065F46" if label == "أصل" else "#9A3412"
     return f'''<table width="100%" style="border:1.5px solid #0B1B2B;border-collapse:collapse"><tr><td style="padding:10px">
   <table width="100%"><tr>
-    <td width="30%" align="left" style="font-size:9pt;color:#334155">التاريخ: {r['date']:%Y-%m-%d}<br>
+    <td width="30%" align="left" style="font-size:9pt;color:#334155">التاريخ: {r['date']:%d/%m/%Y}<br>
         <span style="color:{lblcol};font-weight:bold;font-size:11pt">نسخة: {label}</span></td>
     <td align="center"><div style="font-size:15pt;font-weight:bold;color:#0B1B2B">{company}</div>
         <div style="font-size:9pt;color:#64748B">Ceramica Venezia Group</div></td>
@@ -169,7 +169,7 @@ class CollectionsPage(QWidget):
     def reload(self, *_):
         d1, d2 = self.dr.range(); self.rows = col.payments_list(d1, d2, self.q.text(), self.show_c.isChecked())
         cw.fill(self.t, self.rows, [("number", "b"), ("date", "d"), ("customer", "r"), ("amount", "m"), (lambda r: "$" if r["currency"] == "USD" else "ج.م", ""),
-                                    ("method", ""), ("ref", ""), ("bank", ""), (lambda r: f"{r['due']:%Y-%m-%d}" if r["due"] else "", ""), ("by", ""),
+                                    ("method", ""), ("ref", ""), ("bank", ""), (lambda r: f"{r['due']:%d/%m/%Y}" if r["due"] else "", ""), ("by", ""),
                                     ("status", "s"), (lambda r: r["cancel"] or r["notes"], "r")])
         cw.add_actions(self.t, self.rows, lambda r: [("print", lambda: print_receipt(self, r["number"]))])
         from . import cf_widgets as _cfw

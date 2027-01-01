@@ -386,10 +386,15 @@ def production_template(path):
     import openpyxl
     wb = openpyxl.Workbook(); ws = wb.active; ws.title = "حصر الإنتاج"
     ws.append(["التاريخ", "الخط", "التصميم", "المقاس", "فرز أول م²", "فرز ثاني م²", "تجاري م²", "رابع/كسر م²"])
-    ws.append([dt.date.today().isoformat(), "خط 1", "fashion/121", "60×60", 1000, 120, 60, 30])
+    ws.append([f"{dt.date.today():%d/%m/%Y}", "خط 1", "fashion/121", "60×60", 1000, 120, 60, 30])
     try: ws.sheet_view.rightToLeft = True
     except Exception: pass
     wb.save(path); return path
+
+
+def _dmy(s, f):
+    try: return dt.datetime.strptime(s.strip()[:10], f).date()
+    except ValueError: return None
 
 
 def import_production(path) -> int:
@@ -403,8 +408,8 @@ def import_production(path) -> int:
             d = r[0]
             try:
                 if hasattr(d, "date"): d = d.date()
-                elif isinstance(d, str): d = dt.date.fromisoformat(d[:10])
-            except Exception: d = dt.date.today()
+                elif isinstance(d, str): d = next(x for x in (_dmy(d, f) for f in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d")) if x)
+            except StopIteration: raise ValueError(f"التاريخ «{r[0]}» مش مفهوم — اكتبه يوم/شهر/سنة")
             g = lambda i: (str(r[i]).strip() if len(r) > i and r[i] is not None else "")
             nf = lambda i: (float(r[i]) if len(r) > i and r[i] not in (None, "") else 0)
             if g(1) == "الخط" or g(2) == "التصميم": continue
