@@ -1,0 +1,17 @@
+using Avalonia.Controls; using VeneziaErp.Data;
+namespace VeneziaErp;
+static partial class FinUiTests
+{
+    public static void Fixes(string db, string o)
+    {
+        string live = db + ".fx"; File.Copy(db, live, true); Db.SetDbPath(live); Db.Init(); Start(live, o); Session.Current = new Session.User(1, "admin", "admin", true, Array.Empty<string>(), new());
+        T("كشف العميل", () => { Go("حسابات العملاء وكشف الحركات"); var t = P.Tables[0].T; t.RowButtons![0].Run(t.VisibleRows[0]); Pump(); C("كشف العميل بيفتح من غير ما يقفل البرنامج", DText.Contains("الرصيد النهائي")); Shot("fx_stmt", Dlg); var b = All<Button>(Dlg).FirstOrDefault(x => x.Content is string s && s.Contains("طباعة")); C("زرار الطباعة ظاهر جوه الكشف", b != null && b.IsEffectivelyVisible); Raise(b!); C("الطباعة طلعت", W.LastDoc != ""); });
+        T("مورد", () => { long id = Fin.SaveSupplier(new() { ["name"] = "مورد فحص", ["category"] = "خام" }, 1500.55, true); Fin.AddPurchase(id, new List<Fin.PLine> { new("", "طفلة", 10, 100.25) }, "admin", Fin.Today, "", "", "خام", "توريدات", 14, 1); Fin.PaySupplier(id, 500, "admin"); var l = Fin.SupplierStatement(id); double d = Fin.Suppliers().First(s => s.L("id") == id).D("balance"); C("كشف المورد = الدليل = 2,133.37", l[^1].D("bal") == d && d == 2133.37, $"{l[^1].D("bal")} / {d}"); var l2 = Fin.SupplierStatement(id, Fin.Today); C("كشف بتاريخ نفس الرصيد", l2[^1].D("bal") == d, l2[^1].D("bal")); string e = ""; try { Fin.SaveSupplier(new() { ["name"] = "س", ["tax_id"] = "abc12" }, 0, true); } catch (FinError x) { e = x.Message; } C("رقم ضريبي بحروف مرفوض", e.Contains("أرقام")); C("رقم سليم مقبول", Fin.SaveSupplier(new() { ["name"] = "ص", ["tax_id"] = "625-800-214" }, 0, true) > 0); });
+        T("توجيه", () => { string n = Fin.AddExpense("تجربة", 50, "admin", notes: "تجربة", routing: new() { new("", "", 50, 0) }); Go("توجيهات صادر الصندوق"); C("سند من غير حساب = بانتظار التوجيه", P.Tables[0].T.VisibleRows.First(r => r.Contains(n)).Contains("بانتظار التوجيه")); Go("الموافقة على تصاريح الصرف"); Sel(n); Click("إلغاء الاعتماد"); C("إلغاء اعتماد سند مش معتمد", Say.Contains("لسه مش معتمد")); });
+        T("شيك", () => { long cu = Fin.Customers().First().Id; Fin.AddPayment(cu, 100, "admin", Fin.Today, "شيك", "CHK-77", "بنك مصر", Fin.Today, ""); Go("وارد الشيكات (أوراق القبض)"); var r = P.Tables[0].T.VisibleRows.First(x => x.Contains("CHK-77")); C("أول عمود رقم الشيك وجنبه الإيصال", r[0] == "CHK-77" && r[1].StartsWith("RC")); Sel("CHK-77"); Click("✗ ارتد"); C("المؤشر في خانة السبب", All<TextBox>(Dlg).First().IsFocused); PromptOk(""); C("ارتداد من غير سبب مرفوض", Say.Contains("سبب") && Sel("CHK-77")); });
+        T("السنة", () => { Go("إقرار الخصم (نموذج 41)"); Shot("fx_41"); Go("اليومية الشهرية للمشتريات"); C("خانة السنة عرضها كفاية", All<NumericUpDown>().First().Bounds.Width >= 140); });
+        T("إعدادات", () => { W.OpenScreen("الإدارة", "الإعدادات"); Shot("fx_set"); });
+        T("الحماية العامة", () => { Avalonia.Threading.Dispatcher.UIThread.Post(() => throw new InvalidOperationException("تجربة خطأ")); Pump(); C("البرنامج كمّل بعد خطأ مش متوقع", true); });
+        Console.WriteLine($"\n{_ok} ناجح / {_bad} فاشل"); Environment.Exit(0);
+    }
+}

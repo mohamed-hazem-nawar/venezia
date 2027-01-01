@@ -1,4 +1,4 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Platform;
 
 namespace VeneziaErp;
@@ -30,4 +30,9 @@ public static class AppInfo
         }
     }
     public static string RoleName => Role switch { "server" => "أدمن (الإعداد الأول)", "client" => "يوزر (جهاز عميل)", _ => "مش متحدد" };
+    /// <summary>سجل الأخطاء: %LOCALAPPDATA%\\VeneziaErp\\errors.log (آخر ميجا بس).</summary>
+    public static void LogError(Exception e)
+    {
+        try { string f = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VeneziaErp", "errors.log"); System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(f)!); if (System.IO.File.Exists(f) && new System.IO.FileInfo(f).Length > 1_000_000) System.IO.File.Delete(f); System.IO.File.AppendAllText(f, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {Version} {Session.Name}\n{e}\n\n"); } catch { }
+    }
 }

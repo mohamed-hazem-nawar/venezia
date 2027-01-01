@@ -11,6 +11,8 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         Fit.Install(); AppInfo.InstallIcon();
+        // أي خطأ مش متوقع: يتسجّل في ملف وتطلع رسالة، والبرنامج يفضل شغّال (قبل كده كان بيقفل على المستخدم)
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) => { e.Handled = true; AppInfo.LogError(e.Exception); try { ((ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow)?.Say("حصل خطأ مش متوقع والعملية دي ماكملتش: " + e.Exception.GetBaseException().Message); } catch { } };
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var a = desktop.Args ?? System.Array.Empty<string>();

@@ -17,6 +17,12 @@
       <Setter Property="CornerRadius" Value="40"/>
       <Setter Property="FontSize" Value="13.5"/>
     </Style>
+    <!-- أزرار الصف: اللون يفضل زي ما هو لما الماوس يقف عليها -->
+    <Style Selector="Button.op:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{Binding $parent[Button].Background}"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Opacity" Value="0.82"/>
+    </Style>
     <Style Selector="Button.cyc:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#EEF2FB"/>
       <Setter Property="CornerRadius" Value="40"/>

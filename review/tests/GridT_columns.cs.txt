@@ -1,0 +1,22 @@
+using Avalonia; using Avalonia.Controls; using Avalonia.Headless; using Avalonia.Input; using Avalonia.LogicalTree; using Avalonia.VisualTree; using VeneziaErp.Data;
+namespace VeneziaErp;
+static partial class FinUiTests
+{
+    public static void Grid(string db, string outDir)
+    {
+        string live = db + ".live"; File.Copy(db, live, true); File.SetAttributes(live, FileAttributes.Normal); Start(live, outDir); Session.Current = new Session.User(1, "hossam", "hossam", true, Array.Empty<string>(), new());
+        W.OpenScreen("المبيعات المحلية", "الوكلاء محلي (العملاء)"); Pump(); Wait(300); Shot("g0");
+        var t = All<FilterTable>().First(); Border H(int i) => t.GetLogicalDescendants().OfType<Border>().Where(b => b.Child is Grid g && g.Children.OfType<Button>().Any(x => x.Content is TextBlock)).ElementAt(i);
+        int n = t.Titles.Count; (double L, double R) X(int i) { var b = H(i); var p = b.TranslatePoint(new Point(0, 5), W)!.Value.X; var q = b.TranslatePoint(new Point(b.Bounds.Width, 5), W)!.Value.X; double vis(double x) => W.Width - x; return (Math.Min(p, q), Math.Max(p, q)); }
+        void Rep(string s) { Console.WriteLine(s); for (int i = 0; i < n; i++) { var x = X(i); Console.WriteLine($"   {t.Titles[i]}: {x.L:0}–{x.R:0} عرض {x.R - x.L:0}"); } var tl = t.TranslatePoint(new Point(0, 0), W)!.Value.X; var tr = t.TranslatePoint(new Point(t.Bounds.Width, 0), W)!.Value.X; Console.WriteLine($"   الجدول: {Math.Min(tl, tr):0}–{Math.Max(tl, tr):0}"); }
+        double y = H(0).TranslatePoint(new Point(0, 20), W)!.Value.Y;
+        void Drag(double from, double by, string what) { var a = new Point(from, y); W.MouseMove(a); W.MouseDown(a, MouseButton.Left); for (int k = 1; k <= 10; k++) { W.MouseMove(new Point(from + by * k / 10, y)); Pump(); } W.MouseUp(new Point(from + by, y), MouseButton.Left); Pump(); Wait(100); Rep(what); }
+        Rep("البداية"); double Pick(int i, bool left) => left ? X(i).L + 3 : X(i).R - 3;
+        // التوسيع من كل خط: المقبض على الشمال (الجدول مرآة)
+        Drag(Pick(2, true), -200, "وسّعت عمود 3 من خطه الشمال 200"); Shot("g1");
+        Drag(Pick(n - 1, true), -40, "سحبت خط الإجراءات الشمال لبرّه 40"); Shot("g2");
+        Drag(Pick(n - 1, false), 40, "سحبت خط الإجراءات اليمين 40"); Shot("g3");
+        Drag(Pick(n - 1, true), 120, "ضيّقت الإجراءات 120"); Shot("g4");
+        Drag(Pick(6, true), 300, "ضيّقت عمود 7 على الآخر"); Shot("g5"); Environment.Exit(0);
+    }
+}

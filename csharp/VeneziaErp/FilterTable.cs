@@ -61,7 +61,7 @@ public class FilterTable : Border
     readonly TextBox _search = new();
     readonly ListBox _list = new();
     readonly StackPanel _headerCells = new() { Orientation = Orientation.Horizontal, Spacing = 0 };
-    readonly CheckBox _allChk = new() { Margin = new Thickness(8, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+    const double ChkW = 40; readonly CheckBox _allChk = new() { HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 0, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _count = new() { Foreground = B("MutedBrush"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
 
     public event Action<string[]>? RowActivated;
@@ -76,6 +76,7 @@ public class FilterTable : Border
     public event Action<string[]>? RowDelete;    // حذف الصف
 
     static readonly IBrush SepBrush = new SolidColorBrush(Color.Parse("#A3AEBE"));          // خطوط الفواصل (شبكة زي الإكسل)
+    static readonly IBrush HeadBg = new SolidColorBrush(Color.Parse("#E4EBF3"));           // شريط العناوين: أغمق من الصفوف عشان يبان
     static readonly IBrush ZebraOdd = new SolidColorBrush(Color.Parse("#FAFBFD"));          // تظليل الصف الفردي
     static readonly FuncValueConverter<bool, IBrush> ZebraBg = new(even => even ? Brushes.White : ZebraOdd);
     /// <summary>أزرار صف مخصّصة (بدل معاينة/تعديل/حذف): الرمز، اللون، التلميح، الفعل.</summary>
@@ -89,7 +90,7 @@ public class FilterTable : Border
     }
     // عمود الإجراءات ثابت قدام المستخدم مهما الجدول كان عريض (بيتحرك مع السكرول الأفقي)
     readonly TranslateTransform _pin = new();
-    void Pin(Control c, bool head) { c.RenderTransform = _pin; c.ZIndex = 5; if (c is Border b) { b.BorderThickness = new Thickness(1, 0, 1, 1); if (head) b.Background = B("SoftBrush"); } }
+    void Pin(Control c, bool head) { c.RenderTransform = _pin; c.ZIndex = 5; if (c is Border b) { b.BorderThickness = new Thickness(1, 0, 1, 1); if (head) b.Background = HeadBg; } }
     /// <summary>لون/سُمك خاص لصفوف معيّنة (ملغاة بالأحمر، إجماليات...).</summary>
     public Func<string[], (string? Fg, string? Bg, bool Bold)>? RowStyle;
     public bool ShowSearch { set => _top.IsVisible = value; }
@@ -119,19 +120,20 @@ public class FilterTable : Border
     public void ToggleAllChecks() => ToggleAll(!Vms.Any() || Vms.Any(r => !r.Checked));
     public void ClearFilters() { _colAllow.Clear(); _search.Text = ""; BuildHeader(); Rebuild(); }
     // ---- أعمدة متناسقة: كل عمود على قد أطول كلمة فيه، والمساحة الزيادة بترفع الأعمدة الأصغر لحد ما يتساووا؛ أقل من كده يبقى سكرول أفقي
-    bool _userSized; double _avail; const double Side = 13;
+    bool _userSized; double _avail; const double Side = 17;
     static double Measure(string s, bool bold = false)
     {
         if (string.IsNullOrEmpty(s)) return 0; if (s.Length > 90) s = s[..90];
         return new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.RightToLeft, new Typeface("Cairo, Tahoma, Segoe UI", FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal), 14, Brushes.Black).WidthIncludingTrailingWhitespace;
     }
+    /// <summary>أقل عرض للعمود: العنوان كامل على سطر واحد، و«إجراءات» بكل أزراره — فمفيش عنوان بيتقص ولا زرار بيختفي مهما المستخدم ضيّق.</summary>
+    double MinW(int i) => i == ActionsColumn ? Math.Max(Measure(_cols[i].Title, true) + 34, RowButtons != null ? RowButtons.Count * 35 + 26 : 131) : Math.Max(62, Measure("🔽 " + _cols[i].Title, true) + 30);
     double[] Natural()
     {
         var w = new double[_cols.Count];
         for (int i = 0; i < w.Length; i++)
         {
-            double head = Measure((_colAllow.ContainsKey(i) ? "🔽 " : "") + _cols[i].Title + " ▾", true) + 34;
-            if (i == ActionsColumn) { w[i] = Math.Max(head, RowButtons != null ? RowButtons.Count * 35 + 20 : 125); continue; }
+            double head = MinW(i); if (i == ActionsColumn) { w[i] = head; continue; }
             double m = 0; foreach (var r in _rows.Take(80).Concat(Vms.Take(60).Select(v => v.Cells))) if (i < r.Length) m = Math.Max(m, Measure(r[i] ?? "")); if (i == StatusColumn || i == KindColumn || i == SortColumn) m += 24; else if (i == TagColumn) m += 16;
             w[i] = Math.Max(Math.Max(head, 62), Math.Min(m + 20, 360));
         }
@@ -139,7 +141,7 @@ public class FilterTable : Border
     }
     void FitColumns()
     {
-        double room = _avail - (_checkable ? 46 : 0) - 14; if (_avail < 60) return;
+        double room = _avail - (_checkable ? ChkW : 0) - 14; if (_avail < 60) return;
         if (!_userSized)
         {
             var w = Natural(); double extra = room - w.Sum(); var ix = Enumerable.Range(0, w.Length).Where(i => i != ActionsColumn).OrderBy(i => w[i]).ToList();
@@ -150,7 +152,7 @@ public class FilterTable : Border
             }
             for (int i = 0; i < w.Length; i++) _colW[i].Value = w[i];
         }
-        _body.Width = Math.Max(_avail, _colW.Sum(c => c.Value) + (_checkable ? 46 : 0) + 14);
+        _body.Width = Math.Max(_avail, _colW.Sum(c => c.Value) + (_checkable ? ChkW : 0) + 14);
     }
     /// <summary>العرض اتغيّر وسط الرسم: أول صف كان بيفضل على مقاسه القديم ومايبقاش تحت العناوين — بنقيس الصفوف الظاهرة تاني.</summary>
     void Realign() { foreach (var c in _list.GetRealizedContainers()) { foreach (var d in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(c).OfType<Layoutable>()) d.InvalidateMeasure(); c.InvalidateMeasure(); } }
@@ -192,9 +194,9 @@ public class FilterTable : Border
         Grid.SetColumn(clear, 2); top.Children.Add(clear);
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
 
-        var headerWrap = new Border { Background = B("SoftBrush"), Padding = new Thickness(6, 0, 6, 0) };
+        var headerWrap = new Border { Background = HeadBg, Padding = new Thickness(6, 0, 6, 0) };
         var hrow = new StackPanel { Orientation = Orientation.Horizontal };
-        if (_checkable) { _allChk.IsCheckedChanged += (_, _) => { if (!_quiet) ToggleAll(_allChk.IsChecked == true); }; hrow.Children.Add(_allChk); }
+        if (_checkable) { _allChk.IsCheckedChanged += (_, _) => { if (!_quiet) ToggleAll(_allChk.IsChecked == true); }; hrow.Children.Add(new Border { Width = ChkW, BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = _allChk }); }
         hrow.Children.Add(_headerCells);
         headerWrap.Child = hrow;
         DockPanel.SetDock(headerWrap, Dock.Top); _body.Children.Add(headerWrap);
@@ -211,13 +213,21 @@ public class FilterTable : Border
         _body.Children.Add(_list);
         var hsv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, AllowAutoHide = false, Content = _body };
         hsv.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - _avail) < 1) return; _avail = e.NewSize.Width; FitColumns(); Avalonia.Threading.Dispatcher.UIThread.Post(Realign, Avalonia.Threading.DispatcherPriority.Loaded); };
-        void Slide() { double r = Math.Max(0, hsv.Extent.Width - hsv.Viewport.Width - hsv.Offset.X); _pin.X = -Math.Max(0, r - 8); } hsv.ScrollChanged += (_, _) => Slide(); hsv.LayoutUpdated += (_, _) => Slide();
-        HookBar(); DockPanel.SetDock(_vbar, Dock.Right); root.Children.Add(_vbar); root.Children.Add(hsv); MinHeight = 200;
+        void Slide() { double r = Math.Max(0, hsv.Extent.Width - hsv.Viewport.Width - hsv.Offset.X); double tail = _headerCells.TranslatePoint(new Point(_headerCells.Bounds.Width, 0), _body) is { } q ? _body.Bounds.Width - q.X : 8; _pin.X = -Math.Max(0, r - tail); /* لازق في حافة الجدول بالظبط: لا خطه يستخبى ولا عمود تاني يبان من وراه */ } hsv.ScrollChanged += (_, _) => Slide(); hsv.LayoutUpdated += (_, _) => Slide();
+        HookBar(); DockPanel.SetDock(_vbar, Dock.Right); root.Children.Add(_vbar); root.Children.Add(hsv); MinHeight = 130;
 
         Child = root;
         BuildHeader();
     }
 
+    /// <summary>مقبض تكبير/تصغير: which = العمود اللي بيتغيّر، dir = 1 لو السحب لجوّه الشمال بيكبّر و −1 لو بيصغّر.</summary>
+    Border Grip(Func<int> which, Func<int> dir)
+    {
+        var g = new Border { Width = 7, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Stretch }; double w0 = 0, x0 = 0; int c = 0, d = 1; bool on = false;
+        g.PointerPressed += (_, e) => { on = true; c = which(); d = dir(); w0 = _colW[c].Value; x0 = e.GetPosition(this).X; e.Pointer.Capture(g); e.Handled = true; };
+        g.PointerMoved += (_, e) => { if (on) { _userSized = true; double mn = MinW(c); _colW[c].Value = Math.Clamp(w0 + d * (e.GetPosition(this).X - x0), mn, Math.Max(mn, 650)); FitColumns(); } };
+        g.PointerReleased += (_, e) => { if (on) { on = false; e.Pointer.Capture(null); e.Handled = true; } }; return g;
+    }
     void BuildHeader()
     {
         _headerCells.Children.Clear();
@@ -228,22 +238,17 @@ public class FilterTable : Border
             bool noFilter = col == ActionsColumn;   // عمود العمليات: عنوان بس من غير فلتر
             var btn = new Button
             {
-                Content = new TextBlock { Text = noFilter ? _cols[i].Title : (filtered ? "🔽 " : "") + _cols[i].Title + (filtered ? "" : " ▾"), FontWeight = FontWeight.Bold, Foreground = B("InkBrush"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right },
+                Content = new TextBlock { Text = noFilter ? _cols[i].Title : (filtered ? "🔽 " : "") + _cols[i].Title + (filtered ? "" : " ▾"), FontWeight = FontWeight.Bold, Foreground = B("InkBrush"), TextWrapping = TextWrapping.NoWrap, TextAlignment = TextAlignment.Center },
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Padding = new Thickness(6, 8, 6, 8), HorizontalContentAlignment = noFilter ? HorizontalAlignment.Center : HorizontalAlignment.Right, HorizontalAlignment = HorizontalAlignment.Stretch
+                Padding = new Thickness(4, 8, 4, 8), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
             };
             if (!noFilter) btn.Click += (_, _) => OpenColumnFilter(btn, col);
 
             // مقبض السحب لتكبير/تصغير العمود (زي بايثون QHeaderView.Interactive)
-            var grip = new Border { Width = 7, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Stretch };
-            double startW = 0, startX = 0; bool dragging = false;
-            grip.PointerPressed += (_, e) => { dragging = true; startW = _colW[col].Value; startX = e.GetPosition(this).X; e.Pointer.Capture(grip); e.Handled = true; };
-            grip.PointerMoved += (_, e) => { if (dragging) { _userSized = true; _colW[col].Value = Math.Clamp(startW + (e.GetPosition(this).X - startX), 45, 650); FitColumns(); } };
-            grip.PointerReleased += (_, e) => { if (dragging) { dragging = false; e.Pointer.Capture(null); e.Handled = true; } };
-
-            var cellG = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(btn, 0); Grid.SetColumn(grip, 1);
-            cellG.Children.Add(btn); cellG.Children.Add(grip);
+            // «إجراءات» ليه مقبضين: خطه الشمال وخطه اليمين. وهو مثبّت قدام المستخدم خطه اليمين بيوسّعه هو، ولما يبقى في مكانه الطبيعي الخط اليمين هو حدّ العمود اللي قبله.
+            var grip = Grip(() => col, () => 1); var cellG = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+            Grid.SetColumn(btn, 1); Grid.SetColumn(grip, 2); cellG.Children.Add(btn); cellG.Children.Add(grip);
+            if (noFilter && col > 0) cellG.Children.Add(Grip(() => _pin.X < -1 ? col : col - 1, () => _pin.X < -1 ? -1 : 1)); else cellG.Children.Add(new Border { Width = 7 });   // نفس المساحة على الناحيتين عشان العنوان ييجي في النص بالظبط
             var cellBox = new Border { BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = cellG };   // خطوط الهيدر (عمودي + تحتي)
             cellBox.Bind(WidthProperty, new Binding(nameof(ColW.Value)) { Source = _colW[col] });
             if (noFilter) Pin(cellBox, true);
@@ -257,9 +262,9 @@ public class FilterTable : Border
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (_checkable)
         {
-            var cb = new CheckBox { Margin = new Thickness(8, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            var cb = new CheckBox { HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 0, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
             cb.Bind(CheckBox.IsCheckedProperty, new Binding(nameof(RowVM.Checked)) { Mode = BindingMode.TwoWay });
-            row.Children.Add(new Border { BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = cb });
+            row.Children.Add(new Border { Width = ChkW, BorderBrush = SepBrush, BorderThickness = new Thickness(0, 0, 1, 1), Child = cb });
         }
         for (int i = 0; i < _cols.Count; i++)
         {
@@ -286,7 +291,7 @@ public class FilterTable : Border
             }
             else if (i == TagColumn)
             {
-                var sp = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+                var sp = new DockPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
                 sp.Children.Add(new Border { [DockPanel.DockProperty] = Dock.Left, Margin = new Thickness(0, 0, 6, 0), Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#14B8A6")), VerticalAlignment = VerticalAlignment.Center });
                 var tg = new CellText { Foreground = B("InkBrush"), VerticalAlignment = VerticalAlignment.Center };
                 tg.Bind(TextBlock.TextProperty, new Binding($"Cells[{i}]"));
@@ -294,9 +299,8 @@ public class FilterTable : Border
             }
             else
             {
-                bool numeric = NumericColumns.Contains(i);
                 var tb = new CellText { Foreground = B("InkBrush"),
-                    VerticalAlignment = VerticalAlignment.Center, TextAlignment = numeric ? TextAlignment.Center : TextAlignment.Start };
+                    VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
                 tb.Bind(TextBlock.TextProperty, new Binding($"Cells[{i}]"));
                 inner = tb;
             }
@@ -325,7 +329,7 @@ public class FilterTable : Border
     {
         var b = new Button { Content = glyph, Width = 30, Height = 27, Padding = new Thickness(0),
             CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Color.Parse(bg)), Foreground = Brushes.White,
-            FontSize = 13, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(0) };
+            FontSize = 13, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(0) }; b.Classes.Add("op");
         b.Click += (s, e) => { if ((s as Control)?.DataContext is RowVM rv) ev(rv.Cells); e.Handled = true; };
         return b;
     }

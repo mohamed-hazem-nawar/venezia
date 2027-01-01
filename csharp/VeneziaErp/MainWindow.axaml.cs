@@ -200,6 +200,7 @@ public partial class MainWindow : Window
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         btns.Children.Add(ok); btns.Children.Add(cancel);
         dlg.Content = new StackPanel { Margin = new Thickness(20), Children = { new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 8) }, tb, btns } };
+        ok.IsDefault = true; cancel.IsCancel = true; dlg.Opened += (_, _) => { tb.Focus(); tb.SelectAll(); };   // المؤشر في الخانة على طول، وEnter = موافق وEsc = إلغاء
         await dlg.ShowDialog(this);
         return result;
     }
@@ -211,7 +212,7 @@ public partial class MainWindow : Window
         var ok = new Button { Content = yesText, Background = new SolidColorBrush(Color.Parse(color)), Foreground = Brushes.White };
         var cancel = new Button { Content = noText, Margin = new Thickness(8, 0, 0, 0) };
         ok.Click += (_, _) => { yes = true; dlg.Close(); };
-        cancel.Click += (_, _) => { yes = false; dlg.Close(); };
+        cancel.Click += (_, _) => { yes = false; dlg.Close(); }; cancel.IsCancel = true;
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         btns.Children.Add(ok); btns.Children.Add(cancel);
         dlg.Content = new StackPanel { Margin = new Thickness(20), Children = { new TextBlock { Text = msg, TextWrapping = TextWrapping.Wrap }, btns } };

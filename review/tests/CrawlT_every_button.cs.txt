@@ -1,0 +1,33 @@
+using Avalonia; using Avalonia.Controls; using Avalonia.Interactivity; using Avalonia.LogicalTree; using Avalonia.Threading; using Avalonia.VisualTree; using VeneziaErp.Data;
+namespace VeneziaErp;
+static partial class FinUiTests
+{
+    static readonly string[] Skip = { "خروج", "الاتصال" };
+    static string Lb(Button b) => b.Content switch { string s => s, TextBlock t => t.Text ?? "", _ => "" };
+    public static void Crawl(string db, string outDir, string cyFilter)
+    {
+        PumpN = 1; string live = db + "." + Environment.ProcessId, bas = live + "b"; File.Copy(db, bas, true); File.SetAttributes(bas, FileAttributes.Normal); Db.SetDbPath(bas); Db.Init(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Copy(bas, live, true); DateTime mt = File.GetLastWriteTimeUtc(live); Fast = true; Start(live, outDir); using (var s = new Fin.Sess()) { var u = s.All("SELECT id,username FROM users WHERE is_admin=1 ORDER BY id", r => (r.Lng(0), r.Str(1)))[0]; Session.Current = new Session.User(u.Item1, u.Item2, u.Item2, true, Array.Empty<string>(), new()); }
+        int clicks = 0, bad = 0; var so = new System.Diagnostics.Stopwatch(); var sk = System.Diagnostics.Stopwatch.StartNew(); string lim = Environment.GetEnvironmentVariable("LIM") ?? ""; var seen = new HashSet<string>();
+        void Bad(string where, Exception e) { var x = e.GetBaseException(); string k = where + " ⇒ " + x.GetType().Name + ": " + x.Message.Split('\n')[0]; bad++; if (seen.Add(k)) Console.WriteLine("❌ " + k + "  @ " + (x.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains("erpsrc") && !l.Contains("CrawlT")) ?? "").Trim()); }
+        void Shut() { for (int i = 0; i < 6; i++) { var l = W.OwnedWindows.ToList(); if (l.Count == 0) break; foreach (var d in l) { foreach (var o in d.OwnedWindows.ToList()) try { o.Close(); } catch { } try { d.Close(); } catch { } } try { Pump(); } catch (Exception e) { Bad("قفل نافذة", e); } } }
+        string cur = ""; int reuse = 0; void Open(string cy, string n) { so.Start(); Shut(); if (cur == cy + n && File.GetLastWriteTimeUtc(live) == mt && reuse++ < 25) { so.Stop(); return; } cur = cy + n; reuse = 0; if (File.GetLastWriteTimeUtc(live) != mt) { File.Copy(bas, live, true); mt = File.GetLastWriteTimeUtc(live); } W.OpenScreen(cy, n); foreach (var r in All<DateRange>().ToList()) { r.All(); } foreach (var p in All<FinPage>().ToList()) p.Tools.IsVisible = true; Pump(); so.Stop(); }
+        List<Button> Bs(ILogical r) => r.GetLogicalDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && Lb(b) != "" && !Skip.Any(Lb(b).Contains)).ToList();
+        void InDlg(string path, int depth)
+        {
+            if (Dlg is not { } d) return; string title = d.Title ?? d.GetType().Name; var names = Bs(d).Select(Lb).Distinct().ToList(); Console.WriteLine($"   ↳ {path} → نافذة «{title}» [{string.Join(" | ", names.Take(12))}]");
+            foreach (var n in names.Where(x => !x.Contains("إلغاء") && !x.Contains("إغلاق") && x != "✕" && x != "▾").OrderBy(x => x.Contains("حفظ") || x.Contains("موافق") ? 1 : 0)) { if (Dlg != d) break; var b = Bs(d).FirstOrDefault(x => Lb(x) == n && x.IsEffectivelyEnabled); if (b == null) continue; try { clicks++; b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); } catch (Exception e) { Bad($"{path} / «{title}» / {n}", e); } while (Dlg is { } d2 && d2 != d) { try { d2.Close(); Pump(); } catch (Exception e) { Bad($"{path}/{n}/قفل", e); } } }
+        }
+        foreach (var (cy, n) in W.AllScreens().Where(x => cyFilter == "*" || cyFilter.Split(',').Contains(x.Cycle)).ToList())
+        {
+            if (lim != "" && !n.Contains(lim)) continue; Console.WriteLine($"  ⏱ ضغطات {clicks} فتح {so.Elapsed.TotalSeconds:0} كل {sk.Elapsed.TotalSeconds:0}"); try { Open(cy, n); } catch (Exception e) { Bad($"{cy}/{n}: فتح", e); continue; }
+            if (Host.Children.OfType<TextBlock>().FirstOrDefault()?.Text is { } tx && tx.Contains("تعذّر")) { Console.WriteLine($"❌ {cy}/{n}: {tx}"); bad++; }
+            var ft = Host.GetLogicalDescendants().OfType<FilterTable>().ToList(); Console.WriteLine($"■ {cy}/{n}: صفوف {string.Join(",", ft.Select(t => t.VisibleRows.Count))}"); var ids = Bs(Host).Select(Lb).ToList(); int nRow = ft.Count;
+            void AllBtns(bool sel) { for (int i = 0; i < ids.Count; i++) { string lb = ids[i]; if (lb is "▾" or "✕" or "أمس" or "أول أمس" || lb.Contains("السابق") || lb.Contains("التالي") || lb.EndsWith(" ▾") || lb.Contains("الأدوات")) continue; int nth = ids.Take(i).Count(x => x == lb); string path = $"{cy}/{n}/[{lb}]"; { try { Open(cy, n); if (sel) { var t = Host.GetLogicalDescendants().OfType<FilterTable>().FirstOrDefault(x => x.IsEffectivelyVisible && x.VisibleRows.Count > 0); if (t == null) return; t.Select(t.VisibleRows[0]); Pump(); } var b = Bs(Host).Where(x => Lb(x) == lb).ElementAtOrDefault(nth); if (b == null || !b.IsEffectivelyEnabled) continue; clicks++; W.LastSay = ""; b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); if (W.LastSay.Contains("حصل خطأ") || W.LastSay.Contains("تعذّر") || W.LastSay.StartsWith("خطأ")) { bad++; if (seen.Add(path + W.LastSay)) Console.WriteLine($"⚠ {path}: {W.LastSay}"); } InDlg(path, 0); if (W.LastSay.Contains("حصل خطأ")) Console.WriteLine($"⚠ {path} (نافذة): {W.LastSay}"); } catch (Exception e) { Bad(path, e); } } } }
+            AllBtns(false);
+            // أزرار الصفوف
+            for (int ti = 0; ti < nRow; ti++) { int cnt; try { Open(cy, n); } catch { break; } var t0 = Host.GetLogicalDescendants().OfType<FilterTable>().ElementAtOrDefault(ti); cnt = t0?.RowButtons?.Count ?? 0; var tips = t0?.RowButtons?.Select(x => x.Tip).ToList(); int rows = Math.Min(2, t0?.VisibleRows.Count ?? 0); for (int ri = 0; ri < rows; ri++) for (int k = 0; k <= cnt; k++) { string path = $"{cy}/{n}/صف{ri + 1}/{(k < cnt ? tips![k] : "فتح بالدبل كليك")}"; try { Open(cy, n); var t = Host.GetLogicalDescendants().OfType<FilterTable>().ElementAt(ti); if (ri >= t.VisibleRows.Count) break; var c = t.VisibleRows[ri]; t.Select(c); Pump(); clicks++; if (k < cnt) t.RowButtons![k].Run(c); else t.Activate(c); Pump(); InDlg(path, 0); } catch (Exception e) { Bad(path, e); } } }
+            if (nRow > 0) AllBtns(true);
+        }
+        Shut(); Console.WriteLine($"\nضغطات: {clicks:N0} — أخطاء: {bad}"); Console.Out.Flush(); File.Delete(live); File.Delete(bas); Environment.Exit(0);
+    }
+}
