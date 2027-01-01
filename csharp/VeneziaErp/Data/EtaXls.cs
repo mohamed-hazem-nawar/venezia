@@ -91,7 +91,7 @@ public static partial class Fin
                     }
                 }
                 catch (Exception e) { log($"⚠ وقف عند {i.Id}: {e.Message}"); break; }     // النت قطع: اللي اتبعت محفوظ والباقي يتبعت بعدين
-                res.Add(r); log($"{r.Id}: {r.Status} {r.Err}".Trim());
+                r.Err = ArErr(r.Err); res.Add(r); log($"{r.Id}: {r.Status} {r.Err}".Trim());
             }
             return res;
         }

@@ -253,6 +253,9 @@ public static partial class Fin
         }
         /// <summary>الصنف والعميل: باسورد مخصص لو متعمل، وإلا باسورد المستخدم.</summary>
         public static bool NeedPw(string table) => table is "items" or "customers";
+        /// <summary>اسم الباسورد المطلوب بالظبط — عشان المربع يقول للمستخدم يكتب أنهي واحد.</summary>
+        public static string PwName(string table) => Setting(table == "items" ? "item_edit_pw_hash" : "import_pw_hash") == "" ? "باسورد دخولك للبرنامج" : table == "items" ? "باسورد تعديل الصنف" : "باسورد استيراد الإكسل";
+        public static string PwBad(string table) => $"الباسورد غلط — المطلوب «{PwName(table)}»";
         public static bool PwOk(string table, string pw) { if (!NeedPw(table)) return true; string h = Setting(table == "items" ? "item_edit_pw_hash" : "import_pw_hash"); if (h == Adm.Locked) { if (table == "items") PwLog("item_edit_pw_hash", "", "مقفول"); throw new FinError("تعديل الأصناف مقفول من الأدمن — كلّم مدير النظام."); } bool ok = h != "" ? Session.Check(pw, h) : Session.VerifyPassword(pw); if (table == "items") PwLog("item_edit_pw_hash", ok ? "دخل الباسورد صح" : "باسورد غلط", ok ? "تم" : "فشل"); return ok; }
     }
 }
