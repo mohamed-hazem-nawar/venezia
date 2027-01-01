@@ -173,6 +173,8 @@ class PermitEditor(QDialog):
             self.load_customers(cid)
 
     def load(self, pid):
+        from .. import seen as _sn
+        self._seen = _sn.take(Permit, pid)
         p = cy.get_permit(pid); self.number, self.status = p.number, p.status
         self.hdr.setText(f"{'تصريح تصدير' if self.export else 'تصريح بيع'} {p.number}"); self.cust.setCurrentIndex(self.cust.findData(p.customer_id))
         if self.cust.currentIndex() < 0: self.cust.addItem(p.customer.name, p.customer_id); self.cust.setCurrentIndex(self.cust.count() - 1)
@@ -370,7 +372,9 @@ class PermitEditor(QDialog):
             pid = cy.save_permit(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), payment=self.pay.currentText(),
                                       notes=self.notes.text().strip(), channel=self.channel, sale_type=self.stype.currentText(),
                                       currency="USD" if self.export else "EGP", rate=self.rate),
-                                 self.line_data(), self.user.username, self.pid, submit and self.channel not in ("cash", "export"))
+                                 self.line_data(), self.user.username, self.pid, submit and self.channel not in ("cash", "export"), getattr(self, "_seen", ""))
+            from .. import seen as _sn
+            self._seen = _sn.take(Permit, pid)
             if submit and self.channel in ("cash", "export"): cy.instant_approve(pid, self.user.username)
         except ValueError as e:
             self.err.setText(str(e)); return

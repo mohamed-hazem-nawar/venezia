@@ -39,10 +39,12 @@ def m2(boxes, m_per_box):
 
 
 # ====================================================================== تصاريح البيع
-def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=False):
+def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=False, seen=""):
     """data: date, customer_id, payment, notes, channel — lines: item_id/code, tone, boxes, qty, unit_price, discount_pct"""
     if not data.get("customer_id"): raise ValueError("اختار العميل")
+    from . import seen as _sn
     with db.session() as s:
+        _sn.check(s, Permit, permit_id, seen)
         clean = []
         for l in lines:
             code = _t(l.get("code"))

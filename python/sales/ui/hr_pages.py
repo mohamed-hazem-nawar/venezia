@@ -504,6 +504,9 @@ class EmployeeDialog(QDialog):
         self.total_lbl.setText(f"{t:,.2f}")
 
     def _load(self):
+        from .. import seen as _sn
+        from ..models import Employee as _EmpS
+        self._seen = _sn.take(_EmpS, self.emp_id)
         e = hr.get_employee(self.emp_id)
         if not e:
             return
@@ -582,12 +585,14 @@ class EmployeeDialog(QDialog):
             data["mobile"] = mob
             if self.photo_path:
                 data["photo"] = save_photo(self.photo_path, data["code"])
-            self.emp_id = hr.save_employee(data, self.emp_id)
+            self.emp_id = hr.save_employee(data, self.emp_id, getattr(self, "_seen", ""))
             from . import cf_widgets as _cfw
             from ..models import Employee as _Emp
             with db.session() as _s:
                 _eo = _s.get(_Emp, self.emp_id)
                 if _eo: _cfw.save(_eo, self._cf); _s.commit()
+            from .. import seen as _sn
+            self._seen = _sn.take(_Emp, self.emp_id)
             # المرتب
             uname = getattr(self.user, "username", "")
             vals = {k: self.sal[k].value() for k in self._col_keys if k in self.sal}

@@ -34,6 +34,8 @@ class CustomerDialog(QDialog):
             f.addRow(theme.btn("إغلاق", "primary", self.reject))
         else:
             f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+        from .. import seen as _sn
+        self._seen = _sn.take(Customer, cid)
         if cid:
             with db.session() as s:
                 c = s.get(Customer, cid)
@@ -52,7 +54,10 @@ class CustomerDialog(QDialog):
 
     def save(self):
         if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
+        from .. import seen as _sn
         with db.session() as s:
+            try: _sn.check(s, Customer, self.cid, self._seen)
+            except ValueError as e: self.err.setText(str(e)); return
             c = s.get(Customer, self.cid) if self.cid else Customer(name="")
             if not self.cid: s.add(c)
             c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()

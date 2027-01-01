@@ -170,6 +170,8 @@ class InvoiceEditor(QDialog):
             self.find_item()
 
     def load(self, inv_id):
+        from .. import seen as _sn
+        self._seen = _sn.take(Invoice, inv_id)
         with db.session() as s:
             inv = s.scalar(select(Invoice).options(joinedload(Invoice.lines)).where(Invoice.id == inv_id))
             self.number, self.status = inv.number, inv.status
@@ -313,10 +315,12 @@ class InvoiceEditor(QDialog):
         try:
             iid = sv.save_invoice(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), warehouse_id=self.wh.currentData(),
                                        payment=self.pay.currentText(), notes=self.notes.text().strip(), status=status),
-                                  self.line_data(), self.user.username, self.inv_id)
+                                  self.line_data(), self.user.username, self.inv_id, getattr(self, "_seen", ""))
         except ValueError as e:
             self.err.setText(str(e)); return False
         self.inv_id = iid
+        from .. import seen as _sn
+        self._seen = _sn.take(Invoice, iid)
         with db.session() as s: inv = s.get(Invoice, iid); self.number, self.status = inv.number, inv.status
         self.hdr.setText(f"فاتورة مبيعات {self.number}"); self.set_badge(self.status); self.b_print.setEnabled(True); self.b_xls.setEnabled(True)
         if not quiet: theme.info(self, f"اتحفظت الفاتورة {self.number} ({self.status})", "تم")

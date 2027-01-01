@@ -383,6 +383,8 @@ class ItemDialog(QDialog):
             f.addRow(theme.btn("إغلاق", "", self.reject))
         else:
             f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+        from .. import seen as _sn
+        self._seen = _sn.take(Item, item_id)
         if item_id:
             with db.session() as s:
                 it = s.get(Item, item_id)
@@ -411,7 +413,10 @@ class ItemDialog(QDialog):
         gs1 = self.w["gs1"].text().strip()
         if gs1 and not gs1.isdigit(): self.err.setText("باركود GS1 لازم أرقام بس"); return
         # بنسمح برقم قصير مؤقت (زي «1») — بيظهر في قايمة «من غير GS1» لحد ما يتكتب الكامل
+        from .. import seen as _sn
         with db.session() as s:
+            try: _sn.check(s, Item, self.item_id, self._seen)
+            except ValueError as e: self.err.setText(str(e)); return
             dup = s.scalar(select(Item).where(Item.code == code))
             if dup and dup.id != self.item_id: self.err.setText("الكود ده موجود"); return
             it = s.get(Item, self.item_id) if self.item_id else Item(code=code)

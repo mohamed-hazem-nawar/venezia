@@ -74,13 +74,15 @@ def get_agent(aid: int) -> dict | None:
         return _row(c) if c and c.kind == "export" else None
 
 
-def save_agent(data: dict, aid: int | None = None) -> int:
+def save_agent(data: dict, aid: int | None = None, seen: str = "") -> int:
     name = (data.get("name") or "").strip()
     if not name: raise ValueError("اسم العميل / الشركة مطلوب")
     code = (data.get("code") or "").strip().lstrip("#") or next_code()
     country = (data.get("country") or "").strip()
     if not country: raise ValueError("الدولة مطلوبة")
+    from . import seen as _sn
     with db.session() as s:
+        _sn.check(s, Customer, aid, seen)
         dup = s.scalar(select(Customer).where(Customer.kind == "export", Customer.old_code == code, Customer.id != (aid or 0)))
         if dup: raise ValueError(f"الكود {code} مستخدم قبل كده للوكيل: {dup.name}")
         c = s.get(Customer, aid) if aid else Customer(name=name, kind="export", receiver_type="F")

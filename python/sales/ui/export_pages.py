@@ -34,6 +34,9 @@ class AgentDialog(QDialog):
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("إغلاق" if readonly else "إلغاء", "", self.reject))
         if not readonly: h.addWidget(theme.btn("حفظ", "primary", self.save))
         f.addRow(h)
+        from .. import seen as _sn
+        from ..models import Customer as _C
+        self._seen = _sn.take(_C, aid)
         if aid:
             a = ex.get_agent(aid)
             for k in self.w: self.w[k].setText(str(a.get(k) or ""))
@@ -45,7 +48,7 @@ class AgentDialog(QDialog):
     def save(self):
         data = {k: e.text() for k, e in self.w.items()}
         data.update(country=self.country.currentText(), cc=self.cc.text(), active=self.active.isChecked())
-        try: ex.save_agent(data, self.aid)
+        try: ex.save_agent(data, self.aid, self._seen)
         except ValueError as e: self.err.setText(str(e)); return
         self.accept()
 

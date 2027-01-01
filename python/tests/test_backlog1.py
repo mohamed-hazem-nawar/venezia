@@ -119,3 +119,38 @@ def test_costing_bad_date(fresh, tmp_path):
     fn = next(getattr(costing, n) for n in dir(costing) if n.startswith("import_") and "run" in n or n == "import_production")
     fn(f("05/04/2026"))
     with pytest.raises(ValueError): fn(f("كلام"))
+
+
+def test_seen_two_devices(fresh):
+    """جهازين فاتحين نفس السجل: التاني مايحفظش فوق الأول، وبعد ما يفتح تاني يحفظ."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    from sales import seen, hr, cycle as cy, services as sv, export_sales as ex
+    from sales.models import Customer, Item, Employee, Permit, Invoice
+    from sales.ui.customers_page import CustomerDialog
+    from sales.ui.items_page import ItemDialog
+    with db.session() as s:
+        s.add_all([Customer(name="ع1"), Item(code="A1", name="ص", meters_per_box=1, price=10), Employee(code="7", name="م")]); s.commit()
+        cid, iid = s.query(Customer).first().id, s.query(Item).first().id
+    a, b = CustomerDialog(None, cid), CustomerDialog(None, cid)
+    a.phone.setText("010"); a.save(); b.phone.setText("011"); b.save(); assert "اتعدّل من جهاز تاني" in b.err.text()
+    c = CustomerDialog(None, cid); assert c.phone.text() == "010"; c.phone.setText("012"); c.save(); assert c.err.text() == ""
+    a, b = ItemDialog(None, iid), ItemDialog(None, iid)
+    a.w["price"].setValue(11); a.save(); b.save(); assert "اتعدّل" in b.err.text()
+    with db.session() as s: assert s.get(Item, iid).price == 11 and s.get(Customer, cid).phone == "012"
+    L = lambda q: [dict(code="A1", boxes=q, qty=q, unit_price=10)]
+    pid = cy.save_permit(dict(customer_id=cid), L(5)); t = seen.take(Permit, pid)
+    cy.save_permit(dict(customer_id=cid), L(6), permit_id=pid, seen=t)
+    with pytest.raises(ValueError, match="اتعدّل"): cy.save_permit(dict(customer_id=cid), L(7), permit_id=pid, seen=t)
+    assert cy.get_permit(pid).boxes == 6
+    d = dict(date=dt.date(2027, 1, 2), customer_id=cid)
+    nid = sv.save_invoice(d, L(1)); t = seen.take(Invoice, nid); sv.save_invoice(d, L(2), invoice_id=nid, seen=t)
+    with pytest.raises(ValueError, match="اتعدّل"): sv.save_invoice(d, L(3), invoice_id=nid, seen=t)
+    with db.session() as s: eid = s.query(Employee).first().id
+    t = seen.take(Employee, eid); hr.save_employee(dict(job="أ"), eid, t)
+    with pytest.raises(ValueError, match="اتعدّل"): hr.save_employee(dict(job="ب"), eid, t)
+    ag = ex.save_agent(dict(name="وكيل", country="ليبيا")); t = seen.take(Customer, ag); ex.save_agent(dict(name="وكيل2", country="ليبيا"), ag, t)
+    with pytest.raises(ValueError, match="اتعدّل"): ex.save_agent(dict(name="وكيل3", country="ليبيا"), ag, t)
+    with db.session() as s: s.delete(s.get(Employee, eid)); s.commit()
+    with pytest.raises(ValueError, match="اتمسح"): hr.save_employee(dict(job="ب"), eid, t)

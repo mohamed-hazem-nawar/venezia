@@ -1128,9 +1128,11 @@ def get_employee(emp_id):
                 "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "contract_end", "shift", "status", "status_note", "photo", "managers_gate")}
 
 
-def save_employee(data, emp_id=None):
+def save_employee(data, emp_id=None, seen=""):
     """حفظ موظف جديد أو تعديل. يرجّع id."""
+    from . import seen as _sn
     with db.session() as s:
+        _sn.check(s, Employee, emp_id, seen)
         if emp_id:
             e = s.get(Employee, emp_id)
         else:

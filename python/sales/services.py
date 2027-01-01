@@ -414,12 +414,14 @@ def next_number(s, prefix_key="inv_prefix", next_key="inv_next", default_prefix=
     return f"{prefix}{n}", n, o
 
 
-def save_invoice(data: dict, lines: list, user_name="", invoice_id=None):
+def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen=""):
     """data: date, customer_id, warehouse_id, payment, notes, status — lines: list of dict (code, qty, unit_price, ...)"""
     if not data.get("customer_id"): raise ValueError("اختار العميل")
     clean = [l for l in lines if (l.get("code") or "").strip() and _f(l.get("qty")) > 0]
     if not clean: raise ValueError("الفاتورة فاضية — ضيف صنف بكمية")
+    from . import seen as _sn
     with db.session() as s:
+        _sn.check(s, Invoice, invoice_id, seen)
         if invoice_id:
             inv = s.get(Invoice, invoice_id)
             if inv.status != "مسودة": raise ValueError("الفاتورة دي مش مسودة — مينفعش تتعدّل")
