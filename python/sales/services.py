@@ -414,7 +414,7 @@ def next_number(s, prefix_key="inv_prefix", next_key="inv_next", default_prefix=
     return f"{prefix}{n}", n, o
 
 
-def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen=""):
+def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen="", reason="", is_admin=False):
     """data: date, customer_id, warehouse_id, payment, notes, status — lines: list of dict (code, qty, unit_price, ...)"""
     if not data.get("customer_id"): raise ValueError("اختار العميل")
     clean = [l for l in lines if (l.get("code") or "").strip() and _f(l.get("qty")) > 0]
@@ -425,6 +425,9 @@ def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen=""
         if invoice_id:
             inv = s.get(Invoice, invoice_id)
             if inv.status != "مسودة": raise ValueError("الفاتورة دي مش مسودة — مينفعش تتعدّل")
+            if inv.delivery_id:                      # فاتورة تبع إذن صرف: الكمية المتعدّلة بتتسجّل وتستنى المراجع والمدير
+                from . import qtyreq
+                qtyreq.sync(s, inv.delivery_id, clean, reason, user_name, is_admin)
             inv.lines.clear(); s.flush()
         else:
             if (data.get("payment") or "") == "نقدي":          # فاتورة نقدي = بادئة N-

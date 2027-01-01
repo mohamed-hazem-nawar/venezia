@@ -96,6 +96,7 @@ def init(url=None):
     with _engine.begin() as c:             # أسماء مؤثرات كانت مكتوبة غلط (1-1-2027) — بتتصلّح في المتسجل كمان
         from .models import EmployeeEffect as EE
         for a, b in (("بدل إصابي", "بدل إصابة"), ("يوم مجموعة الأجر", "يوم مدفوع الأجر")): c.execute(update(EE.__table__).where(EE.effect == a).values(effect=b))
+    from . import news                     # noqa: F401 — بيسجّل تغييرات الأصناف والعملاء للجرس
     from . import trash                    # المحذوفات: بيركّب المتابعة على كل المسح والإلغاء والإيقاف
     trash.backfill()
     return _engine

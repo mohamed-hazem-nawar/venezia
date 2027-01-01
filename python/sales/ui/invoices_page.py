@@ -310,13 +310,18 @@ class InvoiceEditor(QDialog):
         self.check_credit(t["total"])
 
     # ---------------- حفظ
-    def save(self, status="مسودة", quiet=False):
+    def save(self, status="مسودة", quiet=False, reason=""):
         self.err.setText("")
         try:
             iid = sv.save_invoice(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), warehouse_id=self.wh.currentData(),
                                        payment=self.pay.currentText(), notes=self.notes.text().strip(), status=status),
-                                  self.line_data(), self.user.username, self.inv_id, getattr(self, "_seen", ""))
+                                  self.line_data(), self.user.username, self.inv_id, getattr(self, "_seen", ""), reason, self.user.is_admin)
         except ValueError as e:
+            from .. import qtyreq
+            if str(e) == qtyreq.NEED_REASON and not reason:          # كمية فاتورة تبع إذن اتغيّرت: السبب إجباري
+                from .transfer_ui import ask_reason
+                why = ask_reason(self, "تعديل كمية فاتورة تبع إذن صرف", "سبب تعديل الكمية *")
+                if why: return self.save(status, quiet, why)
             self.err.setText(str(e)); return False
         self.inv_id = iid
         from .. import seen as _sn

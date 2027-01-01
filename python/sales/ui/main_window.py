@@ -202,7 +202,7 @@ class Dashboard(QWidget):
             ic = QLabel(); ic.setPixmap(pixmap(a["icon"], a["color"], 22)); ic.setStyleSheet("background:transparent"); lay.addWidget(ic)
             t = QLabel(a["title"]); t.setStyleSheet("background:transparent;color:#1E293B;font-weight:600"); t.setWordWrap(True); lay.addWidget(t, 1)
             n = QLabel(str(a["count"])); n.setStyleSheet(f"background:transparent;color:{a['color']};font-size:18pt;font-weight:bold"); lay.addWidget(n)
-            b.clicked.connect(lambda _=False, pg=a["page"]: self.main and self.main.go(pg))
+            b.clicked.connect(lambda _=False, y=a: self.main and self.main.open_alert(y))
             self.todo.addWidget(b, i // 3, i % 3)
 
     # ---------- بيانات
@@ -649,8 +649,16 @@ class MainWindow(QMainWindow):
     # ---------- التنبيهات
     def my_alerts(self):
         from .. import cycle as cy
-        try: return cy.alerts(set(self.pages))
+        from .. import news
+        try: return news.bell(self.user) + cy.alerts(set(self.pages))
         except Exception: return []
+
+    def open_alert(self, a):
+        if a.get("page"): self.go(a["page"]); return
+        from . import news_ui
+        news_ui.open_(self, self.user, a["key"]); self.refresh_alerts()
+        pg = next((w for w, sc in self.scrolls.items() if sc is self.stack.currentWidget()), None)
+        if pg is not None and hasattr(pg, "reload"): pg.reload()
 
     def closeEvent(self, e):
         if not getattr(self, "_out", False):           # قفل البرنامج من الـ X
@@ -720,7 +728,7 @@ class MainWindow(QMainWindow):
             a = m.addAction("مفيش حاجة مستنياك دلوقتي ✓"); a.setEnabled(False)
         for x in al:
             a = m.addAction(icon(x["icon"], x["color"], 18), f"{x['count']}   {x['title']}")
-            a.triggered.connect(lambda _=False, pg=x["page"]: self.go(pg))
+            a.triggered.connect(lambda _=False, y=x: self.open_alert(y))
         m.exec(self.bell.mapToGlobal(self.bell.rect().bottomLeft())); self.refresh_alerts()
 
     def update_eta(self):

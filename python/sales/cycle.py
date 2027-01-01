@@ -55,10 +55,6 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
             if qty <= 0: continue
             clean.append((l, it, mpb, boxes, r3(qty)))
         if not clean: raise ValueError("التصريح فاضي — ضيف صنف بعدد كراتين")
-        if data.get("channel") == "export":
-            from .services import canon_sorting
-            bad = [it.code for _, it, *_ in clean if it and canon_sorting(it.sorting) not in ("أول", "ثاني")]
-            if bad: raise ValueError(f"التصدير فرز أول وثاني بس — الأصناف دي مينفعش: {', '.join(bad[:8])}")
         if permit_id:
             p = s.get(Permit, permit_id)
             if p.status not in (P_DRAFT, P_REJECTED): raise ValueError(f"التصريح حالته «{p.status}» — مينفعش يتعدّل")
@@ -388,6 +384,8 @@ def cancel_delivery(delivery_id, user_name=""):
                 s.add(StockMove(date=dt.date.today(), item_id=dl.item_id, warehouse_id=d.warehouse_id, qty=dl.qty,
                                 boxes=dl.boxes, kind="إلغاء صرف", notes=f"{d.cp_number} / {d.number}", created_by=user_name))
         d.status = D_CANCEL
+        from . import qtyreq
+        qtyreq.drop(s, d.id, False)
         any_left = any(l.delivered_boxes > 1e-6 for l in p.lines)
         p.status = P_PARTIAL if any_left else P_APPROVED
         s.commit()
@@ -402,7 +400,8 @@ def _delivery_row(d):
                 before_tax=r2(d.subtotal - d.discount), vat=d.vat, total=d.total, car=d.car, driver=d.driver,
                 created_by=d.created_by, created_at=d.created_at, exit_by=d.exit_by, exit_at=d.exit_at,
                 reviewed_by=d.reviewed_by, reviewed_at=d.reviewed_at, review_notes=getattr(d, "review_notes", "") or "",
-                invoice=d.invoice.number if d.invoice else "", invoice_id=d.invoice_id,
+                invoice=d.invoice.number if d.invoice else "", invoice_id=d.invoice_id, inv_total=(d.invoice.total or 0) if d.invoice else 0,
+                inv_diff=bool(d.invoice and abs((d.invoice.total or 0) - (d.total or 0)) >= .01),
                 trailer=d.trailer, rep=d.rep, country=d.country, driver_phone=d.driver_phone,
                 currency=(d.permit.currency if d.permit else "EGP") or "EGP", rate=(d.permit.rate if d.permit else 1) or 1)
 
@@ -461,9 +460,10 @@ def _finish(s, d, user_name=""):
 
 
 # ---------------------------------------------------------------- المراجعة
-def review_approve(ids, user_name="", notes=""):
+def review_approve(ids, user_name="", notes="", is_admin=False):
     """المراجعة بتعتمد الإذن بس (معتمد للفوترة) — الفاتورة النهائية بقت خطوة منفصلة بعد المراجعة."""
-    n = 0
+    from . import qtyreq
+    ids = list(ids); qtyreq.before_review(ids, user_name, is_admin); n = 0
     with db.session() as s:
         for d in s.scalars(select(Delivery).where(db.many(Delivery.id, ids))):
             if d.status == D_OUT:
@@ -501,14 +501,19 @@ def review_undo(ids):
 def sales_issue(ids, user_name=""):
     """بعد إذن صرف المخزن: المبيعات بتطلّع إذن التسليم والفاتورة (مسودة لحد المراجعة) — والإذن يروح للأمن.
     ولو الإذن راجع من المراجعة للتعديل: بيرجع للمراجعة تاني. بيرجّع أرقام الفواتير."""
+    from . import qtyreq
     out = []
     with db.session() as s:
         for d in s.scalars(select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit))
                            .where(db.many(Delivery.id, ids)).order_by(Delivery.id)):
-            if d.status == D_ISSUED:
+            if d.status == D_ISSUED and d.exit_at and d.permit and d.permit.channel == "export":      # تصدير خرج من البوابة: الفاتورة البديلة نهائية على طول
+                if not d.invoice_id: out.append(_make_invoice(s, d, user_name, "نهائية"))
+                d.status = D_INVOICED
+            elif d.status == D_ISSUED:
                 if not d.invoice_id: out.append(_make_invoice(s, d, user_name, "مسودة"))
                 d.status = D_OUT if d.exit_at else D_WAIT       # فاتورة جديدة بدل ملغاة بعد الخروج ← على المراجعة على طول
             elif d.status == D_FIX:
+                qtyreq.resent(s, d.id)
                 d.status = D_OUT; out.append(s.get(Invoice, d.invoice_id).number if d.invoice_id else "")
         s.commit()
     return out
@@ -532,6 +537,7 @@ def _make_invoice(s, d, user_name, status="نهائية"):
                   currency=(p.currency if p else "EGP") or "EGP", rate=(p.rate if p else 1) or 1,
                   subtotal=d.subtotal, discount=d.discount, vat=d.vat, total=d.total)
     for l in d.lines:
+        if not (l.boxes or l.qty): continue            # صنف اتشال بعد الصرف (كميته بقت صفر)
         inv.lines.append(InvoiceLine(line_no=l.line_no, item_id=l.item_id, code=l.code,
                                      gs1=(s.get(Item, l.item_id).gs1 if l.item_id else ""),
                                      description=l.description, size=l.size, sorting=l.sorting, color=l.color,
@@ -539,6 +545,8 @@ def _make_invoice(s, d, user_name, status="نهائية"):
                                      discount_pct=l.discount_pct, net=l.net, vat_rate=l.vat_rate, vat=l.vat,
                                      total=l.total))
     s.add(inv); s.flush(); d.invoice_id = inv.id
+    from . import qtyreq
+    qtyreq.drop(s, d.id)
     return number
 
 
@@ -551,7 +559,9 @@ def issue_invoices(ids=None, user_name=""):
     with db.session() as s:
         st = select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit)).where(Delivery.status == D_APPROVED)
         if ids is not None: st = st.where(db.many(Delivery.id, ids))
+        from . import qtyreq
         for d in s.scalars(st.order_by(Delivery.id)):
+            if qtyreq.mgr_blocks(s, d.id): continue      # كمية اتعدّلت ومستنية موافقة المدير
             if d.invoice_id:
                 _finish(s, d, user_name)                 # الفاتورة المسودة تبقى نهائية بتاريخ اليوم
                 inv = s.get(Invoice, d.invoice_id)
@@ -951,8 +961,10 @@ def _export_done(s, ids):
     return list(s.scalars(q))
 
 
-def export_post_review(ids, user_name="", notes=""):
+def export_post_review(ids, user_name="", notes="", is_admin=False):
     """المالية راجعت فاتورة التصدير بعد الخروج: مطابقة ✓"""
+    from . import qtyreq
+    ids = list(ids); qtyreq.before_review(ids, user_name, is_admin)
     with db.session() as s:
         ds = _export_done(s, ids)
         for d in ds:

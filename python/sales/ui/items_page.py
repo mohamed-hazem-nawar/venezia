@@ -120,6 +120,7 @@ class ItemsModel(QAbstractTableModel):
         self._all_checked = False; self._filtered = set()
         self.editable_cols = set()                    # أعمدة يتعدّل سعرها مباشرة (مثلاً سعر الدولار في دليل التصدير)
         self.can_edit = False
+        self.news = {}                                # {item_id: نص التغيير} → الصف أصفر لحد «اطّلعت»
         self.stock = None                             # لو dict {item_id: كرتونة} → يظهر عمود «الرصيد» الأخير (دليل المبيعات بس)
         self.show_ops = False                         # عمود «العمليات» (معاينة/تعديل/حذف) آخر عمود — دليل المبيعات بس
         self.cf_entity = cf_entity
@@ -176,6 +177,10 @@ class ItemsModel(QAbstractTableModel):
         r = self.rows[idx.row()]; col = idx.column()
         if role == Qt.CheckStateRole and col == 0:
             return Qt.Checked if r[0] in self.checked else Qt.Unchecked
+        if r[0] in self.news:                          # صنف اتغيّر ولسه ما اطّلعتش عليه
+            from PySide6.QtGui import QColor
+            if role == Qt.BackgroundRole: return QColor("#FEF08A")
+            if role == Qt.ToolTipRole: return "🔔 " + self.news[r[0]]
         if col == self._ops_col():
             return None                                # الأزرار بترسمها OperationsDelegate
         if col == self._stock_col():
@@ -438,6 +443,7 @@ class ItemsPage(QWidget):
     EDIT_PRICE_COL = None       # لو محدّد: index عمود السعر اللي يتعدّل مباشرة
     SORT_FILTER = None          # لو محدّد: set بالفرزات المسموحة (دليل التصدير = أول/ثاني)
     STOCK_KIND = "finished"     # مخزن عمود الرصيد (دليل التصدير: export)
+    SIDE = "sales"              # الناحية اللي بتعدّل (تنبيه المبيعات والتصدير لبعض)
     SHOW_STOCK = True           # عمود «الرصيد (كرتونة)» من مخزن الإنتاج التام (دليل المبيعات بس)
     SHOW_OPS = True             # عمود «العمليات» (معاينة/تعديل/حذف) — دليل المبيعات بس
 
@@ -493,6 +499,14 @@ class ItemsPage(QWidget):
         self._loaded = False; self._loading = False
         self.reload()
 
+    def showEvent(self, e):
+        from .. import news as _nw
+        _nw.SIDE = self.SIDE; super().showEvent(e)
+
+    def hideEvent(self, e):
+        from .. import news as _nw
+        _nw.SIDE = _nw.SALES; super().hideEvent(e)
+
     def refresh(self, *_):
         """بينده من التنقّل — بيحمّل مرة واحدة بس (عشان مايعيدش تحميل آلاف الأصناف كل مرة = هنج)."""
         if not self._loaded: self.reload()
@@ -506,6 +520,10 @@ class ItemsPage(QWidget):
         self._loading = True
         try:
             rows = load_items(self.only.isChecked(), self.COLS)
+            from .. import news as _nw
+            _nw.SIDE = self.SIDE
+            try: self.model.news = _nw.by_item(self.user)
+            except Exception: self.model.news = {}
             if self.SHOW_STOCK:          # رصيد مخزن الإنتاج التام (كرتونة) لكل صنف
                 try:
                     from .. import warehouses as _wh
@@ -785,12 +803,13 @@ class ExportItemsPage(ItemsPage):
     """دليل أصناف التصدير — نفس أصناف الشركة بس بالتركيز على سعر التصدير بالدولار للمتر.
     نفس كل وظائف دليل المبيعات (نشط/تصفية/إضافة/تعديل/حذف/استيراد/تصدير/طباعة/نموذج)."""
     TITLE = "دليل أصناف التصدير"
-    SUB = "أصناف التصدير (الفرز الأول والثاني) بسعر المتر بالدولار ($) — دوس على خانة السعر لتعديله مباشرة، أو استورد قايمة بالدولار"
+    SUB = "أصناف التصدير بسعر المتر بالدولار ($) — دوس على خانة السعر لتعديله مباشرة، أو استورد قايمة بالدولار"
     GS1_MODE = False
     CF_ENTITY = "item_export"
     COLS = EXPORT_COLS                                  # سعر الدولار بدل الجنيه
     SHOW_STOCK = True                                   # رصيد مخزن التصدير لوحده
     STOCK_KIND = "export"
+    SIDE = "export"
     SHOW_OPS = False
     EDIT_PRICE_COL = 7                                  # عمود «سعر التصدير ($)» يتعدّل مباشرة
-    SORT_FILTER = {"أول", "ثاني"}                        # التصدير = أول وثاني بس
+    SORT_FILTER = None                                  # كل الفرزات (التالت والرابع بيتباعوا تصدير كمان)

@@ -79,6 +79,10 @@ class ExportAgentsPage(QWidget):
         self.t = cw.table(["الكود", "اسم العميل / الشركة", "اسم الشهرة", "الدولة", "كود", "العنوان وميناء الاستلام", "التليفون", "الحالة", "ملاحظات", "إجراءات"],
                           (85, 300, 220, 120, 55, 330, 110, 80, 170, 130))
         self.t.doubleClicked.connect(lambda *_: self.view(cw.current_id(self.t)))
+        from . import news_ui
+        def hist():
+            i = cw.current_id(self.t); news_ui.customers(self, self.user, False, i or 0)
+        tb.addWidget(theme.btn("🕘 سجل التعديلات", "", hist))
         v.addLayout(cw.view_tools(self, self.t, "وكلاء التصدير", export=False))
         v.addWidget(self.t, 1)
         self.fill_countries(); self.cn.currentIndexChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload)

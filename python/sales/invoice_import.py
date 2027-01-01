@@ -122,8 +122,6 @@ def import_invoices(path: str, apply: bool = True, kind: str = "export") -> dict
                 it = item(l["code"])
                 if not it: errors.append(f"{where} سطر {l['row']}: الصنف {l['code']} مش موجود"); bad = True; continue
                 srt = canon_sorting(it.sorting)
-                if export and srt not in ("أول", "ثاني"):
-                    errors.append(f"{where} سطر {l['row']}: التصدير فرز أول وتاني بس ({it.code} = {it.sorting})"); bad = True; continue
                 qty = l["qty"] or round(l["boxes"] * (it.meters_per_box or 0), 3)
                 if qty <= 0: errors.append(f"{where} سطر {l['row']}: الكمية صفر"); bad = True; continue
                 price = l["price"] or ((ex.export_price_for(it)[0] or it.price_usd) if export else it.price)

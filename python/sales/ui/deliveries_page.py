@@ -181,6 +181,8 @@ class WarehousePage(QWidget):
         b = QHBoxLayout()
         b.addWidget(theme.btn("🔍 فحص", "", self.inspect)); b.addWidget(theme.btn("طباعة إذن التسليم (A4)", "", lambda: self._print("تسليم")))
         b.addWidget(theme.btn("طباعة إذن المخزن", "", lambda: self._print("مخزن")))
+        from . import qty_ui
+        b.addWidget(qty_ui.button(self))
         if self.can_issue: b.addWidget(theme.btn("إلغاء الإذن (قبل الخروج)", "danger", self.cancel))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t2, "إذون التسليم")))
@@ -344,13 +346,15 @@ class ReviewPage(QWidget):
             b.addWidget(theme.btn("✗ إلغاء الفاتورة", "danger", self.cancel_inv))
             b.addWidget(theme.btn("إشعار خصم (مرتجع)", "", self.credit_note))
         b.addWidget(theme.btn("⚖ كشف الفروق (تصريح/منصرف)", "gold", self.show_diff))
+        from . import qty_ui
+        b.addWidget(qty_ui.button(self))
         b.addWidget(theme.btn("طباعة إذن التسليم", "", lambda: cw.current_id(self.t) and print_delivery(self, cw.current_id(self.t))))
         b.addWidget(theme.btn("طباعة الفاتورة", "", self.print_inv))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.st.currentText()))); v.addLayout(b)
-        self.t = cw.table(["رقم الإذن", "التاريخ", "إذن المخزن", "التصريح", "اسم العميل", "الفاتورة", "الكراتين", "المتر م2", "بعد الضريبة (ج.م)",
-                           "الحالة", "خروج", "راجعه", "ملاحظة المراجعة", "إجراءات"], (85, 95, 75, 75, 210, 75, 70, 80, 120, 180, 130, 80, 160))
+        self.t = cw.table(["رقم الإذن", "التاريخ", "إذن المخزن", "التصريح", "اسم العميل", "الفاتورة", "الكراتين", "المتر م2", "بعد الضريبة (ج.م)", "قيمة الفاتورة",
+                           "الحالة", "خروج", "راجعه", "ملاحظة المراجعة", "إجراءات"], (85, 95, 75, 75, 210, 75, 70, 80, 120, 120, 220, 130, 80, 160))
         v.addLayout(cw.view_tools(self, self.t, "مراجعة وفوترة التسليم", export=False))
         self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1)
         self.reload()
@@ -368,9 +372,15 @@ class ReviewPage(QWidget):
         d1, d2 = self.dr.range()
         rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=self._statuses(), channel=self.CHANNEL)
         for r in rows:
+            r["inv_txt"] = "—" if not r["invoice_id"] else f"{r['inv_total']:,.2f}" + (" ⚠" if r["inv_diff"] else "")
             r["shown"] = {cy.D_OUT: "بانتظار المراجعة", cy.D_APPROVED: "معتمد — مستني الفاتورة النهائية", cy.D_INVOICED: "اتفوترت ✓"}.get(r["status"], r["status"])
+        from .. import qtyreq as qr
+        qs = qr.of([r["id"] for r in rows if r["status"] in (cy.D_OUT, cy.D_APPROVED)]); wait = {q["delivery_id"] for q in qs if q["status"] == qr.WAIT}; mgr = {q["delivery_id"] for q in qs if q["mgr"] in ("", "no")}
+        for r in rows:
+            if r["status"] == cy.D_OUT and r["id"] in wait: r["shown"] = "بانتظار المراجعة — كمية اتعدّلت ⚠"
+            if r["status"] == cy.D_APPROVED and r["id"] in mgr: r["shown"] = "معتمد — مستني موافقة المدير"
         cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("invoice", "b"), ("boxes", "n"),
-                               ("meters", "n"), ("total", "m"), ("shown", "s"), ("exit_at", "t"), ("reviewed_by", ""), ("review_notes", "r")])
+                               ("meters", "n"), ("total", "m"), ("inv_txt", ""), ("shown", "s"), ("exit_at", "t"), ("reviewed_by", ""), ("review_notes", "r")])
         cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], self.inspect)), ("print", lambda: print_delivery(self, r["id"]))])
         st = cy.delivery_stats(d1, d2, channel=self.CHANNEL)
         self.k.set([("بانتظار المراجعة", st["out"], theme.AMBER), ("مرتجع للمبيعات للتعديل", st["fix"], theme.RED),
@@ -388,14 +398,24 @@ class ReviewPage(QWidget):
         if not did: return
         r = self._row(); acts = []
         if self.can_review and r and r["status"] == cy.D_OUT:
-            acts = [("✓ مطابق — اعتماد", "primary", lambda: self._guard() and cy.review_approve([did], self.user.username))]
+            acts = [("✓ مطابق — اعتماد", "primary", lambda: self._approve([did]))]
         DeliveryView(did, self, acts).exec(); self.reload()
 
     def _approve(self, ids):
         if not self._guard(): return
         if not ids: theme.info(self, "اختار إذن أو أكتر"); return
-        if not theme.ask(self, f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالإذن بيتعتمد للفوترة، وبعدها تطلّع الفاتورة النهائية من «فواتير المبيعات المحلية» (خطوة الفاتورة النهائية)."): return
-        n = cy.review_approve(ids, self.user.username); theme.info(self, f"اتعتمد {n} إذن للفوترة ✓ — روح «فواتير المبيعات المحلية» تطلّع الفاتورة النهائية.", "تم"); self.reload()
+        rows = {r["id"]: r for r in cy.deliveries_list(None, None, cy.D_OUT, channel=self.CHANNEL)}; ids = [i for i in ids if i in rows]
+        if not ids: theme.info(self, "اختار إذن أو أكتر من «بانتظار المراجعة»"); return
+        from . import qty_ui; from .. import qtyreq as qr
+        if not qty_ui.settle(self, self.user, ids): return
+        rows = {r["id"]: r for r in cy.deliveries_list(None, None, cy.D_OUT, channel=self.CHANNEL)}; df = [rows[i] for i in ids if i in rows and rows[i]["inv_diff"]]
+        warn = ("⚠ الفاتورة مختلفة عن المنصرف من المخزن في:\n" + "\n".join(f"• {r['number']} / {r['invoice']}: الإذن {r['total']:,.2f} — الفاتورة {r['inv_total']:,.2f}" for r in df[:8]) + "\n\n") if df else ""
+        mg = 0 if self.user.is_admin else len({q["delivery_id"] for q in qr.of(ids) if q["mgr"] == ""})
+        if mg: warn += f"🔔 {mg} إذن كميته اتعدّلت: فاتورته هتستنى موافقة المدير كمان.\n\n"
+        if not theme.ask(self, warn + f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالإذن بيتعتمد للفوترة، وبعدها تطلّع الفاتورة النهائية من «فواتير المبيعات المحلية» (خطوة الفاتورة النهائية)."): return
+        try: n = cy.review_approve(ids, self.user.username, is_admin=self.user.is_admin)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"اتعتمد {n} إذن للفوترة ✓ — روح «فواتير المبيعات المحلية» تطلّع الفاتورة النهائية.", "تم"); self.reload()
 
     def approve(self): self._approve(cw.selected_ids(self.t))
 
@@ -458,9 +478,10 @@ def issue_invoices(parent, user, channel="local"):
                            "البوابة ← مراجعة (اعتماد).", "مفيش إذون مستنية الفاتورة النهائية")
         return []
     if not theme.ask(parent, f"إصدار الفاتورة النهائية لـ{n} إذن معتمد من المراجعة؟\nالفواتير بتبقى نهائية وجاهزة للإرسال للضرائب."): return []
-    ids = [r["id"] for r in cy.deliveries_list(None, None, cy.D_APPROVED, channel=channel)]
+    from .. import qtyreq as qr
+    w = qr.mgr_waiting(channel); ids = [r["id"] for r in cy.deliveries_list(None, None, cy.D_APPROVED, channel=channel)]
     nums = cy.issue_invoices(ids, user.username)
-    theme.info(parent, f"اتعملت {len(nums)} فاتورة: {'، '.join(nums[:15])}{' …' if len(nums) > 15 else ''}", "تم")
+    theme.info(parent, f"اتعملت {len(nums)} فاتورة: {'، '.join(nums[:15])}{' …' if len(nums) > 15 else ''}" + (f"\n⏳ مستنية موافقة المدير على تعديل الكمية: {'، '.join(w[:15])}" if w else ""), "تم")
     return nums
 
 
@@ -489,6 +510,8 @@ class SalesIssuePage(QWidget):
         self.b_back = theme.btn("↩ إرسال للمراجعة تاني", "green", self.resend); b.addWidget(self.b_back)
         self.b_print = theme.btn("🖨 إعادة طباعة", "", self.reprint); b.addWidget(self.b_print)
         for x in (self.b_issue, self.b_edit, self.b_back): x.setEnabled(self.can)
+        from . import qty_ui
+        b.addWidget(qty_ui.button(self))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE))); v.addLayout(b)
         self.t = cw.table(["إذن المخزن", "إذن التسليم", "التصريح", "التاريخ", "العميل / الوكيل", "الكراتين", "الأمتار م2", "الإجمالي",
@@ -623,6 +646,8 @@ class ExportReviewPage(ReviewPage):
             b.addWidget(theme.btn("⚠ تسجيل ملاحظة", "", self.flag))
             b.addWidget(theme.btn("إشعار خصم (مرتجع)", "", self.credit_note))
         b.addWidget(theme.btn("طباعة الفاتورة", "", self.print_inv))
+        from . import qty_ui
+        b.addWidget(qty_ui.button(self))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.st.currentText()))); v.addLayout(b)
@@ -661,14 +686,18 @@ class ExportReviewPage(ReviewPage):
     def inspect(self):
         did = cw.current_id(self.t)
         if not did: return
-        acts = [("✓ مطابقة", "primary", lambda: self._guard() and cy.export_post_review([did], self.user.username))] if self.can_review else []
+        acts = [("✓ مطابقة", "primary", lambda: self._ok([did]))] if self.can_review else []
         DeliveryView(did, self, acts).exec(); self.reload()
 
     def _ok(self, ids):
         if not self._guard(): return
         if not ids: theme.info(self, "اختار فاتورة أو أكتر"); return
+        from . import qty_ui
+        if not qty_ui.settle(self, self.user, ids): return
         if not theme.ask(self, f"تعليم {len(ids)} فاتورة تصدير إنها مطابقة؟"): return
-        n = cy.export_post_review(ids, self.user.username); theme.info(self, f"اتراجعت {n} ✓", "تم"); self.reload()
+        try: n = cy.export_post_review(ids, self.user.username, is_admin=self.user.is_admin)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"اتراجعت {n} ✓", "تم"); self.reload()
 
     def ok(self): self._ok(cw.selected_ids(self.t))
 

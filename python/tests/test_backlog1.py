@@ -215,3 +215,94 @@ def test_transfer_ui(fresh, monkeypatch):
     T.print_request(None, tr.log()[0]["id"]); assert "إذن تحويل بين المخازن" in doc[-1][1] and "رصيد مخزن التصدير قبل" in doc[-1][1]
     d = T.TransferDialog(u); d.frm.setCurrentIndex(d.frm.findData(fin)); d.to.setCurrentIndex(d.to.findData(crt)); d.item.setText("A1"); d.by_code(); d.boxes.setValue(3); d.save(); assert d.result() == 1; d.doc(None); assert ">35<" in doc[-1][1]
     p = T.WarehouseTransferPage(u); assert p.t.rowCount() == 4; p.q.setText("الكرتون"); p.reload(); assert p.t.rowCount() == 1
+
+
+def _sold(db, boxes=10, channel="local"):
+    """تصريح معتمد واتصرف وطلعت فاتورته وخرج من البوابة."""
+    from sales import cycle as cy
+    from sales.models import Item, Customer, Invoice
+    with db.session() as s:
+        s.add_all([Item(code="A1", name="ص1", meters_per_box=1.5, price=10, sorting="أول"), Item(code="A2", name="ص2", meters_per_box=1.5, price=10, sorting="أول"), Customer(name="ع1", kind="export" if channel == "export" else "local")]); s.commit()
+        a1, a2, cid = s.query(Item).filter_by(code="A1").one().id, s.query(Item).filter_by(code="A2").one().id, s.query(Customer).first().id
+    _stock(a1, "finished", 100); _stock(a2, "finished", 100)
+    pid = cy.save_permit(dict(customer_id=cid, channel=channel), [dict(code="A1", boxes=boxes, unit_price=10), dict(code="A2", boxes=4, unit_price=10)]); cy.instant_approve(pid, "x")
+    did = cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in cy.permit_remaining(pid)[1]}, "م"); cy.sales_issue([did], "ب")
+    with db.session() as s: iid = s.query(Invoice).one().id
+    return a1, a2, cid, pid, did, iid
+
+
+def test_qty_after_issue(fresh):
+    db, _ = fresh
+    from sales import qtyreq as qr, services as sv, cycle as cy, warehouses as wh
+    from sales.models import Invoice, Delivery, Permit
+    a1, a2, cid, pid, did, iid = _sold(db); fin = wh.wh_by_kind("finished")["id"]
+    B = lambda i: (lambda s: sv._stock_of(s, i, fin))(db.session())
+    L = lambda b, c=4: [dict(item_id=a1, code="A1", boxes=b, qty=b * 1.5, unit_price=10)] + ([dict(item_id=a2, code="A2", boxes=c, qty=c * 1.5, unit_price=10)] if c else [])
+    d = dict(date=dt.date.today(), customer_id=cid, warehouse_id=fin); save = lambda lines, **k: sv.save_invoice(d, lines, "بائع", iid, **k)
+    st, rv, ad, sl = _u("مخزن", "warehouse_issue"), _u("مراجع", "delivery_review"), _u("مدير", admin=True), _u("بائع", "permits")
+    save(L(10)); assert qr.of([did]) == []                                    # من غير تغيير: مفيش طلب
+    with pytest.raises(ValueError, match="سبب"): save(L(7))
+    with pytest.raises(ValueError, match="مش في إذن"): save(L(10) + [dict(code="ZZ", boxes=1, qty=1, unit_price=1)], reason="x")
+    save(L(7), reason="كسر"); q = qr.pending([did]); assert len(q) == 1 and (q[0]["old"], q[0]["new"], q[0]["mgr"]) == (10, 7, "")
+    save(L(10)) if False else None
+    assert [len(qr.news(x)) for x in (st, rv, ad, sl)] == [1, 1, 1, 0]; qr.seen(st, qr.news(st)); assert qr.news(st) == []
+    save(L(10), reason="رجعت"); assert qr.pending([did]) == [] and B(a1)[1] == 90
+    save(L(7), reason="كسر"); cy.gate_exit([did], "أمن")
+    with pytest.raises(ValueError, match="متأكدتش"): cy.review_approve([did], "مراجع")
+    q = qr.pending([did]); 
+    with pytest.raises(ValueError, match="راحت فين"): qr.settle(rv, [did], {})
+    with pytest.raises(ValueError, match="للمخزن"): qr.settle(sl, [did], {})
+    assert qr.settle(rv, [did], {q[0]["id"]: qr.PL_STOCK}) == 1 and B(a1) == (139.5, 93)
+    with db.session() as s: dv = s.get(Delivery, did); assert dv.boxes == 11 and dv.total == s.get(Invoice, iid).total and s.get(Permit, pid).status == cy.P_PARTIAL
+    assert cy.review_approve([did], "مراجع") == 1 and cy.issue_invoices([did], "x") == [] and qr.mgr_waiting("local")
+    with pytest.raises(ValueError, match="للمدير"): qr.manager(rv, [did], True)
+    qr.manager(ad, [did], False, "راجعها"); assert "راجعها" in cy.get_delivery(did).review_notes and cy.get_delivery(did).status == cy.D_FIX and len(qr.news(sl)) == 1
+    save(L(7, 0), reason="الصنف التاني ماطلعش"); q = qr.pending([did]); assert q[0]["code"] == "A2" and q[0]["new"] == 0
+    cy.sales_issue([did], "بائع"); qr.settle(st, [did], {q[0]["id"]: qr.PL_LOST}); assert B(a2)[1] == 96
+    assert cy.review_approve([did], "مدير", is_admin=True) == 1; assert len(cy.issue_invoices([did], "x")) == 1
+    with db.session() as s: assert s.get(Invoice, iid).status == "نهائية"
+    with pytest.raises(ValueError): save(L(5), reason="x")
+
+
+def test_qty_ui(fresh, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    from sales import qtyreq as qr, cycle as cy
+    from sales.ui import qty_ui as Q, theme, transfer_ui as T, invoices_page as I, deliveries_page as D
+    doc = []; monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(theme, "info", lambda *a, **k: None); monkeypatch.setattr(theme, "warn", lambda *a, **k: doc.append(("warn", a[1])))
+    monkeypatch.setattr(Q.tt, "print_html", lambda p, t, h, **k: doc.append((t, h))); monkeypatch.setattr(T, "ask_reason", lambda *a: "كسر في التحميل")
+    a1, a2, cid, pid, did, iid = _sold(db); u = _u("admin", admin=True)
+    e = I.InvoiceEditor(u, iid); e.t.item(0, I.C_BOX).setText("8"); assert e.save(quiet=True), e.err.text(); assert qr.pending([did])[0]["mgr"] == "ok" and qr.pending([did])[0]["reason"] == "كسر في التحميل"
+    assert e.save(quiet=True)                                      # حفظ تاني من نفس الفورم (البصمة اتجددت)
+    cy.gate_exit([did], "x"); p = D.ReviewPage(u); assert "كمية اتعدّلت" in p.t.item(0, 10).text() and "⚠" in p.t.item(0, 9).text()
+    d = Q.SettleDialog(u, [did], qr.pending([did])); d.ok(); assert "راحت فين" in d.err.text(); list(d.box.values())[0].setCurrentIndex(1); d.ok(); assert d.result() == 1
+    Q.print_paper(None, did); assert "كسر في التحميل" in doc[-1][1] and ">-2<" in doc[-1][1].replace("<b>", ">").replace("</b>", "<").replace(">>", ">")
+    q = Q.QtyDialog(u); assert q.t.rowCount() == 1; q.run(q.settle); assert "متأكد" in q.err.text()
+    p._approve([did]); assert cy.get_delivery(did).status == cy.D_APPROVED, doc
+    for C in (D.SalesIssuePage, D.WarehousePage, D.ExportReviewPage): C(u)
+
+
+def test_bell_news(fresh, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    from sales import news, audit, services as sv, trreq as tr
+    from sales.models import Item, Customer, ItemChange, CustomerChange
+    from sales.ui import news_ui as N, theme, items_page as P, customers_page as C
+    with db.session() as s: s.add(Item(code="A0", name="قديم")); s.commit(); assert s.query(ItemChange).count() == 0      # من غير مستخدم (تجهيز): مفيش تسجيل
+    sl, xp, ad = _u("بائع", "permits,items"), _u("مصدّر", "export_sales"), _u("مدير", admin=True)
+    monkeypatch.setattr(audit, "CURRENT", "بائع"); monkeypatch.setattr(news, "SIDE", news.SALES)
+    with db.session() as s:
+        it = s.query(Item).one(); it.size = "60×60"; it.price = 99; it.meters_per_box = 1.5; c = Customer(name="ع1", phone="010", credit_limit=1000); s.add(c); s.commit(); iid, cid = it.id, c.id
+    with db.session() as s: c = s.get(Customer, cid); c.phone = "011"; c.credit_limit = 2500; c.name = "ع1"; s.commit()
+    l = news.item_news(xp); assert {(r["field"], r["old_value"], r["new_value"]) for r in l} == {("المقاس", "", "60×60"), ("م²/كرتونة", "0", "1.5")}      # السعر مش بيتنبّه
+    assert news.item_news(sl) == [] and len(news.item_news(ad)) == 2 and "60×60" in news.by_item(xp)[iid]
+    assert [(r["action"], r["field"], r["old_value"], r["new_value"]) for r in reversed(news.cust_news(ad))] == [("جديد", "", "", ""), ("تعديل", "التليفون", "010", "011"), ("تعديل", "حد الائتمان", "1,000", "2,500")]
+    assert news.cust_news(sl) == [] and [b["key"] for b in news.bell(ad)] == ["cust", "items"]
+    p = P.ExportItemsPage(xp); m = p.model; assert m.data(m.index(0, 1), 8).name() == "#fef08a" and "🔔" in m.data(m.index(0, 1), 3)
+    d = []; monkeypatch.setattr(N.ChangesDialog, "exec", lambda self: d.append(self) or 1); monkeypatch.setattr(theme, "info", lambda *a, **k: d.append(a[1]))
+    N.open_(None, ad, "cust"); assert d[-1].t.rowCount() == 3; d[-1].seen(); N.open_(None, ad, "cust"); assert "مفيش" in d[-1]
+    N.open_(None, ad, "items"); d[-1].seen(); assert news.bell(ad) == []; N.customers(None, ad, False, cid); assert d[-1].t.rowCount() == 3
+    with db.session() as s: s.delete(s.get(Customer, cid)); s.commit()
+    assert news.cust_log(cid)[0]["action"] == "اتمسح"; C.CustomersPage(ad)

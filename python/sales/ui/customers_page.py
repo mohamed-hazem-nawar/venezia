@@ -86,6 +86,10 @@ class CustomersPage(QWidget):
                           (240, 140, 120, 90, 100, 240, 110, 100))
         tt.bar_buttons(bar, self, self.t, "العملاء", self.imp, self.can_edit)
         if self.can_edit: bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
+        from . import news_ui
+        def hist():
+            i = cw.current_id(self.t); news_ui.customers(self, self.user, False, i or 0)
+        bar.addWidget(theme.btn("🕘 سجل التعديلات", "", hist))
         v.addLayout(cw.view_tools(self, self.t, "العملاء", export=False))
         v.addWidget(self.t, 1); self.q.textChanged.connect(self.reload); self.only.toggled.connect(self.reload)
         self.t.doubleClicked.connect(lambda *_: self.edit()); self._pw_ok = False; self.reload()

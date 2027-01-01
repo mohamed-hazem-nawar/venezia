@@ -1318,3 +1318,57 @@ class TransferLine(Base):
     qty: Mapped[float] = mapped_column(Float, default=0)
     from_before: Mapped[float] = mapped_column(Float, default=0)
     to_before: Mapped[float] = mapped_column(Float, default=0)
+
+
+class QtyRequest(Base):
+    """كمية فاتورة اتعدّلت بعد الصرف: المخزن يأكد (اختياري) والمراجع والمدير يوافقوا قبل ما الفاتورة تبقى نهائية."""
+    __tablename__ = "qty_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    delivery_id: Mapped[int] = mapped_column(Integer, index=True)
+    delivery_line_id: Mapped[int] = mapped_column(Integer, default=0)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    old_boxes: Mapped[float] = mapped_column(Float, default=0)
+    new_boxes: Mapped[float] = mapped_column(Float, default=0)
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    user: Mapped[str] = mapped_column(String(60), default="")
+    status: Mapped[str] = mapped_column(String(40), default="")
+    decided_by: Mapped[str] = mapped_column(String(60), default="")
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    place: Mapped[str] = mapped_column(String(80), default="")
+    mgr: Mapped[str] = mapped_column(String(10), default="")
+    mgr_by: Mapped[str] = mapped_column(String(60), default="")
+    mgr_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    seen: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ItemChange(Base):
+    """تغييرات الأصناف بين المبيعات والتصدير (الجرس والتلوين)."""
+    __tablename__ = "item_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    item_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    side: Mapped[str] = mapped_column(String(20), default="")
+    action: Mapped[str] = mapped_column(String(20), default="")
+    field: Mapped[str] = mapped_column(String(60), default="")
+    old_value: Mapped[str] = mapped_column(String(200), default="")
+    new_value: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[str] = mapped_column(String(60), default="")
+
+
+class CustomerChange(Base):
+    """تعديلات بيانات العملاء (تنبيه المدير والسجل)."""
+    __tablename__ = "customer_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    customer_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    action: Mapped[str] = mapped_column(String(20), default="")
+    field: Mapped[str] = mapped_column(String(60), default="")
+    old_value: Mapped[str] = mapped_column(String(300), default="")
+    new_value: Mapped[str] = mapped_column(String(300), default="")
+    user: Mapped[str] = mapped_column(String(60), default="")

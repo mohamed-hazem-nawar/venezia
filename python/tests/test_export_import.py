@@ -188,8 +188,7 @@ def test_export_price_list(fresh):
     assert ex.export_price_for(it("50×25", "لامع", "أول"))[0] == 0
 
 
-def test_export_only_first_second(fresh):
-    import pytest
+def test_export_all_sortings(fresh):
     from sqlalchemy import select
     from sales import db, services as sv, cycle as cy
     from sales.models import Item, Customer
@@ -197,8 +196,7 @@ def test_export_only_first_second(fresh):
     with db.session() as s:
         bad = s.scalar(select(Item).where(Item.sorting == "تجاري", Item.meters_per_box > 0))
         ag = s.scalar(select(Customer).where(Customer.kind == "export"))
-    with pytest.raises(ValueError):
-        cy.save_permit(dict(customer_id=ag.id, channel="export", currency="USD", rate=54.5), [dict(code=bad.code, boxes=10)], "x")
+    assert cy.save_permit(dict(customer_id=ag.id, channel="export", currency="USD", rate=54.5), [dict(code=bad.code, boxes=10)], "x")
 
 
 def test_shipping_and_packing(tmp_path):
