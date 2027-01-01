@@ -66,6 +66,7 @@ public static class Db
         }
         // أعمدة اتضافت بعد كده: قاعدة اتعملت بإصدار أقدم
         foreach (var (t, col) in NewCols) { using var q = c.CreateCommand(); q.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{t}') WHERE name='{col}'"; if (Convert.ToInt64(q.ExecuteScalar()) > 0) continue; using var a = c.CreateCommand(); a.CommandText = $"ALTER TABLE {t} ADD COLUMN {col} NVARCHAR(200) NOT NULL DEFAULT ''"; a.ExecuteNonQuery(); }
+        foreach (var (t, col) in NewDates) { using var q = c.CreateCommand(); q.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{t}') WHERE name='{col}'"; if (Convert.ToInt64(q.ExecuteScalar()) > 0) continue; using var a = c.CreateCommand(); a.CommandText = $"ALTER TABLE {t} ADD COLUMN {col} TEXT"; a.ExecuteNonQuery(); }
     }
 
     /// <summary>
@@ -73,6 +74,8 @@ public static class Db
     /// السي شارب مستقل بذاته: لو اشتغل لوحده يعمل الجداول، ولو مع الويب الاتنين على نفس الجداول (IF NOT EXISTS).
     /// </summary>
     static readonly (string T, string C)[] NewCols = { ("routing_lines", "est_notes"), ("employees", "notes"), ("eta_send_log", "customer"), ("eta_send_log", "uuid"), ("eta_send_log", "file_name"), ("eta_send_log", "by_user"), ("eta_send_log", "err"), ("eta_send_log", "company") };
+    /// <summary>أعمدة تاريخ اتضافت بعد كده (بتقبل الفاضي).</summary>
+    static readonly (string T, string C)[] NewDates = { ("employees", "insurance_date") };
     static void InitMssql()
     {
         using var c = Open();
@@ -88,6 +91,7 @@ public static class Db
             cmd.ExecuteNonQuery();
         }
         foreach (var (t, col) in NewCols) { using var a = c.CreateCommand(); a.CommandText = $"IF COL_LENGTH('{t}','{col}') IS NULL ALTER TABLE {t} ADD {col} NVARCHAR(200) NOT NULL CONSTRAINT DF_{t}_{col} DEFAULT N''"; a.ExecuteNonQuery(); }
+        foreach (var (t, col) in NewDates) { using var a = c.CreateCommand(); a.CommandText = $"IF COL_LENGTH('{t}','{col}') IS NULL ALTER TABLE {t} ADD {col} DATETIME NULL"; a.ExecuteNonQuery(); }
         // أي عمود إجباري من غير قيمة افتراضية ياخد واحدة (فاضي/صفر/دلوقتي) — إضافة بس، مابتغيّرش بيانات ولا بتأثر على البايثون
         using var df = c.CreateCommand(); df.CommandText = @"DECLARE @q NVARCHAR(MAX)=N''; SELECT @q=@q+N'ALTER TABLE '+QUOTENAME(t.name)+N' ADD DEFAULT '+CASE WHEN y.name IN('nvarchar','varchar','ntext','nchar') THEN N'(N'''')' WHEN y.name IN('date','datetime','datetime2') THEN N'(GETDATE())' ELSE N'(0)' END+N' FOR '+QUOTENAME(k.name)+N';'
             FROM sys.columns k JOIN sys.tables t ON t.object_id=k.object_id JOIN sys.types y ON y.user_type_id=k.user_type_id WHERE k.is_nullable=0 AND k.is_identity=0 AND k.default_object_id=0 AND NOT EXISTS(SELECT 1 FROM sys.index_columns ic JOIN sys.indexes i ON i.object_id=ic.object_id AND i.index_id=ic.index_id WHERE i.is_primary_key=1 AND ic.object_id=k.object_id AND ic.column_id=k.column_id); EXEC sp_executesql @q;";
@@ -336,7 +340,7 @@ public static class Db
         yield return @"CREATE TABLE IF NOT EXISTS employees(
             id INTEGER PRIMARY KEY, extra TEXT DEFAULT '', code TEXT DEFAULT '', name TEXT DEFAULT '', factory TEXT DEFAULT '',
             form_emp TEXT DEFAULT '', sub_form_emp TEXT DEFAULT '', job TEXT DEFAULT '', hire_date TEXT, hire_date_old TEXT,
-            leave_date TEXT, national_id TEXT DEFAULT '', insurance_no TEXT DEFAULT '', insurance_job TEXT DEFAULT '',
+            leave_date TEXT, national_id TEXT DEFAULT '', insurance_no TEXT DEFAULT '', insurance_job TEXT DEFAULT '', insurance_date TEXT,
             education TEXT DEFAULT '', marital TEXT DEFAULT '', address TEXT DEFAULT '', box_no TEXT DEFAULT '', phone TEXT DEFAULT '',
             mobile TEXT DEFAULT '', specialty TEXT DEFAULT '', card_code TEXT DEFAULT '', contract TEXT DEFAULT '', contract_end TEXT,
             shift TEXT DEFAULT '', status TEXT DEFAULT '', status_note TEXT DEFAULT '', photo TEXT DEFAULT '',

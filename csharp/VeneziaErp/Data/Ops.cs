@@ -198,7 +198,7 @@ public static partial class Fin
         public static void AddRegistry(string t, Func<string, string> v, string user) { var g = Reg[t]; if (v("name") == "") throw new FinError("اكتب الاسم"); using var s = new Sess(true); s.Insert(t, g.Fields.Select(f => (f.Item1, (object?)v(f.Item1))).Append(("active", true)).Append(("created_by", user)).Append(("created_at", (object?)DateTime.Now)).ToArray()); s.Commit(); }
 
         /// <summary>تاريخ من ملف: فاضي = الافتراضي، ومكتوب غلط = خطأ (strict_date).</summary>
-        static DateOnly Day(string t, DateOnly def) { t = t.Trim().Split(' ')[0]; if (t == "") return def; foreach (var f in new[] { "yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy", "yyyy/MM/dd", "yyyy/M/d", "yyyy-M-d" }) if (DateOnly.TryParseExact(t, f, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return d; throw new FinError($"التاريخ «{t}» مش مفهوم — اكتبه سنة-شهر-يوم"); }
+        internal static DateOnly Day(string t, DateOnly def) { t = t.Trim().Split(' ')[0]; if (t == "") return def; foreach (var f in new[] { "yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy", "yyyy/MM/dd", "yyyy/M/d", "yyyy-M-d" }) if (DateOnly.TryParseExact(t, f, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return d; throw new FinError($"التاريخ «{t}» مش مفهوم — اكتبه يوم/شهر/سنة"); }
         /// <summary>استيراد رصيد أول المدة أو حركات (import_opening / import_moves). أول المدة بيتبدّل مش بيتجمع، والمنصرف مايعدّيش الرصيد. المعاينة بتجرّب وترجع من غير حفظ.</summary>
         public static Func<string, bool, ImpResult> Import(long wid, bool moves) => (path, apply) =>
         {
@@ -216,14 +216,14 @@ public static partial class Fin
                         if (b < 0 || q < 0) throw new FinError("الكمية بالسالب — اكتبها موجبة"); if (b == 0 && q == 0) throw new FinError("مفيش كمية"); var d = Day(G("التاريخ"), moves ? Today : new DateOnly(Today.Year, 1, 1));
                         if (moves) { string kd = G("نوع الحركة", "الحركة") is { Length: > 0 } k0 ? k0 : "إضافة"; if (only) { if (q == 0) q = b; if (b == 0) b = q; } todo.Add((d, new[] { "صرف", "منصرف", "خصم", "إخراج" }.Any(kd.Contains), n, iid, code, kd, b, q, G("البيان", "ملاحظة", "الجهة") is { Length: > 0 } nt ? nt : "استيراد حركة")); continue; }
                         if (seen.Contains(iid)) throw new FinError("مكرر في الملف — لازم سطر واحد لكل صنف"); var was = PutOpening(s, iid, wid, q, b, d, "رصيد أول المدة (استيراد)", Session.Name, only); seen.Add(iid);
-                        if (was is { } o) { res.Updated++; log.Add((code, o.B != 0 ? o.B : o.Q, b != 0 ? b : q)); } else res.New++; res.Preview.Add($"{code} — رصيد أول المدة — {(b != 0 ? b : q):0.##}{(was is { } z ? $" (بدل {(z.B != 0 ? z.B : z.Q):0.##})" : "")} — {d:yyyy-MM-dd}");
+                        if (was is { } o) { res.Updated++; log.Add((code, o.B != 0 ? o.B : o.Q, b != 0 ? b : q)); } else res.New++; res.Preview.Add($"{code} — رصيد أول المدة — {(b != 0 ? b : q):0.##}{(was is { } z ? $" (بدل {(z.B != 0 ? z.B : z.Q):0.##})" : "")} — {d:dd/MM/yyyy}");
                     }
                     catch (FinError e) { res.Errors.Add($"سطر {n}: {code}: {e.Message}"); }
                 }
                 foreach (var t in todo.OrderBy(x => x.D).ThenBy(x => x.Out).ThenBy(x => x.N))      // بترتيب التاريخ، والوارد قبل المنصرف
                 {
                     double q = t.Q, b = t.B; if (t.Out) try { var (oq, ob) = TakeOut(s, t.I, wid, q, b, only); q = -oq; b = -ob; } catch (FinError e) { res.Errors.Add($"سطر {t.N}: {e.Message}"); continue; } else if (!only) Pair2(s, t.I, ref q, ref b);
-                    Ins(s, t.D, t.I, wid, q, b, t.K, t.Nt, Session.Name); res.New++; res.Preview.Add($"{t.C} — {t.K} — {(b != 0 ? b : q):0.##} — {t.D:yyyy-MM-dd}");
+                    Ins(s, t.D, t.I, wid, q, b, t.K, t.Nt, Session.Name); res.New++; res.Preview.Add($"{t.C} — {t.K} — {(b != 0 ? b : q):0.##} — {t.D:dd/MM/yyyy}");
                 }
                 if (apply) s.Commit();
             }
@@ -288,7 +288,7 @@ public static partial class Fin
         public static List<Row> Census(DateOnly? d1, DateOnly? d2) { var w = new W().From("date", d1).To("date", d2); using var s = new Sess(); var l = Rs(s, "id:i date:d line design size first:n second:n commercial:n fourth:n", "SELECT id,date,line,design,size,[first],[second],commercial,fourth FROM production_runs" + w.Sql + " ORDER BY date DESC,id DESC" + Top(5000), w.Ps); foreach (var r in l) r["total"] = R(r.D("first") + r.D("second") + r.D("commercial") + r.D("fourth")); return l; }
         static void InsRun(Sess s, DateOnly d, string line, string design, string size, double[] v) => s.Insert("production_runs", ("date", d), ("line", line), ("design", design), ("size", size), ("first", R4(v[0])), ("second", R4(v[1])), ("commercial", R4(v[2])), ("fourth", R4(v[3])), ("notes", ""), ("created_by", Session.Name), ("created_at", DateTime.Now));
         public static void AddRun(DateOnly d, string line, string design, string size, double[] v) { foreach (var x in v) Pos(x); if (v.All(x => R4(x) == 0)) throw new FinError("اكتب كمية فرز واحد على الأقل"); using var s = new Sess(true); InsRun(s, d, line, design, size, v); s.Commit(); }
-        public static ImpResult ImportRuns(string path, bool apply) { var res = new ImpResult(); using var s = new Sess(apply); foreach (var r in ReadSheet(path)) { string G(string k) => r.GetValueOrDefault(k, "").Trim(); if (G("التاريخ") == "") continue; var d = DateOnly.TryParse(G("التاريخ").Split(' ')[0], CultureInfo.InvariantCulture, out var x) ? x : Today; var v = new[] { Dn(G("فرز أول م²")), Dn(G("فرز ثاني م²")), Dn(G("تجاري م²")), Dn(G("رابع/كسر م²")) }; res.New++; res.Preview.Add($"{d:yyyy-MM-dd} — {G("الخط")} — {G("التصميم")} — {G("المقاس")} — {v.Sum():0.##}"); if (apply) InsRun(s, d, G("الخط"), G("التصميم"), G("المقاس"), v); } if (apply) s.Commit(); return res; }
+        public static ImpResult ImportRuns(string path, bool apply) { var res = new ImpResult(); using var s = new Sess(apply); foreach (var r in ReadSheet(path)) { string G(string k) => r.GetValueOrDefault(k, "").Trim(); if (G("التاريخ") == "") continue; var d = Wh.Day(G("التاريخ"), Today); var v = new[] { Dn(G("فرز أول م²")), Dn(G("فرز ثاني م²")), Dn(G("تجاري م²")), Dn(G("رابع/كسر م²")) }; res.New++; res.Preview.Add($"{d:dd/MM/yyyy} — {G("الخط")} — {G("التصميم")} — {G("المقاس")} — {v.Sum():0.##}"); if (apply) InsRun(s, d, G("الخط"), G("التصميم"), G("المقاس"), v); } if (apply) s.Commit(); return res; }
         public static Func<string, bool, ImpResult> ImportPrices(string sec) => (path, apply) =>
         {
             var res = new ImpResult(); long w = Wh.Id(Kind(sec)); using var s = new Sess(apply); const string cond = " WHERE warehouse_id=@w AND item_id=@i AND qty>0 AND (unit_cost=0 OR unit_cost IS NULL)";

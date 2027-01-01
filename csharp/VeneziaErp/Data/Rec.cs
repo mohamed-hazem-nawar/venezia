@@ -62,7 +62,7 @@ public static partial class Fin
         static Row Get(Sess s, string table, long id) { if (!Tables.TryGetValue(table, out var sp)) throw new FinError("السجل ده للمعاينة من شاشته بس"); var l = s.All($"SELECT {Sel(sp.Cols)} FROM {T(table)} WHERE id=@i", r => Read(r, sp.Cols), ("i", id)); return l.Count > 0 ? l[0] : throw new FinError("السجل مش موجود (يمكن اتمسح)"); }
         static string Name(Sess s, string table, object? id, string col = "name") => id == null ? "" : s.One($"SELECT {col} FROM {table} WHERE id=@i", ("i", id)) as string ?? "";
         static string Emp(Sess s, object? id) => id == null ? "" : s.All("SELECT code,name FROM employees WHERE id=@i", r => $"{r.Str(0)} — {r.Str(1)}", ("i", id)).FirstOrDefault() ?? "";
-        static string Gn(double v) => v.ToString("0.######", CultureInfo.InvariantCulture); static string Dy(Row o, string k) => o.Dt(k) is DateOnly d ? d.ToString("yyyy-MM-dd") : "None"; static string St(Row o, string k, string f = "yyyy-MM-dd HH:mm") => o.TryGetValue(k, out var v) && v is DateTime t ? t.ToString(f) : "";
+        static string Gn(double v) => v.ToString("0.######", CultureInfo.InvariantCulture); static string Dy(Row o, string k) => o.Dt(k) is DateOnly d ? d.ToString("dd/MM/yyyy") : "None"; static string St(Row o, string k, string f = "dd/MM/yyyy HH:mm") => o.TryGetValue(k, out var v) && v is DateTime t ? t.ToString(f) : "";
         static (string Sec, string Kind, string Title) Head(Sess s, string t, Row o)
         {
             string Ch() => o.S("channel") switch { "cash" => "المبيعات النقدية", "export" => "مبيعات التصدير", _ => "المبيعات المحلية" }; string E(string x) => string.Join(" — ", new[] { Emp(s, o["employee_id"]), x }.Where(y => y != "")); string N = o.S("number"); string Cu() => Name(s, "customers", o["customer_id"]);
@@ -85,7 +85,7 @@ public static partial class Fin
         static string Show(Sess s, string k, object? v)
         {
             if (v is long id && id != 0) { if (k == "employee_id") return Emp(s, v); string? t = k switch { "customer_id" => "customers", "supplier_id" => "suppliers", "item_id" => "items", "warehouse_id" => "warehouses", _ => null }; if (t != null) return Name(s, t, v); if (k is "permit_id") return Name(s, "permits", v, "number"); if (k is "invoice_id") return Name(s, "invoices", v, "number"); }
-            return v switch { null => "", bool b => b ? "نعم" : "لا", double d => M(d), DateTime t => t.ToString("yyyy-MM-dd HH:mm"), DateOnly d => d.ToString("yyyy-MM-dd"), string x when k is "channel" or "kind" => x switch { "local" => "محلي", "cash" => "نقدي", "export" => "تصدير", "sale" => "بيع", "return" => "مرتجع", _ => x }, _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" };
+            return v switch { null => "", bool b => b ? "نعم" : "لا", double d => M(d), DateTime t => t.ToString("dd/MM/yyyy HH:mm"), DateOnly d => d.ToString("dd/MM/yyyy"), string x when k is "channel" or "kind" => x switch { "local" => "محلي", "cash" => "نقدي", "export" => "تصدير", "sale" => "بيع", "return" => "مرتجع", _ => x }, _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" };
         }
         static List<(string, string)> Pairs(Sess s, Row o, (string Name, string Kind)[] cols)
         {
@@ -135,8 +135,8 @@ public static partial class Fin
                     if (i.Lines.Count == 0) i.Heads.Clear();
                 }
                 catch (JsonException) { }
-            if (i.NoEdit == "") foreach (var f in sp.Fields) i.Fields.Add((f, o[f.Key] switch { null => "", DateOnly d => d.ToString("yyyy-MM-dd"), bool b => b ? "1" : "0", double d => d.ToString("0.######", CultureInfo.InvariantCulture), var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" }));
-            i.History = s.All("SELECT at,username,details FROM audit_log WHERE action=@a AND target=@t ORDER BY id DESC" + Top(20), r => $"{Stamp(r, 0):yyyy-MM-dd HH:mm} — {r.Str(1)}: {r.Str(2)}", ("a", "تعديل سجل"), ("t", Cut($"{kind}: {title}", 200))); return i;
+            if (i.NoEdit == "") foreach (var f in sp.Fields) i.Fields.Add((f, o[f.Key] switch { null => "", DateOnly d => d.ToString("dd/MM/yyyy"), bool b => b ? "1" : "0", double d => d.ToString("0.######", CultureInfo.InvariantCulture), var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" }));
+            i.History = s.All("SELECT at,username,details FROM audit_log WHERE action=@a AND target=@t ORDER BY id DESC" + Top(20), r => $"{Stamp(r, 0):dd/MM/yyyy HH:mm} — {r.Str(1)}: {r.Str(2)}", ("a", "تعديل سجل"), ("t", Cut($"{kind}: {title}", 200))); return i;
         }
 
         // -------------------------------------------------------------- التعديل
@@ -148,7 +148,7 @@ public static partial class Fin
                 string x = v.Replace(",", "").Replace("٬", ""); for (int i = 0; i < 10; i++) x = x.Replace((char)('٠' + i), (char)('0' + i)); x = x.Replace('٫', '.'); if (!double.TryParse(x == "" ? "0" : x, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) throw new FinError($"«{f.Label}» لازم رقم");
                 if (double.IsNaN(d) || Math.Abs(d) > 1e13) throw new FinError($"«{f.Label}» رقم مش مظبوط"); if (d < 0) throw new FinError($"«{f.Label}» ماينفعش بالسالب"); return f.Kind == "int" ? (long)d : d;
             }
-            if (f.Kind == "date") return v == "" ? null : DateOnly.TryParseExact(v.Length > 10 ? v[..10] : v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : throw new FinError($"«{f.Label}» تاريخ مش مظبوط"); return v;
+            if (f.Kind == "date") return v == "" ? null : DateOnly.TryParseExact(v.Length > 10 ? v[..10] : v, new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd-MM-yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : throw new FinError($"«{f.Label}» تاريخ مش مظبوط"); return v;
         }
         public static int Update(string table, long id, Dictionary<string, string> values, string user)
         {
@@ -178,7 +178,7 @@ public static partial class Fin
             reason = reason.Trim(); string v, kind, title; int g;
             using (var s = new Sess(true))
             {
-                var o = Get(s, table, id); if (NoRemove(s, table, o) is { Length: > 0 } no) throw new FinError(no); g = Tables[table].Group; v = VerbOf(table, o); string sec; (sec, kind, title) = Head(s, table, o); bool draft = Draft(o); if (g == 3 && !draft && reason == "") throw new FinError("اكتب السبب"); string why = Cut($"{reason} — {user} {DateTime.Now:yyyy-MM-dd HH:mm}", 200);
+                var o = Get(s, table, id); if (NoRemove(s, table, o) is { Length: > 0 } no) throw new FinError(no); g = Tables[table].Group; v = VerbOf(table, o); string sec; (sec, kind, title) = Head(s, table, o); bool draft = Draft(o); if (g == 3 && !draft && reason == "") throw new FinError("اكتب السبب"); string why = Cut($"{reason} — {user} {DateTime.Now:dd/MM/yyyy HH:mm}", 200);
                 void Delete(params (string, string)[] lines) { Trash.Deleted(s, sec, kind, title, table, id, user, lines); foreach (var (t, fk) in lines) s.Exec($"DELETE FROM {T(t)} WHERE {fk}=@i", ("i", id)); s.Exec($"DELETE FROM {T(table)} WHERE id=@i", ("i", id)); s.Exec("UPDATE trash SET reason=@r WHERE table_name=@t AND row_id=@i AND restored_at IS NULL", ("r", Cut(reason, 300)), ("t", table), ("i", id)); }
                 bool own = true; var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null; var csn = table == "customers" ? Sa.CustSnap(s, new[] { id }) : null;
                 switch (table)

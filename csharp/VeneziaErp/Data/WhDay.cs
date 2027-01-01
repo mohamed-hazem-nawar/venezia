@@ -27,7 +27,7 @@ public static partial class Fin
         public static int SaveDay(long wid, DateOnly d, string user)
         {
             if (!Session.Has("warehouses")) throw new FinError("مالكش صلاحية على المخازن"); if (d > Today) throw new FinError("ماينفعش تحفظ أرصدة يوم لسه ماجاش"); using var s = new Sess(true); var l = BalAt(s, wid, d); if (l.Count == 0) throw new FinError("مفيش أصناف ليها حركة في المخزن لحد اليوم ده"); s.Exec("DELETE FROM daily_balances WHERE warehouse_id=@w AND date=@d", ("w", wid), ("d", d)); var now = DateTime.Now;
-            foreach (var r in l) s.Insert("daily_balances", ("date", d), ("warehouse_id", wid), ("item_id", r.L("item")), ("boxes", r.D("boxes")), ("qty", r.D("qty")), ("by_user", Cut(user, 60)), ("at", now)); s.Commit(); Audit("حفظ الأرصدة اليومي", $"{d:yyyy-MM-dd}", $"مخزن {wid} — {l.Count} صنف", user); return l.Count;
+            foreach (var r in l) s.Insert("daily_balances", ("date", d), ("warehouse_id", wid), ("item_id", r.L("item")), ("boxes", r.D("boxes")), ("qty", r.D("qty")), ("by_user", Cut(user, 60)), ("at", now)); s.Commit(); Audit("حفظ الأرصدة اليومي", $"{d:dd/MM/yyyy}", $"مخزن {wid} — {l.Count} صنف", user); return l.Count;
         }
         public static List<Row> Days(long wid) { using var s = new Sess(); return Rs(s, "date:d n:i boxes:n qty:n by at:t", "SELECT date,COUNT(*),SUM(boxes),SUM(qty),MAX(by_user),MAX(at) FROM daily_balances WHERE warehouse_id=@w GROUP BY date ORDER BY date DESC", ("w", wid)); }
         /// <summary>المحفوظ لليوم، وجنبه رصيد نفس اليوم من الحركات دلوقتي (الفرق = حركة اتسجلت أو اتعدلت بتاريخ قديم بعد الحفظ).</summary>

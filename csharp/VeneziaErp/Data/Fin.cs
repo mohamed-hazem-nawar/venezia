@@ -8,7 +8,7 @@ namespace VeneziaErp.Data;
 /// <summary>صف بيانات بأسماء أعمدة — نظير dict اللي بترجّعه دوال finance.py.</summary>
 public sealed class Row : Dictionary<string, object?>
 {
-    public string S(string k) => TryGetValue(k, out var v) && v != null ? (v is DateOnly d ? d.ToString("yyyy-MM-dd") : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "") : "";
+    public string S(string k) => TryGetValue(k, out var v) && v != null ? (v is DateOnly d ? d.ToString("dd/MM/yyyy") : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "") : "";
     public double D(string k) => TryGetValue(k, out var v) && v != null ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : 0;
     public long L(string k) => TryGetValue(k, out var v) && v != null ? Convert.ToInt64(v, CultureInfo.InvariantCulture) : 0;
     public bool B(string k) => TryGetValue(k, out var v) && v is bool b && b;
@@ -16,6 +16,8 @@ public sealed class Row : Dictionary<string, object?>
 }
 
 /// <summary>رسالة غلط للمستخدم — نظير ValueError.</summary>
+public static partial class Fin { /// <summary>نص تاريخ متخزّن (سنة-شهر-يوم) ← يوم/شهر/سنة للعرض.</summary>
+    public static string Dm(string? s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", @"\b(\d{4})[-/](\d{2})[-/](\d{2})\b", "$3/$2/$1"); }
 public class FinError : Exception { public FinError(string m) : base(m) { } }
 
 /// <summary>
@@ -178,7 +180,7 @@ public static partial class Fin
         s.Insert("payments", ("extra", ""), ("number", num), ("date", date), ("customer_id", cid), ("amount", amount), ("currency", cur), ("method", method), ("ref", reff), ("bank", bank), ("account", account),
             ("due_date", due), ("notes", notes), ("status", "مسجل"), ("cancel_reason", ""), ("check_state", state), ("created_by", user), ("created_at", DateTime.Now));
 
-    static string Why(string reason, string user) => Cut($"{reason.Trim()} — {user} {DateTime.Now:yyyy-MM-dd HH:mm}", 200);
+    static string Why(string reason, string user) => Cut($"{reason.Trim()} — {user} {DateTime.Now:dd/MM/yyyy HH:mm}", 200);
     public static string CancelPayment(long id, string reason, string user = "")
     {
         if (T(reason) == "") throw new FinError("اكتب سبب الإلغاء");
@@ -731,7 +733,7 @@ public static partial class Fin
         var w = new W().And("(" + string.Join(" OR ", FinActions.Select((_, i) => $"action LIKE @f{i}")) + ")", FinActions.Select((a, i) => ("f" + i, (object?)(a + "%"))).ToArray());
         if (d1 is DateOnly a1) w.And("at>=@a1", ("a1", a1.ToDateTime(TimeOnly.MinValue))); if (d2 is DateOnly a2) w.And("at<@a2", ("a2", a2.AddDays(1).ToDateTime(TimeOnly.MinValue)));
         if (action != "") w.And("action=@act", ("act", action)); w.Like(q, "target", "details", "username"); using var s = new Sess();
-        return s.All("SELECT id,at,username,action,target,details,computer FROM audit_log" + w.Sql + " ORDER BY at DESC" + Top(limit), r => new Row { ["id"] = r.Lng(0), ["at"] = Stamp(r, 1)?.ToString("yyyy-MM-dd HH:mm") ?? "", ["user"] = r.Str(2), ["action"] = r.Str(3), ["target"] = r.Str(4), ["details"] = r.Str(5), ["computer"] = r.Str(6) }, w.Ps);
+        return s.All("SELECT id,at,username,action,target,details,computer FROM audit_log" + w.Sql + " ORDER BY at DESC" + Top(limit), r => new Row { ["id"] = r.Lng(0), ["at"] = Stamp(r, 1)?.ToString("dd/MM/yyyy HH:mm") ?? "", ["user"] = r.Str(2), ["action"] = r.Str(3), ["target"] = r.Str(4), ["details"] = r.Str(5), ["computer"] = r.Str(6) }, w.Ps);
     }
     public static List<string> AuditActions() { using var s = new Sess(); return s.All("SELECT DISTINCT action FROM audit_log", r => r.Str(0)).Where(a => a != "" && FinActions.Any(f => a.StartsWith(f, StringComparison.Ordinal))).OrderBy(a => a, StringComparer.Ordinal).ToList(); }
     public static (int Total, int Create, int Cancel) AuditStats(DateOnly? d1 = null, DateOnly? d2 = null)

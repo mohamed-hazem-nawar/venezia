@@ -212,6 +212,7 @@ CREATE TABLE employees (
 	national_id NVARCHAR(20) NOT NULL, 
 	insurance_no NVARCHAR(20) NOT NULL, 
 	insurance_job NVARCHAR(160) NOT NULL, 
+	insurance_date DATETIME NULL, 
 	education NVARCHAR(80) NOT NULL, 
 	marital NVARCHAR(30) NOT NULL, 
 	address NVARCHAR(250) NOT NULL, 

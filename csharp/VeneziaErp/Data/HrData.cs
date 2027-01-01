@@ -25,7 +25,7 @@ public static partial class Fin
         static bool Fac(Row e, string f) => f is "" or "all" or AllF || e.S("factory") == f;
 
         // ------------------------------------------------------------------ الموظفين
-        const string EM = "id:i code name factory form_emp sub_form_emp job hire_date:d hire_date_old:d leave_date:d national_id insurance_no insurance_job education marital address box_no phone mobile specialty card_code contract contract_end:d shift status status_note notes photo managers_gate:b leave_blocked:b pay_method";
+        const string EM = "id:i code name factory form_emp sub_form_emp job hire_date:d hire_date_old:d leave_date:d national_id insurance_no insurance_job insurance_date:d education marital address box_no phone mobile specialty card_code contract contract_end:d shift status status_note notes photo managers_gate:b leave_blocked:b pay_method";
         static readonly string EC = string.Join(",", EM.Split(' ').Select(x => x.Split(':')[0]));
         static List<Row> Emps(Sess s, string where = "", params (string, object?)[] ps) => Rs(s, EM, $"SELECT {EC} FROM employees{(where == "" ? "" : " WHERE " + where)} ORDER BY code", ps);
         public static List<Row> All() { using var s = new Sess(); return Emps(s); }
@@ -51,7 +51,7 @@ public static partial class Fin
             if (id == 0) { if (code == "") throw new FinError("لازم كود الموظف"); if (s.One("SELECT id FROM employees WHERE code=@c", ("c", code)) != null) throw new FinError($"الكود {code} متسجّل قبل كده"); if (T(d.GetValueOrDefault("name") as string) == "") throw new FinError("لازم اسم الموظف"); }
             else if (d.ContainsKey("code") && (code == "" || s.One("SELECT id FROM employees WHERE code=@c AND id<>@i", ("c", code), ("i", id)) != null)) throw new FinError($"الكود «{code}» فاضي أو مستخدم لموظف تاني");
             var v = new Dictionary<string, object?>(); if (d.ContainsKey("code") || id == 0) v["code"] = code; foreach (var k in EmpText) if (d.TryGetValue(k, out var x)) v[k] = k == "mobile" ? NormMobile(x as string ?? "") : T(x as string);
-            foreach (var k in new[] { "hire_date", "hire_date_old", "leave_date", "contract_end" }) if (d.TryGetValue(k, out var x)) v[k] = x as DateOnly?; if (d.TryGetValue("managers_gate", out var g)) v["managers_gate"] = g is true; if (d.TryGetValue("status_note", out var sn)) v["status_note"] = T(sn as string);
+            foreach (var k in new[] { "hire_date", "hire_date_old", "insurance_date", "leave_date", "contract_end" }) if (d.TryGetValue(k, out var x)) v[k] = x as DateOnly?; if (d.TryGetValue("managers_gate", out var g)) v["managers_gate"] = g is true; if (d.TryGetValue("status_note", out var sn)) v["status_note"] = T(sn as string);
             string fe = v.GetValueOrDefault("form_emp") as string ?? (id == 0 ? "" : s.One("SELECT form_emp FROM employees WHERE id=@i", ("i", id)) as string ?? ""), fa = v.GetValueOrDefault("factory") as string ?? (id == 0 ? "" : s.One("SELECT factory FROM employees WHERE id=@i", ("i", id)) as string ?? ""); if (fa == "" && fe != "") v["factory"] = FactoryOf(fe);
             if (id == 0)
             {
@@ -91,7 +91,7 @@ public static partial class Fin
         static void SetFx(Sess s, long eid, DateOnly d, string effect, string shift, long late, string user, bool force)
         {
             if (!force && effect is ("يوم سنوي" or "نصف يوم سنوي" or "عارضة")) { var e = Emps(s, "id=@i", ("i", eid)).FirstOrDefault(); if (e != null && e.B("leave_blocked")) throw new FinError($"الموظف «{e.S("name")}» موقوف صرف إجازات (استنفد رصيده). لازم إعادة تفعيل من صحيفة الإجازات."); }
-            var l = LogOf(s, eid, d); if (effect is "" or "لا تغيير") { if (l != null) { Trash.Deleted(s, "الشؤون الإدارية", "مؤثر", $"{NmOf(s, eid)} — {l.S("effect")} — {d:yyyy-MM-dd}", "employee_effects", l.L("id"), user); s.Exec("DELETE FROM employee_effects WHERE id=@i", ("i", l.L("id"))); } return; }
+            var l = LogOf(s, eid, d); if (effect is "" or "لا تغيير") { if (l != null) { Trash.Deleted(s, "الشؤون الإدارية", "مؤثر", $"{NmOf(s, eid)} — {l.S("effect")} — {d:dd/MM/yyyy}", "employee_effects", l.L("id"), user); s.Exec("DELETE FROM employee_effects WHERE id=@i", ("i", l.L("id"))); } return; }
             if (l == null) AddLog(s, eid, d, effect, shift, late, user); else s.Exec("UPDATE employee_effects SET effect=@e,shift=@s,late_minutes=@l,created_by=@u WHERE id=@i", ("e", effect), ("s", shift), ("l", late), ("u", user), ("i", l.L("id")));
         }
         public static List<Row> CycleRows(long eid, DateOnly a, DateOnly b)
@@ -160,7 +160,7 @@ public static partial class Fin
         public static Row Stats(int y, int m, string factory) { var (a, b) = Cycle(y, m); using var s = new Sess(); var p = Pair(s, Logs(s, a, b), factory); return new Row { ["counts"] = Cnt(p.Select(x => x.L)), ["employees"] = (long)p.Select(x => x.E.L("id")).Distinct().Count(), ["late_total"] = p.Sum(x => x.L.L("late")), ["late_emps"] = (long)p.Count(x => x.L.L("late") > 0), ["total"] = (long)p.Count }; }
         public static List<Row> Absence(int y, int m, int min, string factory)
         {
-            var (a, b) = Cycle(y, m); using var s = new Sess(); return Pair(s, Logs(s, a, b, " AND effect=@x", ("x", "غياب")), factory).GroupBy(p => p.E.L("id")).Select(g => { var e = g.First().E; return new Row { ["id"] = e["id"], ["code"] = e["code"], ["name"] = e["name"], ["dept"] = e["form_emp"], ["factory"] = e["factory"], ["mobile"] = e["mobile"], ["absences"] = (long)g.Count(), ["over"] = g.Count() > min, ["days_text"] = string.Join("، ", g.Select(x => x.L.S("date")).OrderBy(x => x)) }; }).OrderByDescending(r => r.L("absences")).ToList();
+            var (a, b) = Cycle(y, m); using var s = new Sess(); return Pair(s, Logs(s, a, b, " AND effect=@x", ("x", "غياب")), factory).GroupBy(p => p.E.L("id")).Select(g => { var e = g.First().E; return new Row { ["id"] = e["id"], ["code"] = e["code"], ["name"] = e["name"], ["dept"] = e["form_emp"], ["factory"] = e["factory"], ["mobile"] = e["mobile"], ["absences"] = (long)g.Count(), ["over"] = g.Count() > min, ["days_text"] = string.Join("، ", g.OrderBy(x => x.L.Dt("date")).Select(x => x.L.S("date"))) }; }).OrderByDescending(r => r.L("absences")).ToList();
         }
         public static List<Row> AbsenceList(DateOnly a, DateOnly b, string factory) { using var s = new Sess(); return Pair(s, Logs(s, a, b, " AND effect=@x", ("x", "غياب")), factory).Select(p => { p.L["dept"] = p.E["sub_form_emp"]; return Join(p.L, p.E, "code", "name"); }).OrderByDescending(r => r.Dt("date")).ToList(); }
         public static List<Row> PreviewBulk(DateOnly d, string scope, string v, bool onlyEmpty) { using var s = new Sess(); return PrevBulk(s, d, scope, v, onlyEmpty); }
@@ -168,7 +168,7 @@ public static partial class Fin
         public static int BulkEffect(DateOnly d, string effect, string scope, string v, bool onlyEmpty, string user)
         {
             if (scope != "all" && T(v) == "") throw new FinError("حدّد قيمة النطاق"); using var s = new Sess(true); int n = 0; foreach (var r in PrevBulk(s, d, scope, v, onlyEmpty)) { var l = LogOf(s, r.L("id"), d); if (l == null) AddLog(s, r.L("id"), d, effect, S1, 0, user); else if (onlyEmpty) continue; else s.Exec("UPDATE employee_effects SET effect=@e,created_by=@u WHERE id=@i", ("e", effect), ("u", user), ("i", l.L("id"))); n++; }
-            s.Commit(); Audit("تحريك جماعي", $"{effect} — {scope}:{(v == "" ? "الكل" : v)}", $"{d:yyyy-MM-dd} — {n} موظف", user); return n;
+            s.Commit(); Audit("تحريك جماعي", $"{effect} — {scope}:{(v == "" ? "الكل" : v)}", $"{d:dd/MM/yyyy} — {n} موظف", user); return n;
         }
 
         // ------------------------------------------------------------------ مواعيد البوابة والتأخير
@@ -261,7 +261,7 @@ public static partial class Fin
         public static (long Total, long Month, string Latest) ShiftStats() { using var s = new Sess(); var a = new DateOnly(Today.Year, Today.Month, 1); return ((long)s.Num("SELECT COUNT(*) FROM employee_shift_days"), (long)s.Num("SELECT COUNT(*) FROM employee_shift_days WHERE date>=@a AND date<=@b", ("a", a), ("b", a.AddMonths(1).AddDays(-1))), s.All("SELECT MAX(date) FROM employee_shift_days", r => r.Str(0)).FirstOrDefault() is { Length: >= 10 } x ? x[..10] : "—"); }
         public static (List<Row> Rows, List<(string, long)> Counts, long Total) ShiftsMatching(DateOnly a, DateOnly b, string shift, string factory, string sub) { var w = ShiftW(a, b, shift, factory, sub); using var s = new Sess(); var c = s.All("SELECT d.shift,COUNT(*) FROM employee_shift_days d JOIN employees e ON e.id=d.employee_id" + w.Sql + " GROUP BY d.shift", r => (r.Str(0), r.Lng(1)), w.Ps); return (ShiftDays(a, b, factory, shift, "", 1000).Where(r => sub == "" || r.S("sub").Contains(sub)).ToList(), c, c.Sum(x => x.Item2)); }
         public static int DeleteShifts(DateOnly a, DateOnly b, string shift, string factory, string sub)
-        { var w = ShiftW(a, b, shift, factory, sub); int n; using (var s = new Sess(true)) { var ids = s.All("SELECT d.id FROM employee_shift_days d JOIN employees e ON e.id=d.employee_id" + w.Sql, r => r.Lng(0), w.Ps); n = ids.Count; if (n > 0) { Trash.DeletedMany(s, "الشؤون الإدارية", "وردية موظف", $"{n} وردية موظف اتمسحوا مرة واحدة", "employee_shift_days", ids, Session.Name); foreach (long i in ids) s.Exec("DELETE FROM employee_shift_days WHERE id=@i", ("i", i)); } s.Commit(); } Audit("حذف ورديات", $"من {a:yyyy-MM-dd} إلى {b:yyyy-MM-dd}", $"{n} وردية — {(shift is "" or "all" ? "الكل" : shift)}", Session.Name); return n; }
+        { var w = ShiftW(a, b, shift, factory, sub); int n; using (var s = new Sess(true)) { var ids = s.All("SELECT d.id FROM employee_shift_days d JOIN employees e ON e.id=d.employee_id" + w.Sql, r => r.Lng(0), w.Ps); n = ids.Count; if (n > 0) { Trash.DeletedMany(s, "الشؤون الإدارية", "وردية موظف", $"{n} وردية موظف اتمسحوا مرة واحدة", "employee_shift_days", ids, Session.Name); foreach (long i in ids) s.Exec("DELETE FROM employee_shift_days WHERE id=@i", ("i", i)); } s.Commit(); } Audit("حذف ورديات", $"من {a:dd/MM/yyyy} إلى {b:dd/MM/yyyy}", $"{n} وردية — {(shift is "" or "all" ? "الكل" : shift)}", Session.Name); return n; }
         public static (List<Row> Rows, List<Row> Detail, long Nights, long Excluded, double Avg) ThirdShift(int y, int m, bool noFri, string factory, IEnumerable<DateOnly>? skip = null)
         {
             // أيام التكليف والعطلات: اليوم بيومين، فساعة التالتة الزيادة مابتتحسبش (قرار المستخدم 1-1-2027)

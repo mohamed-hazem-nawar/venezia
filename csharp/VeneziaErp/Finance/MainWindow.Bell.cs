@@ -28,7 +28,7 @@ public partial class MainWindow
         var l = Sa.ItemNews(); if (l.Count == 0 && qs.Count + trn + cun > 0) return; if (l.Count == 0) { Say("مفيش تغييرات جديدة"); return; } long top = l.Max(r => r.L("id"));
         var f = new Form($"🔔 تغييرات الأصناف ({l.Select(r => r.L("item_id")).Distinct().Count()} صنف)", 1080, "✓ اطّلعت — شيل التلوين", () => { Sa.NewsSeen(top); return Task.CompletedTask; }, "سيبها متلوّنة");
         var t = new FilterTable(new[] { ("الوقت", 135), ("الكود", 130), ("الصنف", 190), ("من", 85), ("المستخدم", 105), ("العملية", 80), ("الخانة", 115), ("كان", 130), ("بقى", 130) }.Select(x => new FilterTable.Col(x.Item1, x.Item2)).ToList()) { Height = Math.Min(430, 130 + 38 * l.Count), ShowSearch = false };
-        t.SetData(l.Select(r => new[] { r["at"] is DateTime d ? d.ToString("yyyy-MM-dd HH:mm") : "", r.S("code"), r.S("name"), Sa.SideName(r.S("side")), r.S("user"), r.S("action"), r.S("field"), r.S("old"), r.S("new") }).ToList()); f.Body.Children.Add(t); f.Body.Children.Add(Ui.Hint("الأصناف دي صفوفها متلوّنة أصفر في دليل الأصناف لحد ما تدوس «اطّلعت»."));
+        t.SetData(l.Select(r => new[] { r["at"] is DateTime d ? d.ToString("dd/MM/yyyy HH:mm") : "", r.S("code"), r.S("name"), Sa.SideName(r.S("side")), r.S("user"), r.S("action"), r.S("field"), r.S("old"), r.S("new") }).ToList()); f.Body.Children.Add(t); f.Body.Children.Add(Ui.Hint("الأصناف دي صفوفها متلوّنة أصفر في دليل الأصناف لحد ما تدوس «اطّلعت»."));
         if (await ShowForm(f)) { Bell(); Host_()?.Reload(); }
     }
     /// <summary>تعديلات بيانات العملاء: الجديد للمدير (news) أو السجل كله / سجل عميل واحد.</summary>
@@ -37,7 +37,7 @@ public partial class MainWindow
         var l = news ? Sa.CustNews() : Sa.CustLog(id); if (l.Count == 0) { Say(id != 0 ? "العميل ده مفيش تعديلات متسجلة عليه" : "مفيش تعديلات متسجلة على العملاء"); return; } long top = l.Max(r => r.L("id"));
         var f = new Form(news ? $"🔔 تعديلات بيانات العملاء ({l.Select(r => r.L("customer_id")).Distinct().Count()} عميل)" : id != 0 ? $"🕘 سجل تعديلات: {l[0].S("name")}" : "🕘 سجل تعديلات العملاء", 1080, news ? "✓ اطّلعت" : "تمام", () => { if (news) Sa.CustSeen(top); return Task.CompletedTask; }, news ? "سيبها لبعدين" : "إغلاق");
         var t = new FilterTable(new[] { ("الوقت", 135), ("العميل", 230), ("المستخدم", 110), ("العملية", 80), ("الخانة", 150), ("كان", 165), ("بقى", 165) }.Select(x => new FilterTable.Col(x.Item1, x.Item2)).ToList()) { Height = Math.Min(430, 130 + 38 * l.Count), ShowSearch = !news };
-        t.SetData(l.Select(r => new[] { r["at"] is DateTime d ? d.ToString("yyyy-MM-dd HH:mm") : "", r.S("name"), r.S("user"), r.S("action"), r.S("field"), r.S("old"), r.S("new") }).ToList()); f.Body.Children.Add(t); if (await ShowForm(f) && news) Bell();
+        t.SetData(l.Select(r => new[] { r["at"] is DateTime d ? d.ToString("dd/MM/yyyy HH:mm") : "", r.S("name"), r.S("user"), r.S("action"), r.S("field"), r.S("old"), r.S("new") }).ToList()); f.Body.Children.Add(t); if (await ShowForm(f) && news) Bell();
     }
     FinPage? Host_() => this.FindControl<Panel>("TableHost")?.Children.OfType<FinPage>().FirstOrDefault();
 }

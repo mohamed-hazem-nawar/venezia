@@ -56,7 +56,7 @@ public static partial class Fin
                 if (dp == "" || wo == "") { o.Errors.Add($"سطر {r.N}: القسم أو اسم الطالب فاضي"); continue; } var it = c != "" ? Item(wh, c) : ("", "", 0); if (n == "") n = it.Item1; if (n == "") { o.Errors.Add($"سطر {r.N}: " + (c == "" ? "اسم الصنف فاضي" : $"الكود «{c}» مش موجود ومفيش اسم")); continue; } if (q <= 0) { o.Errors.Add($"سطر {r.N}: الكمية مش مظبوطة ({n})"); continue; }
                 var k = (dp, wo, Dy(r.Pick("التاريخ")), wh); if (!g.TryGetValue(k, out var l)) g[k] = l = new(); l.Add(new(c, n, r.T("الوحدة") is { Length: > 0 } u ? u : it.Item2, it.Item3, q, r.T("ملاحظات")));
             }
-            using var s = new Sess(true); foreach (var (k, l) in g) { o.New++; o.Preview.Add($"＋ طلب: {k.Item1} — {k.Item2} — {k.Item3:yyyy-MM-dd} — {l.Count} صنف"); if (apply) Ins(s, k.Item3, k.Item1, k.Item2, k.Item4, "", l, Session.Name); } if (apply) { s.Commit(); Audit("استيراد طلبات شراء", $"{g.Count} طلب", "", Session.Name); } return o;
+            using var s = new Sess(true); foreach (var (k, l) in g) { o.New++; o.Preview.Add($"＋ طلب: {k.Item1} — {k.Item2} — {k.Item3:dd/MM/yyyy} — {l.Count} صنف"); if (apply) Ins(s, k.Item3, k.Item1, k.Item2, k.Item4, "", l, Session.Name); } if (apply) { s.Commit(); Audit("استيراد طلبات شراء", $"{g.Count} طلب", "", Session.Name); } return o;
         }
     }
 }

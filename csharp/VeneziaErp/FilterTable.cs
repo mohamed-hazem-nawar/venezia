@@ -387,6 +387,8 @@ public class FilterTable : Border
             if (ok) yield return _rows[n];
         }
     }
+    /// <summary>«يوم/شهر/سنة [ساعة]» ← مفتاح فرز زمني.</summary>
+    static string DKey(string s) { var m = System.Text.RegularExpressions.Regex.Match(s, @"^\s*(\d{2})/(\d{2})/(\d{4})(.*)$"); return m.Success ? m.Groups[3].Value + m.Groups[2].Value + m.Groups[1].Value + m.Groups[4].Value : s; }
     static double? Num(string s) { s = s.Replace("\u200E", "").Replace(",", "").Replace("$", "").Replace("%", "").Trim(); return s.Length > 0 && s.Length < 16 && double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null; }
 
     /// <summary>فلتر عمود زي الإكسل — نقل _FilterDialog: بحث، تحديد الكل للظاهر بس، فرز القيم، وعدد كل قيمة. القيم من الصفوف اللي عدّت باقي الفلاتر.</summary>
@@ -396,7 +398,7 @@ public class FilterTable : Border
         var cur = _colAllow.TryGetValue(col, out var a) ? a : null; bool nums = count.Keys.Where(k => k != "").All(k => Num(k) != null), desc = false;
         var items = count.Keys.Select(v => new FilterItem(v, cur == null || cur.Contains(v), count[v])).ToList();
         string[] gr = { "أول", "ثاني", "تجاري", "تالت", "ثالث", "رابع", "خامس" }; bool grades = !nums && count.Keys.All(k => k == "" || gr.Contains(k));
-        IEnumerable<FilterItem> Sorted(IEnumerable<FilterItem> l) { if (grades) { var z = l.OrderBy(i => i.Val == ""); return desc ? z.ThenByDescending(i => Array.IndexOf(gr, i.Val)) : z.ThenBy(i => Array.IndexOf(gr, i.Val)); } var o = l.OrderBy(i => i.Val == ""); return nums ? desc ? o.ThenByDescending(i => Num(i.Val) ?? 0) : o.ThenBy(i => Num(i.Val) ?? 0) : desc ? o.ThenByDescending(i => i.Val, StringComparer.CurrentCulture) : o.ThenBy(i => i.Val, StringComparer.CurrentCulture); }
+        IEnumerable<FilterItem> Sorted(IEnumerable<FilterItem> l) { if (grades) { var z = l.OrderBy(i => i.Val == ""); return desc ? z.ThenByDescending(i => Array.IndexOf(gr, i.Val)) : z.ThenBy(i => Array.IndexOf(gr, i.Val)); } var o = l.OrderBy(i => i.Val == ""); return nums ? desc ? o.ThenByDescending(i => Num(i.Val) ?? 0) : o.ThenBy(i => Num(i.Val) ?? 0) : desc ? o.ThenByDescending(i => DKey(i.Val), StringComparer.CurrentCulture) : o.ThenBy(i => DKey(i.Val), StringComparer.CurrentCulture); }
 
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(10), MinWidth = 270, FlowDirection = FlowDirection.RightToLeft };
         panel.Children.Add(new TextBlock { Text = "تصفية: " + _cols[col].Title, FontWeight = FontWeight.Bold, Foreground = B("InkBrush") });

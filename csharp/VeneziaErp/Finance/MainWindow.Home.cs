@@ -35,7 +35,7 @@ public partial class MainWindow
     public void TickClock(DateTime now)
     {
         _ck["clock"].Text = $"{(now.Hour % 12 == 0 ? 12 : now.Hour % 12)}:{now:mm:ss} {(now.Hour < 12 ? "ص" : "م")}"; var d = DateOnly.FromDateTime(now);
-        if (_ckDay != d) { _ckDay = d; _ck["date"].Text = Islamic.DateText(d); _ck["hijri"].Text = Islamic.HijriText(d); _ck["ram"].Text = Islamic.RamadanText(d); var l = Islamic.Times(d); for (int i = 0; i < 5; i++) _pray[i].Text = $"{Islamic.Prayers[i]} {Islamic.T12(l[i])}"; ToolTip.SetTip(_nextp!, string.Join("\n", _pray.Select(x => x.Text))); }
+        if (_ckDay != d) { if (_ckDay != default && _activeScreen == "الرئيسية" && Session.Current != null) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_activeScreen == "الرئيسية") ShowScreen(_activeScreen); }); /* نص الليل: الرئيسية تتحدّث لليوم الجديد */ _ckDay = d; _ck["date"].Text = Islamic.DateText(d); _ck["hijri"].Text = Islamic.HijriText(d); _ck["ram"].Text = Islamic.RamadanText(d); var l = Islamic.Times(d); for (int i = 0; i < 5; i++) _pray[i].Text = $"{Islamic.Prayers[i]} {Islamic.T12(l[i])}"; ToolTip.SetTip(_nextp!, string.Join("\n", _pray.Select(x => x.Text))); }
         var (n, left) = Islamic.Next(now); _ck["next"].Text = $"{n} بعد {(int)left.TotalHours:00}:{left.Minutes:00}:{left.Seconds:00}";
     }
 

@@ -57,7 +57,7 @@ public partial class MainWindow
             foreach (var (x, v) in i.Fields)
             {
                 string lb = x.Label + (x.Need ? " *" : "");
-                if (x.Kind == "bool") f.Check(x.Key, x.Label, v == "1"); else if (x.Kind is "num" or "int") f.Text(x.Key, lb, v); else if (x.Kind == "date") f.Text(x.Key, lb, v, "سنة-شهر-يوم  مثلاً 2026-12-29");
+                if (x.Kind == "bool") f.Check(x.Key, x.Label, v == "1"); else if (x.Kind is "num" or "int") f.Text(x.Key, lb, v); else if (x.Kind == "date") f.Text(x.Key, lb, v, "يوم/شهر/سنة  مثلاً 2026-12-29");
                 else if (x.Kind == "long") { var t = f.Text(x.Key, lb, v, wide: true); t.AcceptsReturn = true; t.Height = 70; t.TextWrapping = TextWrapping.Wrap; }
                 else if (r.Table == "items" && x.Key is "kind" or "sorting") f.Select(x.Key, lb, (x.Key == "kind" ? Fin.Sa.Kinds() : Fin.Sa.Grades()).Append(v).Where(o => o != "").Distinct(), v);   // النوع والفرز من القايمة — الجديد من فورمة الصنف
                 else if (x.Options != null && x.Strict) f.Select(x.Key, lb, x.Options, v); else if (x.Options != null) f.Combo(x.Key, lb, () => x.Options, v); else f.Text(x.Key, lb, v);

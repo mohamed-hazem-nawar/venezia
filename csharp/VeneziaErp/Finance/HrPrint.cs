@@ -11,7 +11,7 @@ namespace VeneziaErp;
 /// <summary>مستندات الشؤون المطبوعة — القوالب نفسها متولّدة من البايثون (assets/hr/*.html) والقيم بتتحط بالترتيب.</summary>
 public static class HrPrint
 {
-    static string E(string? s) => WebUtility.HtmlEncode(s ?? ""); static string M(double v) => Fin.M(v); static string D(DateOnly? d) => d?.ToString("yyyy-MM-dd") ?? "";
+    static string E(string? s) => WebUtility.HtmlEncode(s ?? ""); static string M(double v) => Fin.M(v); static string D(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "";
     public static string Co() => Fin.Setting("company_name_ar") is { Length: > 0 } c ? c : "شركة سيراميكا فينيسيا (ش.م.م)";
     static string Tpl(string name, params string[] v)
     {
@@ -48,7 +48,7 @@ public static class HrPrint
     public static readonly string[] Signers = { "رئيس مجلس الإدارة — مهندس / فاروق مصطفى محمد", "المدير العام وعضو مجلس الإدارة المنتدب — الأستاذ / ياسر فاروق مصطفى محمد" };
     public const string BankName = "بنك مصر ــ المنطقة الصناعية الرابعة", FromAcc = "1870001000003426", ToAcc = "1400290000000026", CoCode = "007";
     public static string Bank(double amount, string purpose, string bank, string from, string to, string code, string signer) { if (amount <= 0) throw new FinError("اكتب المبلغ."); var s = signer.Split(" — ", 2); return Save("جواب البنك", Tpl("bank", E(bank), M(amount), Tafqeet.Of(amount, "EGP"), E(from), E(code), E(to), E(purpose == "" ? "—" : purpose), Fin.Today.ToString("yyyy / MM / dd"), E(s[0]), E(s.Length > 1 ? s[1] : ""))); }
-    public static string Receipt(long id) { var r = Fin.Hd.Receipt(id); return Save($"إيصال خزنة {id}", Tpl("receipt", id.ToString(), r.L("seq").ToString(), r["date"] is DateTime t ? t.ToString("yyyy-MM-dd") : "", M(r.D("amount")), Tafqeet.Of(r.D("amount"), "EGP"), E(r.S("reason") == "" ? "................" : r.S("reason")), E(r.S("name")), E(r.S("dept")), E(r.S("code")), E(r.S("note") == "" ? "حسب المرفق" : r.S("note")))); }
+    public static string Receipt(long id) { var r = Fin.Hd.Receipt(id); return Save($"إيصال خزنة {id}", Tpl("receipt", id.ToString(), r.L("seq").ToString(), r["date"] is DateTime t ? t.ToString("dd/MM/yyyy") : "", M(r.D("amount")), Tafqeet.Of(r.D("amount"), "EGP"), E(r.S("reason") == "" ? "................" : r.S("reason")), E(r.S("name")), E(r.S("dept")), E(r.S("code")), E(r.S("note") == "" ? "حسب المرفق" : r.S("note")))); }
     static Row Emp(long id) => Fin.Hd.Get(id) ?? throw new FinError("الموظف مش موجود");
     public static string Warning(long eid, string kind, string reason, DateOnly d, string pen) { var e = Emp(eid); string q = kind switch { "إنذار أول" => " (الأول)", "إنذار ثانٍ" => " (الثاني)", "إنذار ثالث" => " (الثالث)", "إنذار نهائي" => " (النهائي)", _ => "" }; return Save("خطاب إنذار", Tpl("warning", E(Co()), E(kind), q, D(d), E(e.S("name")), E(e.S("code")), E(e.S("form_emp")), E(e.S("job")), E(e.S("national_id")), E(reason), pen == "" ? "" : $"<p><b>الجزاء المقرّر:</b> {E(pen)}</p>")); }
     public static string Ack(long eid) { var e = Emp(eid); return Save("إقرار استنفاد الرصيد", Tpl("ack", E(Co()), D(Fin.Today), E(e.S("name")), E(e.S("code")), E(e.S("form_emp")))); }
