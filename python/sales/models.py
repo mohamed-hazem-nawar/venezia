@@ -1282,3 +1282,39 @@ class PayrollEntry(Base):
     admin_penalty: Mapped[float] = mapped_column(Float, default=0)  # الجزاء الإداري (AD)
     pay_method: Mapped[str] = mapped_column(String(10), default="بنك")  # طريقة الصرف: بنك/خزينة
     left_work: Mapped[bool] = mapped_column(Boolean, default=False)     # مستقيل/مشى برّه المصنع
+
+
+# ====================================================================== نفس جداول برنامج الـ C# (دفعات 1-2027) — الاتنين بيشتغلوا على نفس القاعدة
+class TransferRequest(Base):
+    """طلب تحويل طرفه مخزن التصدير: المخزن يطلب، والمحلي والتصدير يوافقوا، وبعدها الرصيد يتحرك."""
+    __tablename__ = "transfer_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    from_id: Mapped[int] = mapped_column(Integer, default=0)
+    to_id: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    user: Mapped[str] = mapped_column(String(60), default="")
+    status: Mapped[str] = mapped_column(String(40), default="", index=True)
+    loc: Mapped[str] = mapped_column(String(10), default="")
+    loc_by: Mapped[str] = mapped_column(String(60), default="")
+    loc_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    exp: Mapped[str] = mapped_column(String(10), default="")
+    exp_by: Mapped[str] = mapped_column(String(60), default="")
+    exp_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    done_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    seen: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class TransferLine(Base):
+    __tablename__ = "transfer_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(Integer, index=True)
+    item_id: Mapped[int] = mapped_column(Integer, default=0)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    from_before: Mapped[float] = mapped_column(Float, default=0)
+    to_before: Mapped[float] = mapped_column(Float, default=0)

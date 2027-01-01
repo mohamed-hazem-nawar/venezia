@@ -46,7 +46,7 @@ from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKi
 from .returns_page import ReturnsPage
 from .wh_pages import (FinishedWarehousePage, SpareWarehousePage, CartonWarehousePage,
                        PackagingWarehousePage, RawWarehousePage, OilsWarehousePage, AllWarehousesPage)
-from .stock_page import WarehouseTransferPage
+from .transfer_ui import WarehouseTransferPage
 from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
@@ -456,7 +456,7 @@ class MainWindow(QMainWindow):
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
                    "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"), "دليل أصناف التصدير": c("export_sales", "items"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
-                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "المخازن (كل المخازن)": True, "تحويل بين المخازن": c("warehouse_issue"), "إدارة المخازن": c("warehouses"),
+                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "المخازن (كل المخازن)": True, "تحويل بين المخازن": c("warehouse_issue", "warehouses", "transfer_request"), "إدارة المخازن": c("warehouses"),
                    "اعتماد خروج الشحنات": c("security_gate"), "تسجيل عودة إذون الخروج": c("security_gate", "hr"), "بيان دخول الموظفين (حضور)": c("security_gate", "hr", "reports", "settings"), "ضبط ماكينة الحضور والانصراف": c("security_gate", "settings"), "بيان منصرف مكتب أمن البوابة": c("security_gate", "reports", "settings"), "سيارات التصدير بالدول (خروج)": c("security_gate", "reports", "settings"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"), "لوحة التنبيهات": c("hr", "reports", "settings"),

@@ -437,6 +437,7 @@ class ItemsPage(QWidget):
     CF_ENTITY = "item"          # كيان الحقول الإضافية (منفصل لكل شاشة)
     EDIT_PRICE_COL = None       # لو محدّد: index عمود السعر اللي يتعدّل مباشرة
     SORT_FILTER = None          # لو محدّد: set بالفرزات المسموحة (دليل التصدير = أول/ثاني)
+    STOCK_KIND = "finished"     # مخزن عمود الرصيد (دليل التصدير: export)
     SHOW_STOCK = True           # عمود «الرصيد (كرتونة)» من مخزن الإنتاج التام (دليل المبيعات بس)
     SHOW_OPS = True             # عمود «العمليات» (معاينة/تعديل/حذف) — دليل المبيعات بس
 
@@ -508,7 +509,7 @@ class ItemsPage(QWidget):
             if self.SHOW_STOCK:          # رصيد مخزن الإنتاج التام (كرتونة) لكل صنف
                 try:
                     from .. import warehouses as _wh
-                    fin = _wh.wh_by_kind("finished")
+                    fin = _wh.wh_by_kind(self.STOCK_KIND)
                     self.model.stock = {b["item_id"]: b["boxes"] for b in _wh.balances(fin["id"])} if fin else {}
                 except Exception:
                     self.model.stock = {}
@@ -788,7 +789,8 @@ class ExportItemsPage(ItemsPage):
     GS1_MODE = False
     CF_ENTITY = "item_export"
     COLS = EXPORT_COLS                                  # سعر الدولار بدل الجنيه
-    SHOW_STOCK = False                                  # التصدير بياخد من مخزن CPS مش الإنتاج التام
+    SHOW_STOCK = True                                   # رصيد مخزن التصدير لوحده
+    STOCK_KIND = "export"
     SHOW_OPS = False
     EDIT_PRICE_COL = 7                                  # عمود «سعر التصدير ($)» يتعدّل مباشرة
     SORT_FILTER = {"أول", "ثاني"}                        # التصدير = أول وثاني بس

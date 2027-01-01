@@ -6,10 +6,10 @@ from sqlalchemy import select, func, or_
 from . import db
 from .models import StockMove, Item, Warehouse
 
-KIND_LABELS = {"finished": "مخزن الإنتاج التام", "spare": "مخزن قطع الغيار", "carton": "مخزن الكرتون",
+KIND_LABELS = {"finished": "مخزن الإنتاج التام", "export": "مخزن التصدير", "spare": "مخزن قطع الغيار", "carton": "مخزن الكرتون",
                "packaging": "مخزن مهمات التعبئة والتغليف", "raw": "مخزن المواد الخام", "oils": "مخزن الزيوت والشحومات"}
 # وحدة العرض الأساسية لكل مخزن (الإنتاج التام بالكراتين + متر، الباقي بالعدد/الكمية)
-KIND_UNIT = {"finished": "كرتونة", "spare": "عدد", "carton": "كرتونة", "packaging": "وحدة", "raw": "طن/كجم", "oils": "لتر/عدد"}
+KIND_UNIT = {"finished": "كرتونة", "export": "كرتونة", "spare": "عدد", "carton": "كرتونة", "packaging": "وحدة", "raw": "طن/كجم", "oils": "لتر/عدد"}
 
 
 def _r2(x): return round(float(x or 0), 2)
@@ -125,11 +125,11 @@ def bin_card(item_id, wid, d1=None, d2=None):
                     balance=_r2(ob + tin - tout), balance_qty=_r2(oq + qin - qout))
 
 
-def finished_today_sales():
+def finished_today_sales(kind="finished"):
     """لمخزن الإنتاج التام: منصرف اليوم من المبيعات (محلي/تصدير/دعاية) بالكراتين والمتر — من غير الإذون اللي اتلغت النهارده.
     الإجمالي = كل اللي خرج من المخزن النهارده (نفس رقم «منصرف اليوم»)."""
     from .models import Delivery, Permit, Invoice
-    out = dict(local=[0, 0], export=[0, 0], promo=[0, 0], total=[0, 0]); w = wh_by_kind("finished")
+    out = dict(local=[0, 0], export=[0, 0], promo=[0, 0], total=[0, 0]); w = wh_by_kind(kind)
     if not w: return {k: tuple(v) for k, v in out.items()}
     with db.session() as s:
         rows = s.execute(select(StockMove.kind, StockMove.notes, StockMove.boxes, StockMove.qty, StockMove.invoice_id)

@@ -637,6 +637,11 @@ def default_warehouse_id(s):
     return s.scalar(select(Warehouse.id).where(Warehouse.active == True).order_by(Warehouse.id).limit(1))  # noqa
 
 
+def channel_warehouse_id(s, channel):
+    """التصدير بيصرف من «مخزن التصدير»، والمحلي والنقدي من الإنتاج التام."""
+    return (channel == "export" and s.scalar(select(func.min(Warehouse.id)).where(Warehouse.kind == "export"))) or default_warehouse_id(s)
+
+
 def _post_stock(s, inv, user_name="", reverse=False):
     """الفاتورة النهائية بتخصم من المخزن، والمرتجع بيرجّع للمخزن، والإلغاء بيعكس الحركة"""
     if getattr(inv, "delivery_id", None): return      # المخزون اتخصم وقت إذن المخزن
@@ -652,7 +657,7 @@ def _post_stock(s, inv, user_name="", reverse=False):
 
 def _counts_only(warehouse_id):
     """المخزن بيتحسب بالعدد/الوزن بس (كل المخازن ما عدا الإنتاج التام اللي ليه كرتونة ومتر)."""
-    with db.session() as s: w = s.get(Warehouse, int(warehouse_id)); return bool(w and w.kind and w.kind != "finished")
+    with db.session() as s: w = s.get(Warehouse, int(warehouse_id)); return bool(w and w.kind and w.kind not in ("finished", "export"))
 
 
 OPENING_KINDS = ("رصيد أول المدة", "رصيد افتتاحي")
@@ -746,6 +751,18 @@ def _item_id_by_code(s, code):
     return s.scalar(select(Item.id).where(Item.code == code))
 
 
+def move_over(s, iid, from_wh, to_wh, qty, boxes, user_name, d, notes=""):
+    """حركتين مربوطتين جوه نفس الحركة: صادر من المصدر ووارد للهدف. بيرجّع الأمتار اللي خرجت."""
+    src, dst = _counts_only(from_wh), _counts_only(to_wh); oq, ob = take_out(s, iid, from_wh, qty, boxes, src)
+    n = ob or oq; iq, ib = (n, n) if dst else ((0.0, n) if src else (oq, ob))       # مخزن العدد: الكمية = العدد
+    from .costing import avg_of
+    cost = avg_of(s, iid, int(from_wh)) if src and dst else 0.0                    # تكلفة الصنف بتتنقل معاه
+    nt = (notes or "").strip() or "تحويل بين المخازن"
+    s.add(StockMove(date=d, item_id=iid, warehouse_id=int(from_wh), qty=-oq, boxes=-ob, kind="تحويل صادر", notes=nt, created_by=user_name))
+    s.add(StockMove(date=d, item_id=iid, warehouse_id=int(to_wh), qty=iq, boxes=ib, unit_cost=cost, kind="تحويل وارد", notes=nt, created_by=user_name))
+    return oq
+
+
 def transfer_stock(item_code, from_wh, to_wh, qty, boxes=0.0, user_name="", date=None, notes=""):
     """تحويل بين المخازن: بيطلّع من المخزن المصدر (سالب) ويدخل المخزن الهدف (موجب) بنفس الكمية — حركتين مربوطتين.
     بيتأكد إن الرصيد في المصدر يكفي."""
@@ -757,16 +774,9 @@ def transfer_stock(item_code, from_wh, to_wh, qty, boxes=0.0, user_name="", date
     with db.session() as s:
         iid = _item_id_by_code(s, str(item_code).strip()) or (item_code if isinstance(item_code, int) and s.get(Item, item_code) else None)
         if not iid: raise ValueError(f"الصنف «{item_code}» مش موجود")
-        src, dst = _counts_only(from_wh), _counts_only(to_wh); oq, ob = take_out(s, iid, from_wh, qty, boxes, src)
-        n = ob or oq; iq, ib = (n, n) if dst else ((0.0, n) if src else (oq, ob))       # مخزن العدد: الكمية = العدد
-        from .costing import avg_of
-        cost = avg_of(s, iid, int(from_wh)) if src and dst else 0.0                    # تكلفة الصنف بتتنقل معاه
-        d = date or dt.date.today(); nt = (notes or "").strip()
-        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(from_wh), qty=-oq, boxes=-ob, kind="تحويل صادر",
-                        notes=nt or "تحويل بين المخازن", created_by=user_name))
-        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(to_wh), qty=iq, boxes=ib, unit_cost=cost, kind="تحويل وارد",
-                        notes=nt or "تحويل بين المخازن", created_by=user_name))
-        s.commit()
+        from .trreq import _needs
+        if _needs(s, from_wh, to_wh): raise ValueError("التحويل من أو إلى مخزن التصدير لازم طلب وموافقة المبيعات المحلية والتصدير")
+        move_over(s, iid, from_wh, to_wh, qty, boxes, user_name, date or dt.date.today(), notes); s.commit()
     try:
         from .hr import log_action
         log_action("تحويل مخزون", str(item_code), f"{qty:,.2f} م² من مخزن {from_wh} إلى {to_wh}", user_name or None)

@@ -84,6 +84,8 @@ class DeliveryDialog(QDialog):
     def __init__(self, user, permit_id, parent=None):
         super().__init__(parent); self.user = user; self.pid = permit_id; self.did = None
         p, self.lines = cy.permit_remaining(permit_id)
+        from .. import db
+        with db.session() as s: wid = sv.channel_warehouse_id(s, p.channel)     # رصيد المخزن اللي هيتصرف منه بس
         self.setWindowTitle(f"صرف تصريح {p.number}"); self.resize(1300, 720); v = QVBoxLayout(self); v.setSpacing(10)
         v.addWidget(cw.banner(f"صرف تصريح {p.number} — {p.customer.name}",
                               f"{p.customer.governorate or ''}  ·  الدفع: {p.payment}  ·  اعتمده: {p.approved_by}   —   اكتب الكراتين اللي هتتحمل على العربية دي (الافتراضي = الباقي كله)"))
@@ -97,7 +99,7 @@ class DeliveryDialog(QDialog):
         self.t.setEditTriggers(QAbstractItemView.AllEditTriggers)
         self.t.setRowCount(len(self.lines)); self._busy = True
         for r, l in enumerate(self.lines):
-            with_bal = sv.item_balance(l["item_id"]) if l["item_id"] else None
+            with_bal = sv.item_balance(l["item_id"], wid) if l["item_id"] else None
             vals = [r + 1, l["code"], l["description"], l["size"], l["sorting"], l["color"], l["tone"], fmt(l["m_per_box"], 3), fmt(l["boxes"], 3),
                     fmt(l["boxes"] - l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(cy.m2(l["rem_boxes"], l["m_per_box"])),
                     "" if with_bal is None else fmt(with_bal)]

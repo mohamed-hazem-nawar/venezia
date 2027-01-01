@@ -444,7 +444,7 @@ def cps_reconcile(d1=None, d2=None) -> dict:
     fin = wh.wh_by_kind("finished"); added = 0.0
     if fin:
         with db.session() as s:
-            st = select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.warehouse_id == fin["id"], StockMove.qty > 0,
+            st = select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.warehouse_id.in_([w["id"] for w in (fin, wh.wh_by_kind("export")) if w]), StockMove.qty > 0,
                                                                                   *[~func.coalesce(StockMove.kind, "").contains(k) for k in NOT_PRODUCTION])
             if d1: st = st.where(StockMove.date >= d1)
             if d2: st = st.where(StockMove.date <= d2)

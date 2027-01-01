@@ -154,3 +154,64 @@ def test_seen_two_devices(fresh):
     with pytest.raises(ValueError, match="اتعدّل"): ex.save_agent(dict(name="وكيل3", country="ليبيا"), ag, t)
     with db.session() as s: s.delete(s.get(Employee, eid)); s.commit()
     with pytest.raises(ValueError, match="اتمسح"): hr.save_employee(dict(job="ب"), eid, t)
+
+
+def _u(name, perms="", admin=False): return types.SimpleNamespace(id=abs(hash(name)) % 1000, username=name, perms=perms, is_admin=admin, full_name=name, review_shifts="", screen_perms="", active=True)
+
+
+def _stock(iid, kind, boxes, mpb=1.5):
+    from sales import services as sv, warehouses as wh
+    w = wh.wh_by_kind(kind)["id"]; sv.add_stock_move(iid, w, boxes * mpb, boxes, "وارد", user_name="t"); return w
+
+
+def test_export_warehouse_requests(fresh):
+    db, url = fresh
+    from sales import trreq as tr, services as sv, cycle as cy
+    from sales.models import Item, Customer, Warehouse, StockMove
+    with db.session() as s:
+        s.add_all([Item(code="A1", name="ص1", meters_per_box=1.5, price=10, sorting="أول"), Item(code="A2", name="ص2", meters_per_box=1.5, price=10, sorting="أول"), Customer(name="وكيل", kind="export")]); s.commit()
+        a1, a2, cid = s.query(Item).filter_by(code="A1").one().id, s.query(Item).filter_by(code="A2").one().id, s.query(Customer).first().id
+        assert s.query(Warehouse).filter_by(kind="export").one().name == "مخزن التصدير" and s.query(Warehouse).count() == 7
+    fin = _stock(a1, "finished", 100); _stock(a2, "finished", 20); ex = __import__("sales.warehouses", fromlist=["x"]).wh_by_kind("export")["id"]
+    st, lo, xp = _u("مخزن", "transfer_request,warehouses"), _u("محلي", "transfer_ok_local"), _u("تصدير", "transfer_ok_export")
+    B = lambda i, w: (lambda s: sv._stock_of(s, i, w)[1])(db.session())
+    with pytest.raises(ValueError, match="لازم طلب"): sv.transfer_stock("A1", fin, ex, 0, 5)
+    rows = [dict(item_id=a1, code="A1", name="ص1", boxes=40.0), dict(item_id=a2, code="A2", name="ص2", boxes=10.0)]
+    with pytest.raises(ValueError, match="صلاحية"): tr.save(lo, 0, fin, ex, rows, "x")
+    with pytest.raises(ValueError, match="سبب"): tr.save(st, 0, fin, ex, rows, " ")
+    with pytest.raises(ValueError, match="رصيد الصنف"): tr.save(st, 0, fin, ex, [dict(rows[0], boxes=101)], "x")
+    rid, no = tr.save(st, 0, fin, ex, rows, "طلبية"); assert no == "TR1" and B(a1, fin) == 100
+    assert [r["number"] for r in tr.news(lo)] == ["TR1"] and tr.news(st) == []
+    assert tr.approve(lo, rid, True) is False and tr.news(lo) == []
+    with pytest.raises(ValueError, match="حدّث"): tr.approve(lo, rid, True)
+    with pytest.raises(ValueError, match="صلاحية"): tr.approve(lo, rid, False)
+    tr.reject(xp, rid, False, "زيادة"); assert tr.news(st)[0]["reason"] == "زيادة"
+    tr.save(st, rid, fin, ex, [dict(rows[0], boxes=30.0), rows[1]], "طلبية"); r = tr.get(rid); assert r["loc"] == "" and r["status"] == tr.WAIT and r["boxes"] == 40
+    tr.approve(xp, rid, False); assert tr.approve(lo, rid, True) is True
+    assert (B(a1, fin), B(a1, ex), B(a2, ex)) == (70, 30, 10); l = tr.get(rid)["lines"][0]; assert (l["f0"], l["t0"], l["qty"]) == (100, 0, 45)
+    tr.seen(st, tr.news(st)); assert tr.news(st) == []
+    with pytest.raises(ValueError, match="عكسي"): tr.cancel(st, rid)
+    # التصدير بيصرف من مخزنه
+    pid = cy.save_permit(dict(customer_id=cid, channel="export", rate=50), [dict(code="A1", boxes=35, unit_price=3)]); cy.instant_approve(pid, "x")
+    assert cy.cps_short([pid]) == ["A1: المطلوب 35 والرصيد 30 كرتونة"]; cy.create_cps([pid], "x", car="1", driver="2")
+    assert B(a1, ex) == -5 and B(a1, fin) == 70
+    db.init(url)
+    with db.session() as s: assert s.query(Warehouse).count() == 7
+
+
+def test_transfer_ui(fresh, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    db, _ = fresh
+    from sales import trreq as tr, warehouses as wh
+    from sales.models import Item
+    from sales.ui import transfer_ui as T, theme
+    with db.session() as s: s.add(Item(code="A1", name="ص1", meters_per_box=1.5)); s.commit(); a1 = s.query(Item).one().id
+    fin = _stock(a1, "finished", 50); ex = wh.wh_by_kind("export")["id"]; crt = wh.wh_by_kind("carton")["id"]; u = _u("admin", admin=True); doc = []
+    monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(theme, "info", lambda *a, **k: None); monkeypatch.setattr(T.tt, "print_html", lambda p, t, h, **k: doc.append((t, h)))
+    d = T.TransferDialog(u); d.frm.setCurrentIndex(d.frm.findData(fin)); d.to.setCurrentIndex(d.to.findData(ex)); d.item.setText("zz"); assert not d.by_code(); d.item.setText("A1"); d.by_code(); assert "50" in d.bal.text()
+    d.boxes.setValue(60); assert not d.add() and "50 كرتونة بس" in d.err.text(); d.boxes.setValue(12); d.why.setText("نقص"); d.save(); assert d.result() == 1; d.doc(None); assert "طلب تحويل" in doc[-1][1]
+    q = T.RequestsDialog(u); q.t.setCurrentCell(0, 0); q.run(lambda r: q.ok(r, True)); q.run(lambda r: q.ok(r, False)); assert tr.log()[0]["status"] == tr.DONE
+    T.print_request(None, tr.log()[0]["id"]); assert "إذن تحويل بين المخازن" in doc[-1][1] and "رصيد مخزن التصدير قبل" in doc[-1][1]
+    d = T.TransferDialog(u); d.frm.setCurrentIndex(d.frm.findData(fin)); d.to.setCurrentIndex(d.to.findData(crt)); d.item.setText("A1"); d.by_code(); d.boxes.setValue(3); d.save(); assert d.result() == 1; d.doc(None); assert ">35<" in doc[-1][1]
+    p = T.WarehouseTransferPage(u); assert p.t.rowCount() == 4; p.q.setText("الكرتون"); p.reload(); assert p.t.rowCount() == 1

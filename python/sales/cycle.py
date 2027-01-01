@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from . import db
 from .models import (Setting, Customer, Item, Invoice, InvoiceLine, StockMove, Permit, PermitLine, Delivery,
                      DeliveryLine, PriceLog, ArchiveDelivery)
-from .services import r2, r3, _f, _t, calc_line, calc_totals, next_number, default_warehouse_id, _rows, _date
+from .services import r2, r3, _f, _t, calc_line, calc_totals, next_number, channel_warehouse_id, _rows, _date
 
 # حالات التصريح
 P_DRAFT, P_PENDING, P_APPROVED, P_REJECTED = "مسودة", "بانتظار الاعتماد", "معتمد", "مرفوض"
@@ -263,7 +263,7 @@ def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", dri
         if p.status not in (P_APPROVED, P_PARTIAL): raise ValueError(f"التصريح حالته «{p.status}» — لازم يكون معتمد من الحسابات")
         d = Delivery(number=_counter(s, "de_next", _pref(s, "de_prefix", "De-"), Delivery),
                      cp_number=cp_number or _counter(s, "cp_next", _pref(s, "cp_prefix", "CP-"), Delivery),
-                     permit_id=p.id, customer_id=p.customer_id, warehouse_id=default_warehouse_id(s),
+                     permit_id=p.id, customer_id=p.customer_id, warehouse_id=channel_warehouse_id(s, p.channel),
                      date=date or dt.date.today(), car=car, driver=driver, driver_phone=driver_phone, notes=notes,
                      trailer=trailer, rep=rep, country=country, created_by=user_name, status=D_ISSUED)
         calc = []; tb = tq = 0; i = 0
@@ -303,6 +303,21 @@ def _cps_counter(s):
     while s.scalar(select(func.count(Delivery.id)).where(Delivery.cp_number == f"CPS-{n}")): n += 1
     st.value = str(n + 1); s.merge(st)
     return f"CPS-{n}"
+
+
+def cps_short(permit_ids) -> list[str]:
+    """الأصناف اللي رصيدها في مخزن التصدير أقل من المطلوب صرفه (تحذير قبل إذن CPS)."""
+    need = {}
+    for pid in permit_ids:
+        for l in permit_remaining(pid)[1]:
+            if l["item_id"]: c, b = need.get(l["item_id"], (l["code"], 0)); need[l["item_id"]] = (c, b + l["rem_boxes"])
+    out = []
+    with db.session() as s:
+        w = channel_warehouse_id(s, "export")
+        for it, (code, b) in need.items():
+            bal = s.scalar(select(func.coalesce(func.sum(StockMove.boxes), 0)).where(StockMove.item_id == it, StockMove.warehouse_id == w)) or 0
+            if b > bal + .001: out.append(f"{code}: المطلوب {b:g} والرصيد {bal:g} كرتونة")
+    return out
 
 
 def create_cps(permit_ids: list, user_name="", car="", trailer="", driver="", driver_phone="", rep="", country="", notes=""):

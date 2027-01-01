@@ -49,7 +49,7 @@ class MoveDialog(QDialog):
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         f.addRow("التاريخ", self.date)
         # المخازن اللي بتتورّد من موردين: مورد + رقم فاتورة + سعر الوحدة (عند الإضافة)
-        self.supplied = add and wspec["kind"] != "finished"
+        self.supplied = add and wspec["kind"] not in ("finished", "export")
         self.supplier = QLineEdit(); self.ref = QLineEdit(); self.cost = QDoubleSpinBox(); self.cost.setMaximum(1e12); self.cost.setDecimals(2)
         if self.supplied:
             self.supplier.setPlaceholderText("اسم المورد / الجهة الموردة"); f.addRow("المورد", self.supplier)
@@ -107,7 +107,7 @@ class _MovesTab(QWidget):
         self.dr.d1.dateChanged.connect(self.reload); self.dr.d2.dateChanged.connect(self.reload)
         bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, title)))
         v.addLayout(bar)
-        self.supplied = (direction == "in" and wspec["kind"] != "finished")
+        self.supplied = (direction == "in" and wspec["kind"] not in ("finished", "export"))
         if self.supplied:
             cols = ["رقم الفاتورة", "التاريخ", "المورد", "كود الصنف", "بيان الصنف", wspec["unit"], "سعر الوحدة", "القيمة", "المستخدم"]
             widths = (110, 95, 180, 90, 230, 90, 90, 110, 100)
@@ -268,7 +268,7 @@ class _BinCardTab(QWidget):
         v.addLayout(bar)
         self.k = cw.Kpis(4); v.addWidget(self.k)
         u = wspec["unit"]
-        self._fin = wspec["kind"] == "finished"
+        self._fin = wspec["kind"] in ("finished", "export")
         if self._fin:
             cols = ["التاريخ", "نوع الحركة", "رقم الإذن", "الجهة/البيان",
                     f"وارد {u} (+)", f"منصرف {u} (−)", f"رصيد {u}", "وارد م²", "منصرف م²", "رصيد م²", "المستخدم"]
@@ -348,7 +348,7 @@ class _DashboardTab(QWidget):
                               [theme.btn("🔄 تحديث", "", self.reload)], BLUE))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         self.k2 = cw.Kpis(2); v.addWidget(self.k2)
-        if wspec["kind"] == "finished":
+        if wspec["kind"] in ("finished", "export"):
             lab = QLabel("إجمالي مبيعات اليوم المنصرفة من المخزن (محلي / تصدير / دعاية):")
             lab.setStyleSheet("font-weight:bold;color:#0F172A;background:transparent;margin-top:6px"); v.addWidget(lab)
             self.k3 = cw.Kpis(4); v.addWidget(self.k3)
@@ -362,8 +362,8 @@ class _DashboardTab(QWidget):
                     ("أصناف منخفضة", sm["low"], AMBER), ("أصناف نافدة", sm["out"], RED)])
         self.k2.set([(f"وارد اليوم ({self.w['unit']})", float(sm["today_in"]), GREEN),
                      (f"منصرف اليوم ({self.w['unit']})", float(sm["today_out"]), RED)])
-        if self.w["kind"] == "finished":
-            d = wh.finished_today_sales()
+        if self.w["kind"] in ("finished", "export"):
+            d = wh.finished_today_sales(self.w["kind"])
             self.k3.set([("محلي (كرتونة)", float(d["local"][0]), GREEN), ("تصدير (كرتونة)", float(d["export"][0]), BLUE),
                          ("دعاية (كرتونة)", float(d["promo"][0]), AMBER), ("إجمالي المنصرف (كرتونة)", float(d["total"][0]), theme.PRIMARY)])
 
@@ -526,6 +526,9 @@ class _RegistryTab(QWidget):
 class FinishedWarehousePage(WarehouseHub): KIND = "finished"
 
 
+class ExportStoreWarehousePage(WarehouseHub): KIND = "export"
+
+
 class SpareWarehousePage(WarehouseHub):
     KIND = "spare"
     def extra_tabs(self):
@@ -541,9 +544,9 @@ class OilsWarehousePage(WarehouseHub): KIND = "oils"
 
 # ───────────────────────────────── صفحة كل المخازن (تابات كبيرة جنب بعض فوق)
 class AllWarehousesPage(QWidget):
-    """المخازن الستة كتابات كبيرة جنب بعض؛ تدوس على اسم المخزن فوق تفتح تاباته تحته.
+    """المخازن كتابات كبيرة جنب بعض؛ تدوس على اسم المخزن فوق تفتح تاباته تحته.
     تحميل كسول: كل مخزن يتبني أول ما تفتح تابه (أسرع في الفتح)."""
-    SPECS = [(FinishedWarehousePage, "مخزن الإنتاج التام"), (SpareWarehousePage, "مخزن قطع الغيار"),
+    SPECS = [(FinishedWarehousePage, "مخزن الإنتاج التام"), (ExportStoreWarehousePage, "مخزن التصدير"), (SpareWarehousePage, "مخزن قطع الغيار"),
              (CartonWarehousePage, "مخزن الكرتون"), (PackagingWarehousePage, "مخزن مهمات التعبئة والتغليف"),
              (RawWarehousePage, "مخزن المواد الخام"), (OilsWarehousePage, "مخزن الزيوت والشحومات")]
 

@@ -390,6 +390,8 @@ class ExportWarehousePage(QWidget):
         ids = cw.selected_ids(self.t)
         if not ids: theme.info(self, "اختار تصريح أو أكتر (Ctrl + كليك)"); return
         sel = [r for r in self.rows if r["id"] in ids]
+        short = cy.cps_short(ids)
+        if short and not theme.ask(self, "الأصناف دي رصيدها في مخزن التصدير أقل من المطلوب:\n\n" + "\n".join(short[:12]) + "\n\nتكمّل الصرف كده (الرصيد هيبقى بالسالب)؟", "رصيد مخزن التصدير"): return
         d = CpsDialog(self, sel)
         if not d.exec(): return
         x = d.data()
