@@ -197,7 +197,19 @@ public static partial class Fin
         { try { using var h = new HttpClient { Timeout = TimeSpan.FromSeconds(8) }; using var j = JsonDocument.Parse(await h.GetStringAsync("https://open.er-api.com/v6/latest/USD")); return j.RootElement.GetProperty("rates").GetProperty("EGP").GetDouble(); } catch (Exception e) { throw new FinError($"مقدرتش أجيب السعر من الإنترنت ({e.Message}). اكتب السعر يدوي."); } }
 
         // ------------------------------------------------------------------ قائمة أسعار التصدير
-        public static readonly (string K, string Label)[] Specs = { ("digital", "ديجيتال (لامع / مط / ديكور / فورم)"), ("heavy", "هيفي 12 مللي (H.D / H.W)"), ("laser", "ديجيتال قطع ليزر"), ("strips", "شرائح") };
+        public static readonly (string K, string Label)[] BuiltinSpecs = { ("digital", "ديجيتال (لامع / مط / ديكور / فورم)"), ("heavy", "هيفي 12 مللي (H.D / H.W)"), ("laser", "ديجيتال قطع ليزر"), ("strips", "شرائح") };
+        /// <summary>نوع مواصفات مخصّص يضيفه المستخدم: مفتاح ثابت + اسم للعرض + كلمة مفتاحية بتتعرّف بيها الأصناف في التسعير.</summary>
+        public sealed record SpecType(string Key, string Label, string Keyword);
+        static List<SpecType>? _specCache;
+        public static List<SpecType> CustomSpecs() { if (_specCache != null) return _specCache; try { var v = Setting("pricing_specs_custom"); _specCache = string.IsNullOrWhiteSpace(v) ? new() : System.Text.Json.JsonSerializer.Deserialize<List<SpecType>>(v) ?? new(); } catch { _specCache = new(); } return _specCache; }
+        public static void SaveCustomSpecs(IEnumerable<SpecType> l)
+        {
+            var used = new HashSet<string>(BuiltinSpecs.Select(x => x.K)); var clean = new List<SpecType>();
+            foreach (var x in l) { string lab = (x.Label ?? "").Trim(); if (lab == "") continue; string key = (x.Key ?? "").Trim(); if (key == "" || !used.Add(key)) { int i = 0; while (!used.Add("c" + i)) i++; key = "c" + i; } string kw = (x.Keyword ?? "").Trim(); clean.Add(new SpecType(key, lab, kw == "" ? lab : kw)); }
+            using var s = new Sess(true); PutSetting(s, "pricing_specs_custom", System.Text.Json.JsonSerializer.Serialize(clean)); s.Commit(); _specCache = clean;
+        }
+        /// <summary>كل أنواع المواصفات: الثابتة (4) + المخصّصة اللي المستخدم أضافها.</summary>
+        public static (string K, string Label)[] Specs => BuiltinSpecs.Concat(CustomSpecs().Select(c => (c.Key, c.Label))).ToArray();
         public static readonly (string K, string Label, string Def)[] Adds = { ("exp_add_dark", "أسود/كحلي", "0.50"), ("exp_add_red", "أحمر/موف", "0.85"), ("exp_add_laser", "ليزر", "0.20"), ("exp_second_diff", "الفرز الثاني أقل بـ", "0.20") };
         /// <summary>زيادة مخصّصة للتسعير: اسم + شرط على لون البلاطة ونوعها + قيمة ($ للمتر). فاضي = أي. تنطبق فوق الزيادات الثابتة.</summary>
         public sealed record CustomAdd(string Name, string Color, string Type, double Value);
@@ -206,7 +218,7 @@ public static partial class Fin
         public sealed record Rule(string Sizes, string Spec, string Label, double First, double Second);
         static readonly Rule[] Seed = { new("60*30", "digital", "ديجيتال لامع + مط", 2.50, 2.30), new("60*20|60*14.5", "strips", "شرائح — ديجيتال لامع + فارمة + مط قطع ليزر", 2.90, 2.70), new("80*40", "digital", "ديجيتال لامع + مط", 2.70, 2.50), new("41.9*41.9", "heavy", "هيفي 12 مللي", 2.75, 2.55), new("50*50", "digital", "ديجيتال لامع + مط", 2.60, 2.40), new("60*60", "heavy", "هيفي 12 مللي", 2.80, 2.60), new("60*60", "laser", "ديجيتال قطع ليزر", 2.60, 2.40), new("120*60", "laser", "ديجيتال قطع ليزر", 3.65, 3.45) };
         static (double, double)? Dims(string z) { var n = Regex.Matches(z.Replace("،", "."), @"\d+(?:\.\d+)?").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).Take(2).OrderBy(x => x).ToArray(); return n.Length == 2 ? (n[0], n[1]) : null; }
-        static string SpecOf(Row it) { string t = $"{it.S("spec")} {it.S("name")}".ToLowerInvariant(); return t.Contains("ليزر") ? "laser" : t.Contains("شرائح") ? "strips" : t.Contains("h.d") || t.Contains("h.w") || t.Contains("هيفي") || t.Contains("heavy") ? "heavy" : "digital"; }
+        static string SpecOf(Row it) { string t = $"{it.S("spec")} {it.S("name")}".ToLowerInvariant(); foreach (var cs in CustomSpecs()) if (cs.Keyword.Length > 0 && t.Contains(cs.Keyword.ToLowerInvariant())) return cs.Key; return t.Contains("ليزر") ? "laser" : t.Contains("شرائح") ? "strips" : t.Contains("h.d") || t.Contains("h.w") || t.Contains("هيفي") || t.Contains("heavy") ? "heavy" : "digital"; }
         public static List<Rule> Rules() { using var s = new Sess(); return s.All("SELECT sizes,spec,label,first,second FROM export_price_rules ORDER BY sort_order,id", r => new Rule(r.Str(0), r.Str(1), r.Str(2), r.Dbl(3), r.Dbl(4))); }
         public static void SeedRules() { using var s = new Sess(true); if (s.Num("SELECT COUNT(*) FROM export_price_rules") > 0) return; for (int i = 0; i < Seed.Length; i++) Rule_(s, Seed[i], i); foreach (var a in Adds) if (Pre(s, a.K, "") == "") PutSetting(s, a.K, a.Def); s.Commit(); }
         static void Rule_(Sess s, Rule r, int i) => s.Insert("export_price_rules", ("sizes", r.Sizes), ("spec", r.Spec), ("label", r.Label), ("first", r.First), ("second", r.Second), ("sort_order", i));
@@ -230,16 +242,21 @@ public static partial class Fin
             return (l.Count, l.Count - no.Count, no.GroupBy(i => (Z: i.S("size") == "" ? "؟" : i.S("size"), P: i.S("spec") == "" ? "-" : i.S("spec"), S: i.S("sorting") == "" ? "-" : i.S("sorting"))).OrderByDescending(g => g.Count()).Take(60).Select(g => new Row { ["size"] = g.Key.Z, ["spec"] = g.Key.P, ["sorting"] = g.Key.S, ["n"] = (double)g.Count() }).ToList());
         }
         public static readonly string[] RuleHead = { "المقاس", "المواصفات", "الوصف", "أول ($)", "ثاني ($)" };
-        static string SpecKey(string v) { string t = Norm(v); foreach (var (k, l) in Specs) if (t == Norm(k) || t == Norm(l) || t != "" && Norm(l).Contains(t)) return k; foreach (var (w, k) in new[] { ("ليزر", "laser"), ("هيفي", "heavy"), ("شرائح", "strips"), ("ديجيتال", "digital") }) if (t.Contains(Norm(w))) return k; return ""; }
+        static string SpecKey(string v) { string t = Norm(v); foreach (var (k, l) in Specs) if (t == Norm(k) || t == Norm(l) || t != "" && Norm(l).Contains(t)) return k; foreach (var cs in CustomSpecs()) if (cs.Keyword.Length > 0 && t != "" && (t.Contains(Norm(cs.Keyword)) || Norm(cs.Keyword).Contains(t))) return cs.Key; foreach (var (w, k) in new[] { ("ليزر", "laser"), ("هيفي", "heavy"), ("شرائح", "strips"), ("ديجيتال", "digital") }) if (t.Contains(Norm(w))) return k; return ""; }
         public static ImpResult ImportRules(string path, bool apply)
         {
             var o = new ImpResult(); var l = Rules(); string Key(Rule r) => string.Join(";", r.Sizes.Split('|').Select(z => Dims(z)?.ToString() ?? "").OrderBy(x => x)) + r.Spec;
+            var existing = CustomSpecs().ToList(); var pending = new Dictionary<string, SpecType>(); var used = new HashSet<string>(BuiltinSpecs.Select(x => x.K).Concat(existing.Select(x => x.Key)));
+            string SpecLabel(string k) { var f = Specs.FirstOrDefault(x => x.K == k); return f.Label ?? pending.Values.FirstOrDefault(p => p.Key == k)?.Label ?? k; }
             foreach (var r in ReadRows(path, RuleHead))
             {
-                string z = r.T("المقاس").Replace("×", "*").Replace("x", "*").Replace("X", "*"); if (z == "") continue; if (Dims(z.Split('|')[0]) == null) { o.Errors.Add($"سطر {r.N}: المقاس «{z}» مش مفهوم"); continue; } string sp = SpecKey(r.T("المواصفات")); if (sp == "") { o.Errors.Add($"سطر {r.N}: المواصفات «{r.T("المواصفات")}» مش معروفة ({string.Join(" / ", Specs.Select(x => x.Label))})"); continue; } double a = r.F("أول ($)"), b = r.F("ثاني ($)"); if (a is <= 0 or >= 100 || b is < 0 or >= 100) { o.Errors.Add($"سطر {r.N}: السعر مش منطقي"); continue; }
-                var n = new Rule(z, sp, r.T("الوصف") is { Length: > 0 } d ? d : Specs.First(x => x.K == sp).Label, a, b != 0 ? b : Math.Max(0, a - AddsNow()["exp_second_diff"])); int i = l.FindIndex(x => Key(x) == Key(n)); o.Preview.Add($"{(i >= 0 ? "✎ تحديث" : "＋ جديد")}: {z} — {Specs.First(x => x.K == sp).Label} — أول $ {n.First:0.00} — ثاني $ {n.Second:0.00}"); if (i >= 0) { l[i] = n with { Sizes = l[i].Sizes }; o.Updated++; } else { l.Add(n); o.New++; }
+                string z = r.T("المقاس").Replace("×", "*").Replace("x", "*").Replace("X", "*"); if (z == "") continue; if (Dims(z.Split('|')[0]) == null) { o.Errors.Add($"سطر {r.N}: المقاس «{z}» مش مفهوم"); continue; }
+                string specText = r.T("المواصفات"); string sp = SpecKey(specText);
+                if (sp == "") { string lbl = specText.Trim(); if (lbl == "") { o.Errors.Add($"سطر {r.N}: المواصفات فاضية"); continue; } string nk = Norm(lbl); if (!pending.TryGetValue(nk, out var st)) { int j = 0; while (!used.Add("c" + j)) j++; st = new SpecType("c" + j, lbl, lbl); pending[nk] = st; o.Preview.Add($"＋ نوع مواصفات جديد هيتعمل: {lbl}"); } sp = st.Key; }
+                double a = r.F("أول ($)"), b = r.F("ثاني ($)"); if (a is <= 0 or >= 100 || b is < 0 or >= 100) { o.Errors.Add($"سطر {r.N}: السعر مش منطقي"); continue; }
+                var n = new Rule(z, sp, r.T("الوصف") is { Length: > 0 } d ? d : SpecLabel(sp), a, b != 0 ? b : Math.Max(0, a - AddsNow()["exp_second_diff"])); int i = l.FindIndex(x => Key(x) == Key(n)); o.Preview.Add($"{(i >= 0 ? "✎ تحديث" : "＋ جديد")}: {z} — {SpecLabel(sp)} — أول $ {n.First:0.00} — ثاني $ {n.Second:0.00}"); if (i >= 0) { l[i] = n with { Sizes = l[i].Sizes }; o.Updated++; } else { l.Add(n); o.New++; }
             }
-            if (apply && o.New + o.Updated > 0) SaveRules(l, AddsNow(), Session.Name); return o;
+            if (apply && (o.New + o.Updated > 0 || pending.Count > 0)) { if (pending.Count > 0) SaveCustomSpecs(existing.Concat(pending.Values)); SaveRules(l, AddsNow(), Session.Name); } return o;
         }
     }
 }
