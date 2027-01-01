@@ -1,7 +1,7 @@
 name: بناء برنامج C#
 
 # اتفاق 2026-12-31: كل برنامج بيلده لوحده. ده بيشتغل لما كود C# بس يتغيّر.
-# (اسم الملف لازم يفضل build.yml عشان ترقيم النسخ 1.0.x يكمّل)
+# (اسم الملف لازم يفضل build.yml عشان ترقيم النسخ 1.1.x يكمّل)
 on:
   workflow_dispatch:
   push:
@@ -33,17 +33,17 @@ jobs:
         run: >
           dotnet publish VeneziaErp/VeneziaErp.csproj
           -c Release -r win-x64 --self-contained true
-          -p:Version=1.0.${{ github.run_number }}
+          -p:Version=1.1.${{ github.run_number }}
           -p:DebugType=None -p:DebugSymbols=false
           -o publish
 
       - name: Build installer (Inno Setup)
         shell: pwsh
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=1.0.${{ github.run_number }}" installer\VeneziaErp.iss'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=1.1.${{ github.run_number }}" installer\VeneziaErp.iss'
 
       - name: Version marker
         shell: bash
-        run: printf '1.0.%s' "${{ github.run_number }}" > version_erp.txt
+        run: printf '1.1.%s' "${{ github.run_number }}" > version_erp.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,8 +61,8 @@ jobs:
           path: artifacts
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: سيراميكا فينيسيا — برنامج C# 1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: سيراميكا فينيسيا — برنامج C# 1.1.${{ github.run_number }}
           body: |
             VeneziaErp_Setup.exe — برنامج C# بس. (البايثون والويب كل واحد بيلده لوحده)
           files: |

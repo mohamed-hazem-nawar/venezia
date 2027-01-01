@@ -220,20 +220,47 @@ public static partial class Fin
         }
         static bool AddPut(Dictionary<string, double> v, bool tz, double[] old, double[]? add)
         {
-            var k = tz ? AddTz : AddSal; bool ch = false; for (int j = 0; j < k.Length; j++) { double d = (add == null ? 0 : add[j]) - (j < old.Length ? old[j] : 0); if (Math.Abs(d) < .0001) continue; v[k[j]] = R(v[k[j]] + d); ch = true; } if (ch && tz) v["tax"] = R((v["tamayoz_fixed"] + v["tamayoz_prev"]) * Cfg(true)["tax_rate"] / 100); return ch;
+            var k = tz ? AddTz : AddSal; bool ch = false; for (int j = 0; j < k.Length; j++) { double d = (add == null ? 0 : add[j]) - (j < old.Length ? old[j] : 0); if (Math.Abs(d) < .0001) continue; v[k[j]] = R(v[k[j]] + d); ch = true; } return ch;
         }
         static (string At, string By, Dictionary<long, double[]> V) AddGet(bool tz, int y, int m) { try { if (JsonNode.Parse(Setting($"fx_add{(tz ? "tz" : "pay")}_{y}_{m}", "{}")) is JsonObject j) return (j["at"]?.ToString() ?? "", j["by"]?.ToString() ?? "", j["v"] is JsonObject a ? a.ToDictionary(x => long.Parse(x.Key), x => ((JsonArray)x.Value!).Select(z => z!.GetValue<double>()).ToArray()) : new()); } catch (JsonException) { } return ("", "", new()); }
         static void AddSave(bool tz, int y, int m, string at, string by, Dictionary<long, double[]> v) => SetSetting($"fx_add{(tz ? "tz" : "pay")}_{y}_{m}", JsonSerializer.Serialize(new { at, by, v = v.ToDictionary(x => x.Key.ToString(), x => x.Value) }, Ju));
         public static (string At, string By, int N) ItemsInfo(bool tz, int y, int m) { var x = AddGet(tz, y, m); return (x.At, x.By, x.V.Count); }
-        /// <summary>«جلب البنود»: (عدد اللي اتغيّر، مجموع المضاف). الضريبة في التميز بتتحسب تاني للي اتغيّر.</summary>
+        /// <summary>«جلب البنود»: (عدد اللي اتغيّر، مجموع المضاف). في التميز ضريبة اللي اتغيّر بتتاخد من حساب الضرائب (الشرايح)، مش 10% (قرار المستخدم 1-1-2027).</summary>
         public static (int N, double Sum) LinkItems(bool tz, int y, int m, string factory, string user)
         {
-            EnsureMonth(tz, y, m); var was = AddGet(tz, y, m); int n = 0; double sum = 0; using (var s = new Sess(true))
+            EnsureMonth(tz, y, m); var was = AddGet(tz, y, m); var chg = new List<long>(); int n = 0; double sum = 0; using (var s = new Sess(true))
             {
                 var adds = Adds(s, tz); var emp = Emps(s).ToDictionary(e => e.L("id")); var k = tz ? new[] { "tamayoz_fixed", "tamayoz_prev", "tax" } : AddSal;
-                foreach (var r in Entries(s, tz, y, m)) { long e = r.L("eid"); if (!emp.TryGetValue(e, out var er) || !Fac(er, factory)) continue; var v = k.ToDictionary(x => x, x => r.D(x)); var add = adds.GetValueOrDefault(e); sum += add?.Sum() ?? 0; if (AddPut(v, tz, was.V.GetValueOrDefault(e) ?? Array.Empty<double>(), add)) { s.Exec($"UPDATE {Tb_(tz)} SET {string.Join(",", k.Select(x => $"{x}=@{x}"))} WHERE id=@i", k.Select(x => (x, (object?)v[x])).Append(("i", r.L("id"))).ToArray()); n++; } if (add == null) was.V.Remove(e); else was.V[e] = add; } s.Commit();
+                foreach (var r in Entries(s, tz, y, m)) { long e = r.L("eid"); if (!emp.TryGetValue(e, out var er) || !Fac(er, factory)) continue; var v = k.ToDictionary(x => x, x => r.D(x)); var add = adds.GetValueOrDefault(e); sum += add?.Sum() ?? 0; if (AddPut(v, tz, was.V.GetValueOrDefault(e) ?? Array.Empty<double>(), add)) { s.Exec($"UPDATE {Tb_(tz)} SET {string.Join(",", k.Select(x => $"{x}=@{x}"))} WHERE id=@i", k.Select(x => (x, (object?)v[x])).Append(("i", r.L("id"))).ToArray()); n++; chg.Add(r.L("id")); } if (add == null) was.V.Remove(e); else was.V[e] = add; } s.Commit();
             }
+            if (tz && chg.Count > 0) LinkTax(true, y, m, factory, user, chg);
             AddSave(tz, y, m, DateTime.Now.ToString("yyyy-MM-dd HH:mm"), user, was.V); Audit("جلب البنود " + (tz ? "للتميز" : "للمرتب"), $"{m}/{y}", $"{n} موظف — {sum:N2}", user); return (n, sum);
+        }
+        /// <summary>«جلب الضريبة»: ضريبة المرتب أو التميز من «حساب الضرائب» بالشرايح على أرقام إجمالي الدخل (نفس معادلة RecomputeTax ونفس توزيعها). اللي مالوش أرقام في إجمالي الدخل ضريبته بتفضل زي ما هي.</summary>
+        public static (int N, double Sum, int Miss) LinkTax(bool tz, int y, int m, string factory, string user, IEnumerable<long>? only = null)
+        {
+            EnsureMonth(tz, y, m); var c = Tax(); var its = FlowItems(); var pick = only?.ToHashSet(); string col = tz ? "tax_tamayoz" : "tax_salary"; int n = 0, miss = 0; double sum = 0; using (var s = new Sess(true))
+            {
+                var inc = Inc(s); var emp = Emps(s).ToDictionary(e => e.L("id")); foreach (var r in Entries(s, tz, y, m))
+                {
+                    if (pick != null && !pick.Contains(r.L("id")) || !emp.TryGetValue(r.L("eid"), out var er) || !Fac(er, factory) || er.S("status") == "suspended_final") continue; var (w, t) = TaxOf(inc.GetValueOrDefault(r.L("eid")) ?? new(), c, its, col); if (w == 0) { if (tz ? r.D("tamayoz_fixed") + r.D("tamayoz_prev") != 0 : r.D("shamel") + r.D("adaa") != 0) miss++; continue; }
+                    sum += t; if (Math.Abs(t - r.D("tax")) < .004) continue; s.Exec($"UPDATE {Tb_(tz)} SET tax=@t WHERE id=@i", ("t", t), ("i", r.L("id"))); n++;
+                } s.Commit();
+            }
+            Audit("جلب الضريبة " + (tz ? "للتميز" : "للمرتب"), $"{m}/{y}", $"{n} موظف — {sum:N2}", user); return (n, sum, miss);
+        }
+        /// <summary>نفس الجلب لصرف التميز 2 / 20 / 3: نصيب كل واحد من الضريبة الواحدة المتقسمة على كل اللي بيقبضه.</summary>
+        public static (int N, double Sum, int Miss) PrLinkTax(long run, string user, IEnumerable<long>? only = null)
+        {
+            var R0 = PrRun(run); string col = R0.S("kind") switch { "t2" => "tax_t2", "t20" => "tax_t20", "t3" => "tax_t3", _ => throw new FinError("جلب الضريبة هنا للتميز 2 و20 و3 بس") }; var c = Tax(); var its = FlowItems(); var pick = only?.ToHashSet(); int n = 0, miss = 0; double sum = 0; using (var s = new Sess(true))
+            {
+                var inc = Inc(s); foreach (var (id, e, amt) in s.All("SELECT id,employee_id,amount FROM pay_run_lines WHERE run_id=@r AND removed=0", r => (r.Lng(0), r.Lng(1), r.Dbl(2)), ("r", run))) { if (pick != null && !pick.Contains(id)) continue; var (w, t) = TaxOf(inc.GetValueOrDefault(e) ?? new(), c, its, col); if (w == 0) { if (amt != 0) miss++; continue; } sum += t; s.Exec("UPDATE pay_run_lines SET tax_mode=@m,tax_val=@v,tax_f='' WHERE id=@i", ("m", "man"), ("v", t), ("i", id)); n++; } s.Commit();
+            }
+            Audit("جلب الضريبة لصرف التميز", PrTitle(R0), $"{n} موظف — {sum:N2}", user); return (n, sum, miss);
+        }
+        static (double W, double T) TaxOf(Dictionary<string, double> d, TaxCfg c, List<Item> its, string col)
+        {
+            double G(string k) => d.GetValueOrDefault(k) + its.Where(x => x.Sal == k || x.Tz && k == "tamayoz").Sum(x => d.GetValueOrDefault(IKey(x))); double tx = IncomeTax(c.Keys.Sum(G) - G(c.Ins), c), tw = c.Split.Sum(x => x.Keys.Sum(G)), w = c.Split.Where(x => x.Col == col).Sum(x => x.Keys.Sum(G)); return (w, tw != 0 ? R(tx * w / tw) : 0);
         }
         /// <summary>المبلغ التأميني بيتحط أول السنة ومابيتغيرش غير بالإيد: أي تعديل في شهر بيتكتب في «إجمالي الدخل» كمان، فالشهور اللي بعده تمشي عليه (قرار المستخدم 1-1-2027).</summary>
         static void InsBase(Sess s, long entry, double v)
