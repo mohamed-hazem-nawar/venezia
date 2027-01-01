@@ -124,10 +124,10 @@ public static partial class Fin
         static (string, object?)[] CIns(string name, string tax, string rt, string extra, string gov, string addr, string phone, string notes, bool active, double lim, string nick, string code, string since, string kind, string country, string cc) => new (string, object?)[] { ("name", name), ("tax_id", tax), ("receiver_type", rt), ("extra", extra), ("governorate", gov), ("address", addr), ("phone", phone), ("notes", notes), ("active", active), ("credit_limit", lim), ("nickname", nick), ("old_code", code), ("since", since), ("kind", kind), ("country", country), ("country_code", cc) };
         public static long SaveCustomer(long id, Func<string, string> v, double limit, bool active, string rtype, Dictionary<string, string> cf, string user, string? seen = null)
         {
-            string n = T(v("name")); if (n == "") throw new FinError("الاسم مطلوب"); if (T(v("tax_id")).Any(char.IsLetter)) throw new FinError("الرقم الضريبي / القومي لازم أرقام بس"); if (T(v("phone")).Any(char.IsLetter)) throw new FinError("التليفون فيه حروف"); if (limit < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true); Same(s, "customers", id, seen); if (!CanCredit) limit = id == 0 ? 0 : s.Num("SELECT credit_limit FROM customers WHERE id=@i", ("i", id));
+            string n = T(v("name")); if (n == "") throw new FinError("الاسم مطلوب"); if (T(v("tax_id")).Any(char.IsLetter)) throw new FinError("الرقم الضريبي / القومي لازم أرقام بس"); if (T(v("phone")).Any(char.IsLetter)) throw new FinError("التليفون فيه حروف"); if (limit < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true); Same(s, "customers", id, seen); if (!CanCredit) limit = id == 0 ? 0 : s.Num("SELECT credit_limit FROM customers WHERE id=@i", ("i", id)); var snap = CustSnap(s, id == 0 ? Array.Empty<long>() : new[] { id });
             if (id == 0) id = s.Insert("customers", CIns(n, T(v("tax_id")), rtype, Dump(cf), T(v("city")), T(v("address")), T(v("phone")), T(v("notes")), active, limit, T(v("nickname")), "", T(v("since")), "local", "", ""));
             else s.Exec("UPDATE customers SET name=@n,tax_id=@t,receiver_type=@r,governorate=@g,address=@a,phone=@p,notes=@o,active=@ac,credit_limit=@l,since=@s,nickname=@k,extra=@x WHERE id=@i", ("n", n), ("t", T(v("tax_id"))), ("r", rtype), ("g", T(v("city"))), ("a", T(v("address"))), ("p", T(v("phone"))), ("o", T(v("notes"))), ("ac", active), ("l", limit), ("s", T(v("since"))), ("k", T(v("nickname"))), ("x", Dump(cf)), ("i", id));
-            s.Commit(); Audit("حفظ عميل", n, "", user); return id;
+            CustDiff(s, snap, CustSnap(s, new[] { id }), user); s.Commit(); Audit("حفظ عميل", n, "", user); return id;
         }
         /// <summary>تنبيه قبل الحفظ (مش منع): اسم أو رقم ضريبي متسجل قبل كده، أو عدد أرقام غير 9/14.</summary>
         public static string CustomerWarn(long id, string name, string tax)
@@ -137,12 +137,13 @@ public static partial class Fin
         }
         /// <summary>حد الائتمان للحسابات والمدير بس (قرار المستخدم 31-12-2026).</summary>
         public static bool CanCredit => Session.Has("permit_approve", "credit_override"); public const string NoCredit = "حد الائتمان بيغيّره الحسابات أو المدير بس.";
-        public static int CreditFor(IEnumerable<long> ids, double lim, string user) { if (!CanCredit) throw new FinError(NoCredit); if (lim < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); var l = ids.ToList(); int n = Set("customers", l, "kind<>'export'", "credit_limit=@l", ("l", lim)); Audit("حد ائتمان", $"{n} عميل محدد", M(lim), user); return n; }
-        public static int BulkCredit(string gov, double lim, string user) { if (!CanCredit) throw new FinError(NoCredit); if (lim < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true); int n = s.Exec("UPDATE customers SET credit_limit=@l WHERE kind<>'export'" + (T(gov) != "" ? " AND governorate=@g" : ""), ("l", lim), ("g", T(gov))); s.Commit(); Audit("حد ائتمان جماعي", T(gov) == "" ? "كل العملاء" : T(gov), $"{n} عميل — {M(lim)}", user); return n; }
+        public static int CreditFor(IEnumerable<long> ids, double lim, string user) { if (!CanCredit) throw new FinError(NoCredit); if (lim < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); var l = ids.ToList(); int n = CSet(l, "kind<>'export'", "credit_limit=@l", user, ("l", lim)); Audit("حد ائتمان", $"{n} عميل محدد", M(lim), user); return n; }
+        static int CSet(IEnumerable<long> ids, string from, string set, string user, params (string, object?)[] ps) { var l = ids.ToList(); using var s = new Sess(true); var snap = CustSnap(s, l); int n = s.Exec($"UPDATE customers SET {set} WHERE id IN {In(l)} AND {from}", ps); CustDiff(s, snap, CustSnap(s, l), user); s.Commit(); return n; }
+        public static int BulkCredit(string gov, double lim, string user) { if (!CanCredit) throw new FinError(NoCredit); if (lim < 0) throw new FinError("حد الائتمان ماينفعش بالسالب"); using var s = new Sess(true); var snap = CustSnap(s); int n = s.Exec("UPDATE customers SET credit_limit=@l WHERE kind<>'export'" + (T(gov) != "" ? " AND governorate=@g" : ""), ("l", lim), ("g", T(gov))); CustDiff(s, snap, CustSnap(s), user); s.Commit(); Audit("حد ائتمان جماعي", T(gov) == "" ? "كل العملاء" : T(gov), $"{n} عميل — {M(lim)}", user); return n; }
         public static readonly string[] CustHead = { "اسم العميل", "اسم الشهرة", "الرقم الضريبي", "نوع المستلم", "المحافظة", "العنوان", "التليفون", "الكود القديم" };
         public static ImpResult ImportCustomers(string path, bool apply)
         {
-            var o = new ImpResult(); using var s = new Sess(true); var have = new Dictionary<string, long>(); foreach (var (i, n, t) in s.All("SELECT id,name,tax_id FROM customers WHERE kind<>'export'", r => (r.Lng(0), r.Str(1), r.Str(2)))) have[t != "" ? t : n] = i;
+            var o = new ImpResult(); using var s = new Sess(true); var have = new Dictionary<string, long>(); var snap = apply ? CustSnap(s) : new(); foreach (var (i, n, t) in s.All("SELECT id,name,tax_id FROM customers WHERE kind<>'export'", r => (r.Lng(0), r.Str(1), r.Str(2)))) have[t != "" ? t : n] = i;
             foreach (var r in ReadRows(path, CustHead))
             {
                 string n = r.T("اسم العميل", "الاسم"); if (n == "") { o.Errors.Add($"سطر {r.N}: اسم العميل فاضي"); continue; } string tax = TaxOf(r, "الرقم الضريبي", "الرقم الضريبي/القومي", "الرقم الضريبى"); if (tax.Any(char.IsLetter)) { o.Errors.Add($"سطر {r.N}: الرقم الضريبي لازم أرقام بس ({n})"); continue; }
@@ -150,7 +151,7 @@ public static partial class Fin
                 if (!apply) { have[key] = id; continue; } if (!old) { have[key] = s.Insert("customers", CIns(n, tax, rt, "", gov, ad, ph, "", true, 0, nk, cd, "", "local", "", "")); continue; }
                 foreach (var (c, v) in new[] { ("name", n), ("tax_id", tax), ("receiver_type", rt), ("governorate", gov), ("address", ad), ("phone", ph), ("nickname", nk), ("old_code", cd) }) if (v != "") s.Exec($"UPDATE customers SET {c}=@v WHERE id=@i", ("v", v), ("i", id));
             }
-            if (apply) s.Commit(); return o;
+            if (apply) { CustDiff(s, snap, CustSnap(s), Session.Name); s.Commit(); } return o;
         }
 
         // ------------------------------------------------------------------ وكلاء التصدير
@@ -162,14 +163,14 @@ public static partial class Fin
         public static long SaveAgent(long id, Func<string, string> v, bool active, string user, string? seen = null)
         {
             string n = T(v("name")), code = T(v("code")).TrimStart('#'), co = T(v("country")); if (n == "") throw new FinError("اسم العميل / الشركة مطلوب"); if (co == "") throw new FinError("الدولة مطلوبة"); using var s = new Sess(true); Same(s, "customers", id, seen); if (code == "") code = NextAgent(s); if (s.One("SELECT MIN(name) FROM customers WHERE kind='export' AND old_code=@c AND id<>@i", ("c", code), ("i", id)) is string dup) throw new FinError($"الكود {code} مستخدم قبل كده للوكيل: {dup}");
-            string nk = T(v("nickname")) != "" ? T(v("nickname")) : n, cc = Cut(T(v("cc")) != "" ? T(v("cc")).ToUpperInvariant() : CC.GetValueOrDefault(co, ""), 4);
+            var snap = CustSnap(s, id == 0 ? Array.Empty<long>() : new[] { id }); string nk = T(v("nickname")) != "" ? T(v("nickname")) : n, cc = Cut(T(v("cc")) != "" ? T(v("cc")).ToUpperInvariant() : CC.GetValueOrDefault(co, ""), 4);
             if (id == 0) id = s.Insert("customers", CIns(n, T(v("tax_id")), "F", "", T(v("city")), T(v("address")), T(v("phone")), T(v("notes")), active, 0, nk, code, "", "export", co, cc));
-            else s.Exec("UPDATE customers SET name=@n,old_code=@c,nickname=@k,country=@co,country_code=@cc,governorate=@g,tax_id=@t,address=@a,phone=@p,notes=@o,active=@ac WHERE id=@i AND kind='export'", ("n", n), ("c", code), ("k", nk), ("co", co), ("cc", cc), ("g", T(v("city"))), ("t", T(v("tax_id"))), ("a", T(v("address"))), ("p", T(v("phone"))), ("o", T(v("notes"))), ("ac", active), ("i", id)); s.Commit(); Audit("حفظ وكيل تصدير", $"{code} — {n}", co, user); return id;
+            else s.Exec("UPDATE customers SET name=@n,old_code=@c,nickname=@k,country=@co,country_code=@cc,governorate=@g,tax_id=@t,address=@a,phone=@p,notes=@o,active=@ac WHERE id=@i AND kind='export'", ("n", n), ("c", code), ("k", nk), ("co", co), ("cc", cc), ("g", T(v("city"))), ("t", T(v("tax_id"))), ("a", T(v("address"))), ("p", T(v("phone"))), ("o", T(v("notes"))), ("ac", active), ("i", id)); CustDiff(s, snap, CustSnap(s, new[] { id }), user); s.Commit(); Audit("حفظ وكيل تصدير", $"{code} — {n}", co, user); return id;
         }
-        public static int SetActive(IEnumerable<long> ids, bool on, string user) { int n = Set("customers", ids, "kind='export'", "active=@a", ("a", on)); Audit(on ? "تنشيط وكيل تصدير" : "تعطيل وكيل تصدير", $"{n} وكيل", "", user); return n; }
+        public static int SetActive(IEnumerable<long> ids, bool on, string user) { int n = CSet(ids, "kind='export'", "active=@a", user, ("a", on)); Audit(on ? "تنشيط وكيل تصدير" : "تعطيل وكيل تصدير", $"{n} وكيل", "", user); return n; }
         public static ImpResult ImportAgents(string path, bool apply)
         {
-            var o = new ImpResult(); using var s = new Sess(true); var have = new Dictionary<string, long>(); foreach (var (c, i) in s.All("SELECT old_code,id FROM customers WHERE kind='export'", r => (r.Str(0), r.Lng(1)))) have[c] = i;
+            var o = new ImpResult(); using var s = new Sess(true); var have = new Dictionary<string, long>(); var snap = apply ? CustSnap(s) : new(); foreach (var (c, i) in s.All("SELECT old_code,id FROM customers WHERE kind='export'", r => (r.Str(0), r.Lng(1)))) have[c] = i;
             foreach (var r in ReadRows(path, AgentHead))
             {
                 string n = r.T("اسم العميل / الشركة", "اسم العميل", "الاسم"), code = r.T("الكود").TrimStart('#'), co = r.T("الدولة"); if (n == "" && code == "") continue; if (n == "") { o.Errors.Add($"سطر {r.N}: الاسم فاضي"); continue; } if (co == "") { o.Errors.Add($"سطر {r.N}: الدولة فاضية ({n})"); continue; } long id = 0; bool old = code != "" && have.TryGetValue(code, out id); string st = r.T("الحالة");
@@ -177,7 +178,7 @@ public static partial class Fin
                 if (old) { foreach (var (c, v) in new[] { ("name", n), ("nickname", nk), ("country", co), ("country_code", cc), ("governorate", ci), ("tax_id", tx), ("address", ad), ("phone", ph), ("notes", nt) }) if (v != "" || c == "notes") s.Exec($"UPDATE customers SET {c}=@v WHERE id=@i", ("v", v), ("i", id)); if (st != "") s.Exec("UPDATE customers SET active=@a WHERE id=@i", ("a", st != "معطل"), ("i", id)); }
                 else { if (code == "") code = NextAgent(s); have[code] = s.Insert("customers", CIns(n, tx, "F", "", ci, ad, ph, nt, st != "معطل", 0, nk, code, "", "export", co, cc)); }
             }
-            if (apply) s.Commit(); return o;
+            if (apply) { CustDiff(s, snap, CustSnap(s), Session.Name); s.Commit(); } return o;
         }
 
         // ------------------------------------------------------------------ سعر الدولار

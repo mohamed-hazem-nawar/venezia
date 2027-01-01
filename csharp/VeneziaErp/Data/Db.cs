@@ -48,7 +48,13 @@ public static class Db
         return c;
     }
 
-    public static void Init()
+    public static void Init() { InitTables(); FixNames(); }
+    /// <summary>أسماء مؤثرات كانت مكتوبة غلط (موافقة المستخدم 1-1-2027) — بتتصلّح في المتسجل كمان.</summary>
+    static void FixNames()
+    {
+        try { using var c = Open(); foreach (var (a, b) in new[] { ("بدل إصابي", "بدل إصابة"), ("يوم مجموعة الأجر", "يوم مدفوع الأجر") }) { using var q = c.CreateCommand(); q.CommandText = $"UPDATE employee_effects SET effect=N'{b}' WHERE effect=N'{a}'"; if (!_cfg.IsMssql) q.CommandText = q.CommandText.Replace("N'", "'"); q.ExecuteNonQuery(); } } catch (DbException) { }
+    }
+    static void InitTables()
     {
         if (_cfg.IsMssql) { InitMssql(); return; }
         using var c = Open();
@@ -188,6 +194,20 @@ public static class Db
         yield return @"CREATE TABLE IF NOT EXISTS item_changes(
             id INTEGER PRIMARY KEY, at TEXT, item_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '', side TEXT DEFAULT '', action TEXT DEFAULT '',
             field TEXT DEFAULT '', old_value TEXT DEFAULT '', new_value TEXT DEFAULT '', user TEXT DEFAULT '');";
+        yield return @"CREATE TABLE IF NOT EXISTS customer_changes(
+            id INTEGER PRIMARY KEY, at TEXT, customer_id INTEGER, name TEXT DEFAULT '', action TEXT DEFAULT '', field TEXT DEFAULT '',
+            old_value TEXT DEFAULT '', new_value TEXT DEFAULT '', user TEXT DEFAULT '');";
+        yield return @"CREATE TABLE IF NOT EXISTS purchase_requests(
+            id INTEGER PRIMARY KEY, number TEXT UNIQUE, date TEXT, dept TEXT DEFAULT '', requester TEXT DEFAULT '', wh TEXT DEFAULT '', notes TEXT DEFAULT '',
+            status TEXT DEFAULT '', done_ref TEXT DEFAULT '', reason TEXT DEFAULT '', user TEXT DEFAULT '', at TEXT);";
+        yield return @"CREATE TABLE IF NOT EXISTS purchase_request_lines(
+            id INTEGER PRIMARY KEY, request_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '', unit TEXT DEFAULT '', stock REAL DEFAULT 0, qty REAL DEFAULT 0, notes TEXT DEFAULT '');";
+        yield return @"CREATE TABLE IF NOT EXISTS paytax_lines(
+            id INTEGER PRIMARY KEY, year INTEGER, month INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '', national_id TEXT DEFAULT '', mobile TEXT DEFAULT '', ins_job TEXT DEFAULT '',
+            company TEXT DEFAULT '', ins_no TEXT DEFAULT '', ins_date TEXT DEFAULT '', base REAL DEFAULT 0, allowances REAL DEFAULT 0, increments REAL DEFAULT 0, emp_share REAL DEFAULT 0,
+            exemption REAL DEFAULT 0, manual INTEGER DEFAULT 0, by_user TEXT DEFAULT '', at TEXT, UNIQUE(year,month,code));";
+        yield return @"CREATE TABLE IF NOT EXISTS daily_balances(
+            id INTEGER PRIMARY KEY, date TEXT, warehouse_id INTEGER, item_id INTEGER, boxes REAL DEFAULT 0, qty REAL DEFAULT 0, by_user TEXT DEFAULT '', at TEXT, UNIQUE(date,warehouse_id,item_id));";
         yield return @"CREATE TABLE IF NOT EXISTS qty_requests(
             id INTEGER PRIMARY KEY, at TEXT, delivery_id INTEGER, delivery_line_id INTEGER, code TEXT DEFAULT '', name TEXT DEFAULT '',
             old_boxes REAL DEFAULT 0, new_boxes REAL DEFAULT 0, reason TEXT DEFAULT '', user TEXT DEFAULT '', status TEXT DEFAULT '', decided_by TEXT DEFAULT '', decided_at TEXT,

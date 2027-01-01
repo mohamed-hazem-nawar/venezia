@@ -10,7 +10,7 @@ namespace VeneziaErp;
 /// <summary>الضرائب — نقل eta_page.py و eta_accounts_page.py.</summary>
 public partial class MainWindow
 {
-    List<(string Name, string[] Perms, Func<Control> Build)> TaxScreens() => new() { ("الفواتير الإلكترونية", new[] { "inv_view", "inv_edit" }, EtaScreen), ("حسابات الضرائب", new[] { "settings" }, TaxAccounts) };
+    List<(string Name, string[] Perms, Func<Control> Build)> TaxScreens() => new() { ("الفواتير الإلكترونية", new[] { "inv_view", "inv_edit" }, EtaScreen), ("ملف ضريبة المرتبات", new[] { "settings", "reports" }, PayTaxPage), ("حسابات الضرائب", new[] { "settings" }, TaxAccounts) };
     static string EnvAr(string e) => e switch { "prod" => "فعلي", "preprod" => "تجريبي", _ => e };
     static List<string> Comps() { try { return Eta.Companies(); } catch (FinError) { return new(); } }
 

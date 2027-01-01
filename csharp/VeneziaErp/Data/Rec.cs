@@ -166,7 +166,7 @@ public static partial class Fin
                 if (diff.Count == 0) return 0; if (table == "employee_shift_days") { set.Add(("modified_by", user)); set.Add(("modified_at", DateTime.Now)); }
                 if (table is "employee_shift_days" or "employee_effects" && s.Num($"SELECT COUNT(*) FROM {table} WHERE employee_id=@e AND date=@d AND id<>@i", ("e", o["employee_id"]), ("d", o["date"]), ("i", id)) > 0) throw new FinError("الموظف متسجّل له سجل تاني في نفس اليوم");
                 if (table is "customers" or "items" or "suppliers" or "users" or "account_nodes" or "equipment" or "spare_suppliers" or "contractors" or "stations" && set.Any(x => x.Item1 == "active" && x.Item2 is true)) Trash.Close(s, table, id);
-                var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null; s.Exec($"UPDATE {T(table)} SET {string.Join(",", set.Select(x => $"[{x.Item1}]=@{x.Item1}"))} WHERE id=@id_", set.Append(("id_", id)).ToArray()); if (isn != null) Sa.ItemDiff(s, isn, Sa.ItemSnap(s, new[] { id }), user); (_, kind, title) = Head(s, table, o); s.Commit();
+                var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null; var csn = table == "customers" ? Sa.CustSnap(s, new[] { id }) : null; s.Exec($"UPDATE {T(table)} SET {string.Join(",", set.Select(x => $"[{x.Item1}]=@{x.Item1}"))} WHERE id=@id_", set.Append(("id_", id)).ToArray()); if (isn != null) Sa.ItemDiff(s, isn, Sa.ItemSnap(s, new[] { id }), user); if (csn != null) Sa.CustDiff(s, csn, Sa.CustSnap(s, new[] { id }), user); (_, kind, title) = Head(s, table, o); s.Commit();
             }
             Audit("تعديل سجل", $"{kind}: {title}", string.Join(" | ", diff), user); return diff.Count;
         }
@@ -180,7 +180,7 @@ public static partial class Fin
             {
                 var o = Get(s, table, id); if (NoRemove(s, table, o) is { Length: > 0 } no) throw new FinError(no); g = Tables[table].Group; v = VerbOf(table, o); string sec; (sec, kind, title) = Head(s, table, o); bool draft = Draft(o); if (g == 3 && !draft && reason == "") throw new FinError("اكتب السبب"); string why = Cut($"{reason} — {user} {DateTime.Now:yyyy-MM-dd HH:mm}", 200);
                 void Delete(params (string, string)[] lines) { Trash.Deleted(s, sec, kind, title, table, id, user, lines); foreach (var (t, fk) in lines) s.Exec($"DELETE FROM {T(t)} WHERE {fk}=@i", ("i", id)); s.Exec($"DELETE FROM {T(table)} WHERE id=@i", ("i", id)); s.Exec("UPDATE trash SET reason=@r WHERE table_name=@t AND row_id=@i AND restored_at IS NULL", ("r", Cut(reason, 300)), ("t", table), ("i", id)); }
-                bool own = true; var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null;
+                bool own = true; var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null; var csn = table == "customers" ? Sa.CustSnap(s, new[] { id }) : null;
                 switch (table)
                 {
                     case "payments": case "expenses": case "purchases": case "fixed_assets": own = false; break;      // ليهم دوال كاملة فوق
@@ -197,7 +197,7 @@ public static partial class Fin
                     case "employees": Trash.Hidden(s, Trash.Stop, sec, kind, title, table, id, "status", o.S("status"), reason, user); s.Exec("UPDATE employees SET status=@s" + (reason != "" ? ", status_note=@n" : "") + " WHERE id=@i", ("s", "suspended_final"), ("n", Cut(reason, 200)), ("i", id)); break;
                     default: if (g == 2) { Trash.Hidden(s, Trash.Stop, sec, kind, title, table, id, "active", true, reason, user); s.Exec($"UPDATE {T(table)} SET active=0 WHERE id=@i", ("i", id)); } else Delete(); break;
                 }
-                if (isn != null) Sa.ItemDiff(s, isn, Sa.ItemSnap(s, new[] { id }), user);
+                if (isn != null) Sa.ItemDiff(s, isn, Sa.ItemSnap(s, new[] { id }), user); if (csn != null) Sa.CustDiff(s, csn, Sa.CustSnap(s, new[] { id }), user);
                 if (own) s.Commit();
                 if (!own) { s.Dispose(); _ = table switch { "payments" => CancelPayment(id, reason, user), "expenses" => SoftDeleteExpense(id, reason, user), "purchases" => CancelPurchase(id, reason, user), _ => DisposeAsset(id, reason, user) }; }
             }

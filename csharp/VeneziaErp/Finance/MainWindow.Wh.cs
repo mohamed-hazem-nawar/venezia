@@ -13,7 +13,7 @@ public partial class MainWindow
     static readonly (string Key, string Name)[] WhTabs_ = { ("dash", "لوحة المخزن"), ("in", "إذون الإضافة"), ("out", "إذون الصرف"), ("day", "إخطار حركة الصنف لليوم"), ("card", "كارتة الصنف (Bin Card)"), ("bal", "أرصدة وجرد المخزن"), ("log", "سجل الرقابة والتدقيق"), ("grp", "تقرير الأقسام") };
     static readonly (string Key, string Name)[] WhSpare = { ("custody", "إذون صرف العهد الشخصية"), ("equipment", "المعدات والكبّات"), ("spare_suppliers", "موردي قطع الغيار"), ("contractors", "دليل غير المعيّنين والمقاولين") };
     readonly Dictionary<string, string> _whTab = new();
-    List<(string Name, string[] Perms, Func<Control> Build)> WhScreens() => Scr(("صرف وتسليم المبيعات", StorePage)).Concat(Wh.Kinds.Select(k => (k.Name, new[] { "warehouses" }, (Func<Control>)(() => WhPage(k.Kind))))).Append(("تحويل بين المخازن", new[] { "warehouses", "transfer_request" }, (Func<Control>)WhTransferPage)).Append(("إدارة المخازن", new[] { "warehouses" }, (Func<Control>)WhManagePage)).ToList();
+    List<(string Name, string[] Perms, Func<Control> Build)> WhScreens() => Scr(("صرف وتسليم المبيعات", StorePage)).Concat(Wh.Kinds.Select(k => (k.Name, new[] { "warehouses" }, (Func<Control>)(() => WhPage(k.Kind))))).Append(("طلبات الشراء", new[] { "warehouses", "reports", "settings" }, (Func<Control>)PurReqPage)).Append(("تحويل بين المخازن", new[] { "warehouses", "transfer_request" }, (Func<Control>)WhTransferPage)).Append(("إدارة المخازن", new[] { "warehouses" }, (Func<Control>)WhManagePage)).ToList();
 
     // ======================= إدارة المخازن (نقل WarehousesPage من البايثون) =======================
     Control WhManagePage()
@@ -55,12 +55,13 @@ public partial class MainWindow
         p.Reload = () => { var r = Wh.Transfers(p.Query); p.Fill(b, r); int w = Fin.Tr.Log().Count(x => x.S("status") == Fin.Tr.Wait); Ui.Kpis(p.Kpi, ("عدد الحركات (آخر 300)", $"{r.Count:N0}", Primary), ("طلبات مستنية موافقة", $"{w:N0}", "#D97706")); };
         p.Reload(); return p;
     }
-    public string[] WhTabNames(string kind) => WhTabs_.Concat(kind == "spare" ? WhSpare : Array.Empty<(string, string)>()).Select(t => t.Item2).ToArray();
-    public void WhGo(string kind, string tabName) { _whTab[kind] = WhTabs_.Concat(WhSpare).First(t => t.Name == tabName).Key; ShowScreen(_activeScreen); }
+    static readonly (string Key, string Name)[] WhFin = { ("internal", "صرف وإضافة داخلي (شنفرة)"), ("stmt", "بيان بالمتر (مقاس × فرز)") }; static (string Key, string Name)[] WhTabsOf(string kind) => WhTabs_.Append(("daily", "الأرصدة اليومية")).Concat(kind == "spare" ? WhSpare : kind is "finished" or "export" ? WhFin : Array.Empty<(string, string)>()).ToArray();
+    public string[] WhTabNames(string kind) => WhTabsOf(kind).Select(t => t.Name).ToArray();
+    public void WhGo(string kind, string tabName) { _whTab[kind] = WhTabsOf(kind).First(t => t.Name == tabName).Key; ShowScreen(_activeScreen); }
 
     Control WhPage(string kind)
     {
-        var tabs = WhTabs_.Concat(kind == "spare" ? WhSpare : Array.Empty<(string, string)>()).ToArray(); string tab = _whTab.GetValueOrDefault(kind, "dash"); string name = Wh.Kinds.First(k => k.Kind == kind).Name, un = Wh.Unit(kind); long wid = Wh.Id(kind); bool fin = kind is "finished" or "export", ed = Session.Has("warehouses"); if (wid == 0) return Ui.Text("المخزن ده لسه مش متعرّف في قاعدة البيانات", 15, Red, true);
+        var tabs = WhTabsOf(kind); string tab = _whTab.GetValueOrDefault(kind, "dash"); string name = Wh.Kinds.First(k => k.Kind == kind).Name, un = Wh.Unit(kind); long wid = Wh.Id(kind); bool fin = kind is "finished" or "export", ed = Session.Has("warehouses"); if (wid == 0) return Ui.Text("المخزن ده لسه مش متعرّف في قاعدة البيانات", 15, Red, true);
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) }; foreach (var (k, n) in tabs) { var b = Ui.Btn(n, k == tab ? "primary" : "", () => { _whTab[kind] = k; ShowScreen(_activeScreen); }); b.FontSize = 12.5; b.Padding = new Thickness(11, 6); bar.Children.Add(b); }
         var p = WhTab(kind, tab, name, un, wid, fin, ed, tabs.First(t => t.Item1 == tab).Item2); p.TopBar(bar); return p;
     }
@@ -69,7 +70,7 @@ public partial class MainWindow
 
     FinPage WhTab(string kind, string tab, string name, string un, long wid, bool fin, bool ed, string tname)
     {
-        FinPage? p = null; string exp = $"{tname} — {name}";
+        FinPage? p = null; string exp = $"{tname} — {name}"; if (tab == "internal") return WhInternal(name, wid, ed, exp); if (tab == "daily") return WhDaily(name, wid, un, fin, ed, exp); if (tab == "stmt") return WhStatement(name, wid, exp);
         if (tab == "dash")
         {
             p = new FinPage(this, name, "لوحة المخزن — نظرة سريعة على الأصناف والكميات وحركة اليوم", Primary, exp, Ref(() => p)); var k2 = new Grid { Margin = new Thickness(0, 4, 0, 0) }; p.Root.Children.Add(k2);

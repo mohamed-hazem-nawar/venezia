@@ -1129,6 +1129,95 @@ CREATE TABLE item_changes (
 );
 
 --GO--
+IF OBJECT_ID(N'customer_changes', N'U') IS NULL
+CREATE TABLE customer_changes (
+	id INTEGER NOT NULL IDENTITY, 
+	at DATETIME NOT NULL, 
+	customer_id INTEGER NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	action NVARCHAR(20) NOT NULL, 
+	field NVARCHAR(40) NOT NULL, 
+	old_value NVARCHAR(300) NOT NULL, 
+	new_value NVARCHAR(300) NOT NULL, 
+	[user] NVARCHAR(60) NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
+IF OBJECT_ID(N'purchase_requests', N'U') IS NULL
+CREATE TABLE purchase_requests (
+	id INTEGER NOT NULL IDENTITY, 
+	number NVARCHAR(30) NOT NULL, 
+	date DATE NOT NULL, 
+	dept NVARCHAR(100) NOT NULL, 
+	requester NVARCHAR(100) NOT NULL, 
+	wh NVARCHAR(80) NOT NULL, 
+	notes NVARCHAR(300) NOT NULL, 
+	status NVARCHAR(20) NOT NULL, 
+	done_ref NVARCHAR(60) NOT NULL, 
+	reason NVARCHAR(200) NOT NULL, 
+	[user] NVARCHAR(60) NOT NULL, 
+	at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (number)
+);
+
+--GO--
+IF OBJECT_ID(N'purchase_request_lines', N'U') IS NULL
+CREATE TABLE purchase_request_lines (
+	id INTEGER NOT NULL IDENTITY, 
+	request_id INTEGER NOT NULL, 
+	code NVARCHAR(40) NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	unit NVARCHAR(30) NOT NULL, 
+	stock FLOAT NOT NULL, 
+	qty FLOAT NOT NULL, 
+	notes NVARCHAR(200) NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+--GO--
+IF OBJECT_ID(N'paytax_lines', N'U') IS NULL
+CREATE TABLE paytax_lines (
+	id INTEGER NOT NULL IDENTITY, 
+	year INTEGER NOT NULL, 
+	month INTEGER NOT NULL, 
+	code NVARCHAR(30) NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	national_id NVARCHAR(20) NOT NULL, 
+	mobile NVARCHAR(20) NOT NULL, 
+	ins_job NVARCHAR(150) NOT NULL, 
+	company NVARCHAR(150) NOT NULL, 
+	ins_no NVARCHAR(20) NOT NULL, 
+	ins_date NVARCHAR(10) NOT NULL, 
+	base FLOAT NOT NULL, 
+	allowances FLOAT NOT NULL, 
+	increments FLOAT NOT NULL, 
+	emp_share FLOAT NOT NULL, 
+	exemption FLOAT NOT NULL, 
+	manual BIT NOT NULL, 
+	by_user NVARCHAR(60) NOT NULL, 
+	at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (year, month, code)
+);
+
+--GO--
+IF OBJECT_ID(N'daily_balances', N'U') IS NULL
+CREATE TABLE daily_balances (
+	id INTEGER NOT NULL IDENTITY, 
+	date DATE NOT NULL, 
+	warehouse_id INTEGER NOT NULL, 
+	item_id INTEGER NOT NULL, 
+	boxes FLOAT NOT NULL, 
+	qty FLOAT NOT NULL, 
+	by_user NVARCHAR(60) NOT NULL, 
+	at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (date, warehouse_id, item_id)
+);
+
+--GO--
 IF OBJECT_ID(N'price_log', N'U') IS NULL
 CREATE TABLE price_log (
 	id INTEGER NOT NULL IDENTITY, 

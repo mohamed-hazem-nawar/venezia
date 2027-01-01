@@ -38,6 +38,7 @@
     <EmbeddedResource Include="assets\schema_mssql.sql" />
     <EmbeddedResource Include="assets\gs1_products.tsv" LogicalName="gs1_products.tsv" />
     <EmbeddedResource Include="assets\records.json" />
+    <EmbeddedResource Include="assets\paytax_cols.json" LogicalName="paytax_cols.json" />
     <EmbeddedResource Include="assets\perms.json" LogicalName="perms.json" />
     <!-- مستندات الشؤون (مولّدة من قوالب البايثون) -->
     <EmbeddedResource Include="assets\hr\*.html" LogicalName="hr.%(Filename)%(Extension)" />

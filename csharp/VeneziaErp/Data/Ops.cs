@@ -20,7 +20,7 @@ public static partial class Fin
     static double Pos(double v, string what = "الرقم") => v < 0 || double.IsNaN(v) ? throw new FinError($"{what} ماينفعش بالسالب") : v;
 
     // =================================================================== المخازن
-    public static class Wh
+    public static partial class Wh
     {
         public static readonly (string Kind, string Name, string Unit)[] Kinds = { ("finished", "مخزن الإنتاج التام", "كرتونة"), ("export", "مخزن التصدير", "كرتونة"), ("spare", "مخزن قطع الغيار", "عدد"), ("carton", "مخزن الكرتون", "كرتونة"), ("packaging", "مخزن مهمات التعبئة والتغليف", "وحدة"), ("raw", "مخزن المواد الخام", "طن/كجم"), ("oils", "مخزن الزيوت والشحومات", "لتر/عدد") };
         public static string Unit(string kind) => Kinds.FirstOrDefault(k => k.Kind == kind).Unit ?? "وحدة";
@@ -249,7 +249,7 @@ public static partial class Fin
         internal static double AvgOf(Sess s, long item, long wid) { double bal = 0, avg = 0; foreach (var (q, c) in s.All("SELECT qty,unit_cost FROM stock_moves WHERE warehouse_id=@w AND item_id=@i ORDER BY date,id", r => (r.IsDBNull(0) ? 0 : r.Dbl(0), r.IsDBNull(1) ? 0 : r.Dbl(1)), ("w", wid), ("i", item))) if (q > 0) (bal, avg, _) = Step(bal, avg, q, c); else bal += q; return R4(avg); }
         /// <summary>منصرف فعلي للإنتاج/الأقسام — مش تحويل ولا جرد ولا إلغاء مشتريات (زي الأستاذ).</summary>
         static bool IsIssue(string kind) => !new[] { "تحويل", "تسوية", "جرد", "مشتريات" }.Any(kind.Contains);
-        static readonly string[] NotProduction = { "أول المدة", "افتتاحي", "إلغاء", "استرجاع", "مرتجع", "تسوية", "جرد", "تحويل", "مشتريات" };
+        static readonly string[] NotProduction = { "أول المدة", "افتتاحي", "إلغاء", "استرجاع", "مرتجع", "تسوية", "جرد", "تحويل", "مشتريات", "داخلي" }; internal static bool NotProd(string kind) => NotProduction.Any(kind.Contains);
         static List<Row> Moves(string sec, long item = 0)
         {
             using var s = new Sess(); var l = Rs(s, "id:i item:i date:d qty:n cost:n kind notes ref supplier code name size grp", "SELECT m.id,m.item_id,m.date,m.qty,m.unit_cost,m.kind,m.notes,m.ref_no,m.supplier,i.code,i.name,i.size,i.kind FROM stock_moves m JOIN items i ON i.id=m.item_id WHERE m.warehouse_id=@w" + (item != 0 ? " AND m.item_id=@i" : "") + " ORDER BY m.item_id,m.date,m.id", ("w", Wh.Id(Kind(sec))), ("i", item));

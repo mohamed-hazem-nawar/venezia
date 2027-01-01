@@ -401,6 +401,9 @@ public static partial class Fin
         public static DateOnly? NidBirth(string n) { n = T(n); if (n.Length < 7 || !n[..7].All(char.IsAsciiDigit)) return null; int c = n[0] switch { '2' => 1900, '3' => 2000, '4' => 2100, _ => 0 }; if (c == 0) return null; try { return new DateOnly(c + int.Parse(n[1..3]), int.Parse(n[3..5]), int.Parse(n[5..7])); } catch (ArgumentOutOfRangeException) { return null; } }
         public static int? NidAge(string n) => NidBirth(n) is { } b ? (int)Math.Floor((Today.DayNumber - b.DayNumber) / 365.0) : null; public static string NidGender(string n) { n = T(n); return n.Length >= 13 && char.IsAsciiDigit(n[12]) ? (n[12] - '0') % 2 == 1 ? "ذكر" : "أنثى" : ""; }
         /// <summary>_parse_egy_nid: 14 رقم بس — السن بالميلاد الفعلي.</summary>
+        /// <summary>تاريخ المعاش من الرقم القومي بالسن القانوني (بيزيد تدريجيًا).</summary>
+        static int Legal(DateOnly d) { int a = 60; foreach (var (y, x) in new[] { (2032, 61), (2034, 62), (2036, 63), (2038, 64), (2040, 65) }) if (d >= new DateOnly(y, 7, 1)) a = x; return a; }
+        public static DateOnly? PensionOn(string nid) { if (NidBirth(T(nid)) is not { } b) return null; for (int a = 60; a < 66; a++) { var d = new DateOnly(b.Year + a, b.Month, Math.Min(b.Day, 28)); if (a >= Legal(d)) return d; } return new DateOnly(b.Year + 65, b.Month, Math.Min(b.Day, 28)); }
         public static (DateOnly? B, string G, int? Age) Nid(string n) { n = T(n); if (n.Length != 14 || !n.All(char.IsAsciiDigit) || n[0] is not ('2' or '3') || NidBirth(n) is not { } b) return (null, "", null); var t = Today; return (b, NidGender(n), t.Year - b.Year - ((t.Month, t.Day).CompareTo((b.Month, b.Day)) < 0 ? 1 : 0)); }
         public static double? Service(DateOnly? h) => h == null ? null : R1((Today.DayNumber - h.Value.DayNumber) / 365.25);
         public static List<Row> YearBalances(string scope, string v, int y)
@@ -442,7 +445,7 @@ public static partial class Fin
         static bool MobOk(string m) { m = NormMobile(m); return m.Length == 11 && m.StartsWith("01"); }
         public static (List<Row> Pension, List<Row> Missing, List<Row> Contracts, List<Row> Cards, List<Row> Absence) Alerts(string factory)
         {
-            using var s = new Sess(); var p = new List<Row>(); var ms = new List<Row>(); var ct = new List<Row>(); var emps = Emps(s, "status=@s", ("s", "active")).Where(e => Fac(e, factory)).ToList(); Row B(Row e) => new() { ["id"] = e["id"], ["code"] = e["code"], ["name"] = e["name"], ["dept"] = e["form_emp"], ["factory"] = e["factory"] }; int Legal(DateOnly d) { int a = 60; foreach (var (y, x) in new[] { (2032, 61), (2034, 62), (2036, 63), (2038, 64), (2040, 65) }) if (d >= new DateOnly(y, 7, 1)) a = x; return a; }
+            using var s = new Sess(); var p = new List<Row>(); var ms = new List<Row>(); var ct = new List<Row>(); var emps = Emps(s, "status=@s", ("s", "active")).Where(e => Fac(e, factory)).ToList(); Row B(Row e) => new() { ["id"] = e["id"], ["code"] = e["code"], ["name"] = e["name"], ["dept"] = e["form_emp"], ["factory"] = e["factory"] }; 
             foreach (var e in emps)
             {
                 if (NidBirth(e.S("national_id")) is { } b && NidAge(e.S("national_id")) is { } age && age <= 75) { int pa = 65; DateOnly pd = new(b.Year + 65, b.Month, Math.Min(b.Day, 28)); for (int a = 60; a < 66; a++) { var d = new DateOnly(b.Year + a, b.Month, Math.Min(b.Day, 28)); if (a >= Legal(d)) { pa = a; pd = d; break; } } if (pd.DayNumber - Today.DayNumber <= 365) { var r = B(e); r["age"] = (long)age; r["pension_age"] = (long)pa; r["retire_on"] = pd; r["over"] = pd < Today; p.Add(r); } }
