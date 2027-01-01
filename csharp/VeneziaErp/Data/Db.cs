@@ -66,7 +66,7 @@ public static class Db
     /// إنشاء الجداول في SQL Server لو مش موجودة — من نص مولّد من models.py (نفس سكيمة الويب بالظبط).
     /// السي شارب مستقل بذاته: لو اشتغل لوحده يعمل الجداول، ولو مع الويب الاتنين على نفس الجداول (IF NOT EXISTS).
     /// </summary>
-    static readonly (string T, string C)[] NewCols = { ("routing_lines", "est_notes"), ("employees", "notes") };
+    static readonly (string T, string C)[] NewCols = { ("routing_lines", "est_notes"), ("employees", "notes"), ("eta_send_log", "customer"), ("eta_send_log", "uuid"), ("eta_send_log", "file_name"), ("eta_send_log", "by_user"), ("eta_send_log", "err"), ("eta_send_log", "company") };
     static void InitMssql()
     {
         using var c = Open();

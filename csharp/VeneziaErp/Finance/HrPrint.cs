@@ -36,10 +36,10 @@ public static class HrPrint
     }
     static string Mob(Row e) => e.S("mobile") != "" ? e.S("mobile") : e.S("phone");
     /// <summary>أرقام الشهادة الحكومية: الإجمالي / الضريبة الفعلية / الصافي.</summary>
-    public static (double Gross, double Tax, double Net) GovSums(Dictionary<string, double> v) { double V(string k) => v.GetValueOrDefault(k); double g = V("shamel") + V("adaa") + V("tamayoz") + V("arbah"), t = V("deductions") - V("ins_emp") - V("zamala") - V("prev_period"); return (g, t, g - V("ins_emp") - t - V("zamala") - V("prev_period")); }
+    public static (double Gross, double Tax, double Net) GovSums(Dictionary<string, double> v) { double V(string k) => v.GetValueOrDefault(k); double g = V("shamel") + V("adaa") + V("tamayoz") + V("arbah"), t = V("gov_tax"); return (g, t, g - V("ins_emp") - t - V("zamala") - V("prev_period")); }
     public static string Gov(long id, string dest, string addr)
     {
-        var (e, v, _) = Fin.Hd.IncomeOne(id); double V(string k) => v.GetValueOrDefault(k); var (g, tax, net) = GovSums(v); var (_, sex, age) = Fin.Hd.Nid(e.S("national_id"));
+        var (e, v0, _) = Fin.Hd.IncomeOne(id); var v = Fin.Hd.GovVals(v0); double V(string k) => v.GetValueOrDefault(k); var (g, tax, net) = GovSums(v); var (_, sex, age) = Fin.Hd.Nid(e.S("national_id"));
         string R(string l, double x, bool b = false) { string st = b ? "font-weight:bold;background:#FBF6EC" : ""; return $"<tr><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:right;{st}'>{l}</td><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:center;width:36%;{st}'>{M(x)}</td></tr>"; }
         return Save($"شهادة مرتب {e.S("code")}", Tpl("gov", E(e.S("code")), E(e.S("name")), "مدينة 6 أكتوبر - المنطقة الصناعية الرابعة - قطعة 69-70", "10066", "200315234", E(e.S("insurance_job") != "" ? e.S("insurance_job") : e.S("job")), E(e.S("form_emp")), E(e.S("insurance_no")), E(e.S("national_id")), D(e.Dt("hire_date")), E(Mob(e)), sex == "أنثى" ? "👩" : "👨", sex, age?.ToString() ?? "",
             R("الشامل", V("shamel")), R("الأداء + بدلات", V("adaa") + V("tamayoz")), R("حافز + انتظام + أرباح", V("arbah")), R("إجمالي الدخل", g, true), "<tr><td colspan='2' style='background:#C79A3A;color:#fff;font-weight:bold;text-align:center;padding:5px'>يخصم منه</td></tr>", R("حصة تأمين العامل", V("ins_emp")), R("ضرائب مستحقة", tax), R("صندوق زمالة", V("zamala")), R("مدة سابقة", V("prev_period")), R("صافي الأجر المنصرف", net, true),

@@ -110,8 +110,21 @@ public static partial class Fin
             foreach (var r in l) { var i = by[r.Id]; foreach (var h in i.Cols) if (!hd.ContainsKey(h)) { hd[h] = ++lc; ws.Cell(1, lc).Value = h; } void P(int k, string v) => ws.Cell(i.Row, hd[i.Cols[k]]).Value = v; P(0, r.Status); if (r.Uuid != "") P(1, r.Uuid); if (r.Sub != "") P(2, r.Sub); P(3, r.Err); } SaveWb(wb, path);
         }
         /// <summary>سجل الإرسال الموحّد (record_eta_sent) — إعادة الإرسال ماتتعدّش مرتين.</summary>
-        public static void Record(IEnumerable<(string No, string Kind, decimal Total, string Status)> l, string env)
-        { using var s = new Sess(true); var now = DateTime.Now; foreach (var x in l) { if (x.Status is not ("Submitted" or "Valid")) continue; if (s.Exec("UPDATE eta_send_log SET status=@s,sent_at=@a,day=@d,source=@c,kind=@k,total=@t WHERE number=@n AND env=@e", ("s", x.Status), ("a", now), ("d", DateOnly.FromDateTime(now)), ("c", "excel"), ("k", x.Kind), ("t", (double)x.Total), ("n", x.No), ("e", env)) == 0) s.Insert("eta_send_log", ("number", x.No), ("kind", x.Kind), ("env", env), ("status", x.Status), ("total", (double)x.Total), ("source", "excel"), ("sent_at", now), ("day", DateOnly.FromDateTime(now))); } s.Commit(); }
+        /// sent = إرسال جديد (بيتسجّل يومه وساعته ومين)، وتحديث الحالة بعدين مايغيرش يوم الإرسال.
+        public static void Record(IEnumerable<(XInv I, Rs_ R)> l, Acc a, string user, bool sent)
+        {
+            static string C(string v) => v.Length > 190 ? v[..190] : v; using var s = new Sess(true); var now = DateTime.Now; foreach (var (i, r) in l)
+            {
+                var up = new List<(string, object?)> { ("st", r.Status), ("er", C(r.Err)), ("k", i.Kind), ("t", (double)i.Total), ("n", i.Id), ("e", a.Env), ("c", C(i.Customer)), ("u", r.Uuid != "" ? r.Uuid : i.Uuid) }; string q = "UPDATE eta_send_log SET status=@st,err=@er,kind=@k,total=@t,customer=@c,uuid=@u"; if (sent) { q += ",sent_at=@a,day=@d,source=@so,file_name=@f,by_user=@b,company=@co"; up.AddRange(new (string, object?)[] { ("a", now), ("d", DateOnly.FromDateTime(now)), ("so", "excel"), ("f", C(Path.GetFileName(i.Src))), ("b", user), ("co", C(a.Name)) }); }
+                if (s.Exec(q + " WHERE number=@n AND env=@e", up.ToArray()) == 0) s.Insert("eta_send_log", ("number", i.Id), ("kind", i.Kind), ("env", a.Env), ("status", r.Status), ("total", (double)i.Total), ("source", "excel"), ("sent_at", now), ("day", DateOnly.FromDateTime(now)), ("customer", C(i.Customer)), ("uuid", r.Uuid != "" ? r.Uuid : i.Uuid), ("file_name", C(Path.GetFileName(i.Src))), ("by_user", user), ("err", C(r.Err)), ("company", C(a.Name)));
+            } s.Commit();
+        }
+        /// <summary>سجل اللي اتبعت بتاريخ الإرسال: من ملف Excel ومن البرنامج.</summary>
+        public static List<Row> SentLog(DateOnly? d1, DateOnly? d2, string env, string kind, string q)
+        {
+            using var s = new Sess(); var l = Rs(s, "id:i number kind env status total:n source at:t day:d customer uuid file by err company icust iuuid", "SELECT g.id,g.number,g.kind,g.env,g.status,g.total,g.source,g.sent_at,g.day,g.customer,g.uuid,g.file_name,g.by_user,g.err,g.company,(SELECT MAX(c.name) FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.number=g.number AND g.source='app'),(SELECT MAX(i.eta_uuid) FROM invoices i WHERE i.number=g.number AND g.source='app') FROM eta_send_log g WHERE g.env=@e" + (d1 != null ? " AND g.day>=@a" : "") + (d2 != null ? " AND g.day<=@b" : "") + (kind != "" ? " AND g.kind=@k" : "") + " ORDER BY g.sent_at DESC,g.id DESC", ("e", env), ("a", d1), ("b", d2), ("k", kind));
+            foreach (var r in l) { if (r.S("customer") == "") r["customer"] = r.S("icust"); if (r.S("uuid") == "") r["uuid"] = r.S("iuuid"); } return l.Where(r => q == "" || (r.S("number") + " " + r.S("customer") + " " + r.S("uuid") + " " + r.S("file")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
         /// <summary>حفظ GS1: على الجهاز (بيتفتكر) + دليل الأصناف + شيت البنود في الملفات لو طلبت.</summary>
         public static int SaveGs1Xls(Dictionary<string, string> m, IEnumerable<string> files)
         {
