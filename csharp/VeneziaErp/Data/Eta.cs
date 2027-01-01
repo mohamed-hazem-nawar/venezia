@@ -135,7 +135,7 @@ public static partial class Fin
         static int PeBits(string p) { try { using var f = File.OpenRead(p); using var r = new BinaryReader(f); if (r.ReadUInt16() != 0x5A4D) return 0; f.Position = 0x3C; f.Position = r.ReadInt32(); if (r.ReadUInt32() != 0x4550) return 0; return r.ReadUInt16() switch { 0x14C => 32, 0x8664 or 0xAA64 => 64, _ => 0 }; } catch { return 0; } }
         static IEnumerable<string> Dirs()
         {
-            string win = Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows"; yield return Path.Combine(win, "System32"); yield return Path.Combine(win, "SysWOW64");
+            string win = Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows"; if (Me == 32 && Directory.Exists(Path.Combine(win, "Sysnative"))) yield return Path.Combine(win, "Sysnative"); yield return Path.Combine(win, "System32"); yield return Path.Combine(win, "SysWOW64");
             foreach (var v in new[] { "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432" }) if (Environment.GetEnvironmentVariable(v) is { Length: > 0 } b) foreach (var n in Vendors) { string root = Path.Combine(b, n); if (!Directory.Exists(root)) continue; yield return root; foreach (var d in Directory.EnumerateDirectories(root, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true })) yield return d; }
         }
         static (string Path, int Bits) Dll(string cfg)
