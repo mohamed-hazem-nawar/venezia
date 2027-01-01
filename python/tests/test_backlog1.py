@@ -66,3 +66,37 @@ def test_single_instance(tmp_path):
     r = subprocess.run([sys.executable, "-c", "import sys; from PySide6.QtCore import QCoreApplication; app=QCoreApplication([]); from sales.ui import single; print(single.first([]))"], cwd=root, env=env, capture_output=True, text=True, timeout=30)
     assert r.stdout.strip() == "False", r.stderr
     assert p.stdout.readline().strip() == "shown"; p.wait(20)
+
+
+def test_insurance_date(fresh, tmp_path):
+    import openpyxl
+    from sales import hr
+    db, url = fresh
+
+    def book(name, title, rows):
+        p = str(tmp_path / name); w = openpyxl.Workbook(); w.active.title = title
+        for r in rows: w.active.append(r)
+        w.save(p); return p
+    p = book("t.xlsx", "التسكين", [["الكود", "الاسم", "القسم", "تاريخ التعيين بالتأمينات", "تاريخ التعيين", "الرقم التأميني", "العنوان"], ["1", "أ ب ج د", "الصيانة", "02/01/2013", "03/02/2015", "77", "الجيزة"]])
+    assert hr.import_tasqeen(p) == (1, 0)
+    e = lambda: hr.get_employee(hr._emp_by_code("1"))
+    assert e()["insurance_date"] == dt.date(2013, 1, 2) and e()["hire_date"] == dt.date(2015, 2, 3) and e()["insurance_no"] == "77"
+    hr.import_tasqeen(book("t2.xlsx", "التسكين", [["الكود", "الاسم", "القسم"], ["1", "أ ب ج د", "الصيانة"]]))         # أعمدة ناقصة: المتسجل يفضل
+    assert e()["insurance_date"] == dt.date(2013, 1, 2) and e()["hire_date"] == dt.date(2015, 2, 3) and e()["address"] == "الجيزة"
+    r = hr.parse_import(book("e.xlsx", "x", [["كود الموظف", "اسم الموظف", "تاريخ التعيين القديم", "تاريخ التعيين", "تاريخ الالتحاق بالتأمينات"], ["2", "س", "01/01/2001", "05/04/2010", "20090807"], ["3", "ص", "", "", "كلام"]]), "employees")
+    assert r[0]["ok"] and not r[1]["ok"] and "مش تاريخ" in r[1]["error"]
+    hr.apply_import("employees", r); x = hr.get_employee(hr._emp_by_code("2"))
+    assert (x["hire_date_old"], x["hire_date"], x["insurance_date"]) == (dt.date(2001, 1, 1), dt.date(2010, 4, 5), dt.date(2009, 8, 7))
+    h, ex, _ = hr.import_template_data("employees"); assert len(h) == len(ex[0])
+
+
+def test_employee_dialog_dates(fresh):
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QDate
+    app = QApplication.instance() or QApplication([])
+    from sales import hr
+    from sales.ui import hr_pages as P
+    i = hr.save_employee({"code": "9", "name": "من غير تاريخ"})
+    d = P.EmployeeDialog(None, emp_id=i, user=None); d.insdate.setDate(QDate(2010, 1, 31)); d.save(); assert not d.err.text()
+    e = hr.get_employee(i); assert e["hire_date"] is None and e["insurance_date"] == dt.date(2010, 1, 31)
+    d = P.EmployeeDialog(None, emp_id=i, user=None); d.insdate.setDate(QDate.currentDate().addDays(5)); d.save(); assert "ماجاش" in d.err.text()

@@ -768,6 +768,7 @@ class Employee(Base):
     national_id: Mapped[str] = mapped_column(String(20), default="")                # الرقم القومي
     insurance_no: Mapped[str] = mapped_column(String(20), default="")               # الرقم التأميني
     insurance_job: Mapped[str] = mapped_column(String(160), default="")             # الوظيفة بالتأمينات
+    insurance_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)     # تاريخ الالتحاق بالتأمينات
     education: Mapped[str] = mapped_column(String(80), default="")                  # المؤهل الدراسي
     marital: Mapped[str] = mapped_column(String(30), default="")                    # الحالة الاجتماعية
     address: Mapped[str] = mapped_column(String(250), default="")                   # العنوان

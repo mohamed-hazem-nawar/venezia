@@ -202,10 +202,10 @@ class EmployeeDirectoryPage(QWidget):
 
         self.t = cw.table(["", "الحالة", "كود الموظف", "اسم الموظف", "عقد / بدون", "القسم",
                            "الوظيفة بالمصنع", "الوظيفة بالتأمينات", "تاريخ التعيين", "تاريخ التعيين القديم",
-                           "الرقم القومى", "الرقم التأمينى", "رقم الموبايل", "المؤهل الدراسى",
+                           "الرقم القومى", "الرقم التأمينى", "تاريخ الالتحاق بالتأمينات", "رقم الموبايل", "المؤهل الدراسى",
                            "التخصص / الشعبة", "الحالة الاجتماعية", "رقم البوكس", "العنوان", "العمليات"],
                           (14, 85, 95, 200, 80, 150, 125, 120, 95, 110,
-                           125, 100, 105, 120, 150, 110, 70, 240, 350), multi=False)
+                           125, 100, 150, 105, 120, 150, 110, 70, 240, 350), multi=False)
         self.t.verticalHeader().setDefaultSectionSize(44)
         self.t.doubleClicked.connect(lambda *_: self.edit())
         v.addLayout(cw.view_tools(self, self.t, "الموارد البشرية", export=False))
@@ -313,12 +313,13 @@ class EmployeeDirectoryPage(QWidget):
             self.t.setItem(i, 9, _cell(e.hire_date_old.strftime("%Y-%m-%d") if e.hire_date_old else ""))
             self.t.setItem(i, 10, _cell(e.national_id))
             self.t.setItem(i, 11, _cell(e.insurance_no))
-            self.t.setItem(i, 12, _cell(e.mobile))
-            self.t.setItem(i, 13, _cell(e.education))
-            self.t.setItem(i, 14, _cell(e.specialty))
-            self.t.setItem(i, 15, _cell(e.marital))
-            self.t.setItem(i, 16, _cell(e.box_no))
-            self.t.setItem(i, 17, _cell(e.address))
+            self.t.setItem(i, 12, _cell(e.insurance_date.strftime("%d/%m/%Y") if e.insurance_date else ""))
+            self.t.setItem(i, 13, _cell(e.mobile))
+            self.t.setItem(i, 14, _cell(e.education))
+            self.t.setItem(i, 15, _cell(e.specialty))
+            self.t.setItem(i, 16, _cell(e.marital))
+            self.t.setItem(i, 17, _cell(e.box_no))
+            self.t.setItem(i, 18, _cell(e.address))
             # أزرار العمليات داخل الصف
             ops = QWidget(); hl = QHBoxLayout(ops); hl.setContentsMargins(2, 2, 2, 2); hl.setSpacing(4)
             hl.addWidget(theme.btn("✏️ تعديل", "", lambda _=0, eid=e.id: self._edit_id(eid)))
@@ -329,10 +330,10 @@ class EmployeeDirectoryPage(QWidget):
             else:
                 hl.addWidget(theme.btn("▶ استعاد", "green", lambda _=0, eid=e.id: self._set_id(eid, "active")))
             hl.addStretch()
-            self.t.setCellWidget(i, 18, ops)
+            self.t.setCellWidget(i, 19, ops)
         from . import cf_widgets as _cfw
         from ..models import Employee as _Emp
-        _cfw.fill_grid(self.t, "employee", _Emp, [getattr(e, "id", None) for e in self.rows], 19, has_actions=True)
+        _cfw.fill_grid(self.t, "employee", _Emp, [getattr(e, "id", None) for e in self.rows], 20, has_actions=True)
 
     def _sel(self):
         r = self.t.currentRow()
@@ -392,6 +393,15 @@ class EmployeeDirectoryPage(QWidget):
 
 
 # ====================================================================== تسجيل / تعديل موظف
+def _opt_date():
+    """خانة تاريخ بتقبل الفاضي (يوم/شهر/سنة)."""
+    w = QDateEdit(); w.setCalendarPopup(True); w.setDisplayFormat("dd/MM/yyyy"); w.setMinimumDate(QDate(1940, 1, 1)); w.setSpecialValueText("— بدون تاريخ —"); w.setDate(w.minimumDate()); return w
+
+
+def _opt_val(w):
+    return "" if w.date() == w.minimumDate() else w.date().toString("yyyy-MM-dd")
+
+
 class EmployeeDialog(QDialog):
     """إضافة موظف جديد أو تعديله: البيانات + الصورة + المرتب (يتقفل بعد الحفظ)."""
     def __init__(self, parent=None, emp_id=None, user=None):
@@ -412,7 +422,8 @@ class EmployeeDialog(QDialog):
         self.form = QLineEdit(); f.addRow("القسم / الإدارة", self.form)
         self.sub = QLineEdit(); f.addRow("القسم الفرعي / المجموعة", self.sub)
         self.job = QLineEdit(); f.addRow("الوظيفة / المسمى", self.job)
-        self.hire = QDateEdit(QDate.currentDate()); self.hire.setCalendarPopup(True); self.hire.setDisplayFormat("yyyy-MM-dd"); f.addRow("تاريخ التعيين", self.hire)
+        self.hire = _opt_date(); f.addRow("تاريخ التعيين", self.hire)
+        self.hire_old = _opt_date(); f.addRow("تاريخ التعيين القديم", self.hire_old)
         self.shift = QComboBox(); self.shift.addItems(list(hr.SHIFTS.keys())); f.addRow("الوردية", self.shift)
         self.contract = QComboBox(); self.contract.addItems(["عقد", "بدون"]); f.addRow("عقد / بدون", self.contract)
         self.contract_end = QDateEdit(); self.contract_end.setCalendarPopup(True); self.contract_end.setDisplayFormat("yyyy-MM-dd")
@@ -421,6 +432,7 @@ class EmployeeDialog(QDialog):
         self.nat = QLineEdit(); f.addRow("الرقم القومي", self.nat)
         self.ins = QLineEdit(); f.addRow("الرقم التأميني", self.ins)
         self.insjob = QLineEdit(); f.addRow("الوظيفة بالتأمينات", self.insjob)
+        self.insdate = _opt_date(); f.addRow("تاريخ الالتحاق بالتأمينات", self.insdate)
         self.edu = QLineEdit(); f.addRow("المؤهل الدراسي", self.edu)
         self.specialty = QLineEdit(); f.addRow("التخصص / الشعبة", self.specialty)
         self.marital = QComboBox(); self.marital.addItems([""] + hr.MARITAL); f.addRow("الحالة الاجتماعية", self.marital)
@@ -503,8 +515,8 @@ class EmployeeDialog(QDialog):
         self.code.setText(e["code"]); self.code.setReadOnly(True)
         self.name.setText(e["name"]); self.factory.setCurrentText(e["factory"] or "")
         self.form.setText(e["form_emp"]); self.sub.setText(e["sub_form_emp"]); self.job.setText(e["job"])
-        if e["hire_date"]:
-            self.hire.setDate(QDate(e["hire_date"].year, e["hire_date"].month, e["hire_date"].day))
+        for w, k in ((self.hire, "hire_date"), (self.hire_old, "hire_date_old"), (self.insdate, "insurance_date")):
+            x = e.get(k); w.setDate(QDate(x.year, x.month, x.day) if x else w.minimumDate())      # الفاضي يفضل فاضي (كان بياخد النهارده في صمت)
         self.shift.setCurrentText(e["shift"] or "الوردية الأولى")
         self.contract.setCurrentText(e["contract"] or "عقد")
         if e.get("contract_end"):
@@ -547,7 +559,7 @@ class EmployeeDialog(QDialog):
             data = dict(code=self.code.text().strip(), name=self.name.text().strip(),
                         factory=self.factory.currentText().strip(), form_emp=self.form.text().strip(),
                         sub_form_emp=self.sub.text().strip(), job=self.job.text().strip(),
-                        hire_date=self.hire.date().toString("yyyy-MM-dd"), shift=self.shift.currentText(),
+                        hire_date=_opt_val(self.hire), hire_date_old=_opt_val(self.hire_old), insurance_date=_opt_val(self.insdate), shift=self.shift.currentText(),
                         contract=self.contract.currentText(),
                         contract_end=("" if self.contract_end.date() == self.contract_end.minimumDate()
                                       else self.contract_end.date().toString("yyyy-MM-dd")),
@@ -559,6 +571,8 @@ class EmployeeDialog(QDialog):
                         managers_gate=self.gate.isChecked())
             if not data["code"] or not data["name"]:
                 self.err.setText("لازم الكود والاسم."); return
+            for k, l in (("hire_date_old", "تاريخ التعيين القديم"), ("insurance_date", "تاريخ الالتحاق بالتأمينات")):
+                if data[k] and data[k] > dt.date.today().isoformat(): self.err.setText(f"{l} تاريخ لسه ماجاش."); return
             nat = data["national_id"].strip()
             if nat and (len(nat) != 14 or not nat.isdigit()):
                 self.err.setText(f"الرقم القومي لازم يكون 14 رقم بالظبط (دخلت {len(nat)})."); return

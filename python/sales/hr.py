@@ -20,7 +20,7 @@ def _d(v):
     if isinstance(v, dt.date):
         return v
     s = str(v).strip()
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y", "%Y%m%d"):
         try:
             return dt.datetime.strptime(s, fmt).date()
         except ValueError:
@@ -37,6 +37,7 @@ def _norm(s):
     return (s or "").replace("\u0640", "").replace(" ", "")
 
 
+INS_DATE_HEADS = ("تاريخ الالتحاق بالتأمينات", "تاريخ الالتحاق بالتامينات", "تاريخ التعيين بالتأمينات", "تاريخ التعيين بالتامينات", "تاريخ التعين بالتامينات", "تاريخ تعيين التأمينات", "تاريخ التأمين")
 FACTORIES = ("فينيسيا 1", "فينيسيا 2", "فينيسيا 3", "فينسيا 1", "فينسيا 2", "فينسيا 3")
 
 
@@ -68,13 +69,20 @@ def import_tasqeen(path: str, sheet: str = "التسكين 2026م", deleted_shee
                 continue
             yield dict(zip(hdr, r))
 
-    def col(d, *names):
-        for n in names:
-            nn = _norm(n)
-            for k, v in d.items():
-                if k and _norm(k).startswith(nn):
-                    return v
+    def key(d, *names):
+        """العنوان المطابق بالظبط الأول، وبعده اللي بيبدأ بيه — و«تاريخ التعيين» مايلقطش عمود التأمينات ولا «القديم»."""
+        nn = [_norm(n) for n in names]; ks = [k for k in d if k]
+        for n in nn:
+            for k in ks:
+                if _norm(k) == n: return k
+        ins = {_norm(x) for x in INS_DATE_HEADS}
+        for n in nn:
+            for k in ks:
+                if _norm(k).startswith(n) and _norm(k) not in ins and not (n == _norm("تاريخ التعيين") and _norm("القديم") in _norm(k)): return k
         return None
+
+    def col(d, *names):
+        k = key(d, *names); return d[k] if k is not None else None
 
     def _find_master():
         # لو الاسم الافتراضي موجود استخدمه، وإلا دوّر على شيت فيه كود + اسم
@@ -108,22 +116,26 @@ def import_tasqeen(path: str, sheet: str = "التسكين 2026م", deleted_shee
                 emp = Employee(code=code, name=name)
                 s.add(emp)
             emp.name = name
-            dept = _s(col(d, "القسم"))
+            def put(attr, conv, *names):      # العمود اللي مش في الملف مايمسحش المتسجل
+                k = key(d, *names)
+                if k is not None or new: setattr(emp, attr, conv(d.get(k)) if k is not None else conv(None))
+            dept = _s(col(d, "القسم")) or ("" if new else emp.form_emp)
             emp.form_emp = dept
-            emp.factory = _s(col(d, "المصنع")) or _factory_of(dept)
-            emp.sub_form_emp = _s(col(d, "القسم الفرعي")) or dept
-            emp.job = _s(col(d, "الوظيفه بالمصنع", "الوظيفه", "الوظيفة"))
-            emp.hire_date = _d(col(d, "تاريــــخ التعيين  بالمصنع", "تاريخ التعيين"))
-            emp.hire_date_old = _d(col(d, "تاريخ التعيين القديم"))
-            emp.national_id = _s(col(d, "الرقم القومى", "الرقم القومي"))
-            emp.insurance_no = _s(col(d, "الرقم التامينى", "الرقم التاميني"))
-            emp.insurance_job = _s(col(d, "الوظيفة بالتأمينات", "الوظيفه بالتامينات"))
-            emp.education = _s(col(d, "المؤهل"))
-            emp.specialty = _s(col(d, "التخصص", "الشعبة", "التخصص اوالشعبة"))
-            emp.marital = _s(col(d, "الحالة الاجتماعية"))
-            emp.address = _s(col(d, "العنــــوان", "العنوان"))
-            emp.box_no = _s(col(d, "رقم البوكس"))
-            emp.mobile = norm_mobile(col(d, "رقم الموبايل", "الموبايل", "موبايل", "رقم التليفون", "التليفون", "الموبايل (11 رقم)"))
+            emp.factory = _s(col(d, "المصنع")) or ("" if new else emp.factory) or _factory_of(dept)
+            emp.sub_form_emp = _s(col(d, "القسم الفرعي")) or ("" if new else emp.sub_form_emp) or dept
+            put("job", _s, "الوظيفه بالمصنع", "الوظيفه", "الوظيفة")
+            put("hire_date", _d, "تاريــــخ التعيين  بالمصنع", "تاريخ التعيين")
+            put("hire_date_old", _d, "تاريخ التعيين القديم")
+            put("national_id", _s, "الرقم القومى", "الرقم القومي")
+            put("insurance_no", _s, "الرقم التامينى", "الرقم التاميني", "الرقم التأميني", "الرقم التأمينى")
+            put("insurance_job", _s, "الوظيفة بالتأمينات", "الوظيفه بالتامينات")
+            emp.insurance_date = next((x for x in (_d(d[k]) for k in d if k and _norm(k) in {_norm(h) for h in INS_DATE_HEADS}) if x), None) or emp.insurance_date
+            put("education", _s, "المؤهل")
+            put("specialty", _s, "التخصص", "الشعبة", "التخصص اوالشعبة")
+            put("marital", _s, "الحالة الاجتماعية")
+            put("address", _s, "العنــــوان", "العنوان")
+            put("box_no", _s, "رقم البوكس")
+            put("mobile", norm_mobile, "رقم الموبايل", "الموبايل", "موبايل", "رقم التليفون", "التليفون", "الموبايل (11 رقم)")
             emp.contract = _s(col(d, "عقد")) or "عقد"
             emp.leave_date = _d(col(d, "تاريخ ترك الخدمة", "تاريخ الترك", "تاريخ الاستقالة", "تاريخ ترك العمل")) or emp.leave_date
             if emp.status != "suspended_final":
@@ -1112,7 +1124,7 @@ def get_employee(emp_id):
         if not e:
             return None
         return {c: getattr(e, c) for c in ("id", "code", "name", "factory", "form_emp", "sub_form_emp", "job",
-                "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "education", "specialty",
+                "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "insurance_date", "education", "specialty",
                 "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "contract_end", "shift", "status", "status_note", "photo", "managers_gate")}
 
 
@@ -1136,8 +1148,8 @@ def save_employee(data, emp_id=None):
             pass  # الكود اتحط فوق
         elif "code" in data:
             e.code = _s(data["code"])
-        if "hire_date" in data:
-            e.hire_date = _d(data["hire_date"])
+        for k in ("hire_date", "hire_date_old", "insurance_date"):
+            if k in data: setattr(e, k, _d(data[k]))
         if "contract_end" in data:
             e.contract_end = _d(data["contract_end"])
         if "managers_gate" in data:
@@ -1167,6 +1179,9 @@ def _rows_of(path, header_row=1):
 
 
 def _pick(d, *names):
+    for n in names:                                  # المطابق بالظبط الأول («تاريخ التعيين» مايلقطش «تاريخ التعيين القديم»)
+        for k, v in d.items():
+            if k and _norm(k) == _norm(n): return v
     for n in names:
         nn = _norm(n)
         for k, v in d.items():
@@ -1199,18 +1214,19 @@ IMPORT_SCHEMAS = {
             ("كود الموظف", "code", True), ("اسم الموظف", "name", True),
             ("المصنع", "factory", False), ("الإدارة / القسم", "form_emp", False),
             ("القسم الفرعي", "sub_form_emp", False), ("المسمى الوظيفي", "job", False),
-            ("تاريخ التعيين", "hire_date", False), ("الوردية", "shift", False),
+            ("تاريخ التعيين", "hire_date", False), ("تاريخ التعيين القديم", "hire_date_old", False), ("الوردية", "shift", False),
             ("عقد / بدون", "contract", False), ("تاريخ انتهاء العقد", "contract_end", False),
             ("الرقم القومي", "national_id", False),
             ("الرقم التأميني", "insurance_no", False), ("الوظيفة بالتأمينات", "insurance_job", False),
+            ("تاريخ الالتحاق بالتأمينات", "insurance_date", False),
             ("المؤهل", "education", False), ("التخصص", "specialty", False),
             ("الحالة الاجتماعية", "marital", False), ("العنوان", "address", False),
             ("رقم البوكس", "box_no", False), ("رقم الموبايل", "mobile", False),
         ],
         "validations": {"الوردية": _shift_names(), "عقد / بدون": CONTRACT_OPTS, "الحالة الاجتماعية": AR_MARITAL},
         "example": ["100099", "محمد أحمد علي", "فينيسيا 1", "الإنتاج", "خط 1", "عامل",
-                    "2020-01-15", "الوردية الأولى", "عقد", "2027-01-15", "29001010100010", "1234567",
-                    "عامل", "دبلوم صنايع", "كهرباء", "متزوج", "القاهرة", "12", "01000000000"],
+                    "15/01/2020", "", "الوردية الأولى", "عقد", "15/01/2027", "29001010100010", "1234567",
+                    "عامل", "01/02/2020", "دبلوم صنايع", "كهرباء", "متزوج", "القاهرة", "12", "01000000000"],
     },
     "effects": {
         "title": "المؤثرات",
@@ -1275,6 +1291,8 @@ def parse_import(path, kind):
             nat = _s(rec.get("national_id"))
             if nat and (len(nat) != 14 or not nat.isdigit()):
                 errs.append(f"الرقم القومي لازم 14 رقم (دخلت {len(nat)})")
+            for header, key in (("تاريخ التعيين", "hire_date"), ("تاريخ التعيين القديم", "hire_date_old"), ("تاريخ الالتحاق بالتأمينات", "insurance_date"), ("تاريخ انتهاء العقد", "contract_end")):
+                if _s(rec.get(key)) not in ("", "-", "—") and _d(rec[key]) is None: errs.append(f"«{header}» = «{_s(rec[key])}» مش تاريخ مظبوط (اكتبه يوم/شهر/سنة)")
             mob = norm_mobile(rec.get("mobile"))
             if mob and (len(mob) != 11 or not mob.isdigit()):
                 errs.append(f"الموبايل لازم 11 رقم (دخلت {len(mob)})")
@@ -1569,6 +1587,8 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
             gaps.append("الرقم القومي")
         if not _s(e.insurance_no):
             gaps.append("الرقم التأميني")
+        elif not e.insurance_date:
+            gaps.append("تاريخ التأمينات")
         if gaps:
             missing.append({**base, "gaps": "، ".join(gaps)})
         if e.contract == "عقد" and e.contract_end:
