@@ -39,7 +39,8 @@ class ReturnDialog(QDialog):
     def load(self):
         num = self.num.text().strip()
         with db.session() as s:
-            iid = s.scalar(select(Invoice.id).where(Invoice.number == num, Invoice.kind == "sale"))
+            v = s.scalar(select(Invoice).where(Invoice.number == num, Invoice.kind == "sale")); iid = v and v.id; self.cur = "$" if v and v.currency == "USD" else "ج.م"; my = sv.my_channels(self.user)
+            if v and my is not None and v.channel not in my: self.err.setText("الفاتورة دي مش تبع قسمك."); return
         if not iid: self.err.setText(f"مفيش فاتورة مبيعات رقم «{num}»"); return
         try: self.info = sv.returnable_lines(iid)
         except ValueError as e: self.err.setText(str(e)); return
@@ -65,7 +66,7 @@ class ReturnDialog(QDialog):
         if not self.info: return
         calc = [sv.calc_line(sp.value(), l["unit_price"], l["discount_pct"], l["vat_rate"]) for sp, l in zip(self.spins, self.info["lines"])]
         t = sv.calc_totals(calc)
-        self.total.setText(f"الصافي: {t['net']:,.2f}   الضريبة: {t['vat']:,.2f}   إجمالي المرتجع: {t['total']:,.2f} ج.م")
+        self.total.setText(f"الصافي: {t['net']:,.2f}   الضريبة: {t['vat']:,.2f}   إجمالي المرتجع: {t['total']:,.2f} {self.cur}")
 
     def save(self, status):
         if not self.inv_id: self.err.setText("حمّل الفاتورة الأصلية الأول"); return
@@ -86,8 +87,7 @@ class ReturnsPage(InvoicesPage):
         self.t.setHorizontalHeaderItem(0, QTableWidgetItem("رقم المرتجع"))
         for b in self.findChildren(type(theme.btn(""))):
             t = b.text()
-            if t == "+ فاتورة جديدة": b.setText("+ مرتجع جديد")
-            elif t in ("استيراد فواتير Excel", "نموذج ملف الاستيراد", "حذف مسودة"): b.hide()
+            if t in ("استيراد فواتير Excel", "نموذج ملف الاستيراد"): b.hide()
             elif t == "إلغاء الفاتورة": b.setText("إلغاء المرتجع")
             elif t == "طباعة الفاتورة / PDF": b.setText("طباعة المرتجع / PDF")
             elif t == "تصدير الفاتورة Excel": b.setText("تصدير المرتجع Excel")
@@ -109,3 +109,11 @@ class ReturnsPage(InvoicesPage):
         else:
             try: theme.info(self, "اتحفظ الـ PDF في:\n" + print_invoice(i), "تم")
             except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
+
+
+class CashReturnsPage(ReturnsPage):
+    CHANNEL = "cash"; TITLE = "مرتجعات النقدي"
+
+
+class ExportReturnsPage(ReturnsPage):
+    CHANNEL = "export"; TITLE = "مرتجعات التصدير"

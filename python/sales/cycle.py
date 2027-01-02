@@ -580,7 +580,7 @@ def items_inquiry(item_q="", d1=None, d2=None, q="", sorting="", status="", chan
         st = (select(DeliveryLine, Delivery, Customer.name, Permit.number)
               .join(Delivery, DeliveryLine.delivery_id == Delivery.id)
               .join(Customer, Delivery.customer_id == Customer.id).join(Permit, Delivery.permit_id == Permit.id)
-              .where(Delivery.status != D_CANCEL, Permit.channel == channel))
+              .where(Delivery.status != D_CANCEL, *([Permit.channel == channel] if channel else [])))
         if item_q:
             like = f"%{item_q.strip()}%"
             st = st.where(or_(DeliveryLine.code.like(like), DeliveryLine.description.like(like)))

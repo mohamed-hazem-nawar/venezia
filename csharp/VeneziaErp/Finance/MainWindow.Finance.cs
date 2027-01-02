@@ -86,17 +86,45 @@ public partial class MainWindow
         var ar = Ui.Text("سيراميكا فينيسيا", 27, "#FFFFFF", true); var en = Ui.Text("CERAMICA VENEZIA", 13, "#F2B84B", true); en.LetterSpacing = 4; foreach (var x in new[] { ar, en }) x.HorizontalAlignment = HorizontalAlignment.Center; en.Margin = new Thickness(0, 0, 0, 12);
         return new Panel { Background = bg, Children = { big, new StackPanel { Spacing = 6, Margin = new Thickness(0, 14), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { tile, ar, en, card } } } };
     }
+    /// <summary>«نسيت كلمة المرور؟»: مفتاح الطوارئ اللي على الورقة + اسم المدير + كلمة جديدة.</summary>
+    async Task Recover(TextBox user, TextBox pass)
+    {
+        var f = new Fields(1); f.Text("k", "مفتاح الطوارئ *"); f.Text("u", "اسم المستخدم (المدير) *", user.Text ?? ""); f.Text("p", "كلمة المرور الجديدة *", pass: true); f.Text("q", "تأكيد كلمة المرور *", pass: true); var k = (TextBox)f.Ctl["k"]; k.Watermark = "XXXXX-XXXXX-XXXXX-XXXXX"; k.FlowDirection = FlowDirection.LeftToRight; k.TextAlignment = TextAlignment.Center; string P(string n) => ((TextBox)f.Ctl[n]).Text ?? "";
+        var d = new Form("مفتاح الطوارئ — رجوع كلمة مرور المدير", 480, "تغيير كلمة المرور", () => { if (P("p") != P("q")) throw new FinError("كلمتين المرور مش زي بعض"); Data.Fin.Adm.RecoveryReset(P("k"), P("u"), P("p")); return Task.CompletedTask; });
+        d.Body.Children.Add(Ui.Hint("اكتب المفتاح اللي على الورقة. بيشتغل مرة واحدة — بعدها اعمل مفتاح جديد من «المستخدمين والصلاحيات».")); d.Body.Children.Add(f); if (!await ShowForm(d)) return;
+        user.Text = P("u").Trim(); pass.Text = ""; pass.Focus(); Say("اتغيّرت كلمة المرور ✓ — ادخل بالجديدة، واعمل مفتاح طوارئ جديد واكتبه على ورقة");
+    }
+    /// <summary>الأسماء اللي دخلت من الجهاز ده: آخر واحد مكتوب والمؤشر على كلمة المرور، و▾ يفتح الباقي (✕ يمسح الاسم من القايمة).</summary>
+    static void SavedNames(TextBox u, TextBox p)
+    {
+        var l = Logins.Names(); u.Watermark = "اختار أو اكتب"; if (l.Count == 0) { u.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => u.Focus()); return; }
+        u.Text = l[0]; u.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => p.Focus());
+        var box = new StackPanel { Spacing = 2, MinWidth = 300, FlowDirection = FlowDirection.RightToLeft }; var fly = new Flyout { Content = box, Placement = PlacementMode.BottomEdgeAlignedRight };
+        var open = new Button { Content = "▾", FontSize = 15, Padding = new Thickness(10, 2), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, Flyout = fly, Focusable = false }; ToolTip.SetTip(open, "الأسماء المتسيّفة على الجهاز ده"); u.InnerRightContent = open;
+        void Fill()
+        {
+            box.Children.Clear(); foreach (var n in Logins.Names())
+            {
+                var pick = new Button { Content = n, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, MinHeight = 36, Background = Brushes.Transparent, FontSize = 14 }; pick.Click += (_, _) => { u.Text = n; fly.Hide(); p.Focus(); };
+                var del = new Button { Content = "✕", MinHeight = 36, Background = Brushes.Transparent, Foreground = Ui.C("#B91C1C") }; ToolTip.SetTip(del, "امسح الاسم ده من القايمة"); del.Click += (_, _) => { Logins.Forget(n); if (u.Text == n) u.Text = ""; Fill(); if (box.Children.Count == 0) { fly.Hide(); u.InnerRightContent = null; } };
+                var row = new DockPanel(); DockPanel.SetDock(del, Dock.Left); row.Children.Add(del); row.Children.Add(pick); box.Children.Add(row);
+            }
+        }
+        Fill();
+    }
     Control FinLogin()
     {
         bool first = Session.NoUsers(); var f = new Fields(1); if (first) f.Text("full", "الاسم الكامل"); f.Text("u", "اسم المستخدم"); f.Text("p", "كلمة المرور", pass: true); var err = Ui.Text("", 13, "#B91C1C", true);
-        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = Session.Stopped(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "") ? "الحساب ده موقوف — كلّم المدير يفعّله" : "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); ShowCycle(HomeCycle); LoggedIn?.Invoke(); } catch (FinError e) { err.Text = e.Message; } }
+        void Go() { try { if (first) Session.CreateFirstAdmin(f.S("u"), f.S("full"), ((TextBox)f.Ctl["p"]).Text ?? ""); else if (!Session.Login(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "")) { Data.Fin.Audit("محاولة دخول غلط", "", "", f.S("u").Trim(), "فشل"); err.Text = Session.Stopped(f.S("u"), ((TextBox)f.Ctl["p"]).Text ?? "") ? "الحساب ده موقوف — كلّم المدير يفعّله" : "اسم المستخدم أو كلمة المرور غير صحيحة"; return; } Data.Fin.Audit("تسجيل دخول", "", "", Session.Name); Logins.Remember(Session.Current!.Username); ShowCycle(HomeCycle); LoggedIn?.Invoke(); } catch (FinError e) { err.Text = e.Message; } }
         f.Ctl["p"].KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
+        if (!first) SavedNames((TextBox)f.Ctl["u"], (TextBox)f.Ctl["p"]);
         // كل الكلام في النص: العناوين والخانات والزرار (مش المربع بس)
         foreach (var c in f.Children.OfType<StackPanel>().SelectMany(x => x.Children)) { if (c is TextBlock l) { l.HorizontalAlignment = HorizontalAlignment.Center; l.FontSize = 14; } else if (c is TextBox t) { t.TextAlignment = TextAlignment.Center; t.HorizontalContentAlignment = HorizontalAlignment.Center; t.FontSize = 15; t.MinHeight = 40; t.VerticalContentAlignment = VerticalAlignment.Center; } }
         TextBlock Mid(TextBlock t) { t.TextAlignment = TextAlignment.Center; t.HorizontalAlignment = HorizontalAlignment.Center; return t; } Mid(err);
         var go = Ui.Btn(first ? "إنشاء المدير والدخول" : "دخول", "primary", Go); go.HorizontalAlignment = HorizontalAlignment.Stretch; go.HorizontalContentAlignment = HorizontalAlignment.Center; go.MinHeight = 42; go.Margin = new Thickness(0);
+        var forgot = Ui.Btn("نسيت كلمة المرور؟ (مفتاح الطوارئ)", "", () => Safe(() => Recover((TextBox)f.Ctl["u"], (TextBox)f.Ctl["p"]))); forgot.HorizontalAlignment = HorizontalAlignment.Center; forgot.Background = Brushes.Transparent; forgot.BorderThickness = new Thickness(0); forgot.Foreground = Ui.C("#0E7490"); forgot.FontSize = 12.5; forgot.IsVisible = !first;
         string hint = !first ? "نفس اسم المستخدم وكلمة المرور بتوع البرنامج والويب." : AppInfo.Role == "client" ? "⚠ الجهاز ده متسطّب «يوزر» والقاعدة دي مفيهاش مستخدمين. اتأكد إنك موصول بالسيرفر الصح، أو اعمل المدير من جهاز الأدمن." : "أول تشغيل — سجّل المدير الرئيسي.";
-        return LoginArt(new Border { Width = 400, Background = Brushes.White, BoxShadow = BoxShadows.Parse("0 18 50 0 #55001018"), CornerRadius = new CornerRadius(18), Padding = new Thickness(28), HorizontalAlignment = HorizontalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Mid(Ui.Text(first ? "إنشاء المدير الرئيسي" : "تسجيل الدخول", 21, bold: true)), Mid(Ui.Text(hint, 12.5, "#64748B")), f, err, go, Mid(Ui.Text($"نسخة {AppInfo.Version} · {AppInfo.Copyright}", 11, "#64748B")) } } });
+        return LoginArt(new Border { Width = 400, Background = Brushes.White, BoxShadow = BoxShadows.Parse("0 18 50 0 #55001018"), CornerRadius = new CornerRadius(18), Padding = new Thickness(28), HorizontalAlignment = HorizontalAlignment.Center, Child = new StackPanel { Spacing = 10, Children = { Mid(Ui.Text(first ? "إنشاء المدير الرئيسي" : "تسجيل الدخول", 21, bold: true)), Mid(Ui.Text(hint, 12.5, "#64748B")), f, err, go, forgot, Mid(Ui.Text($"نسخة {AppInfo.Version} · {AppInfo.Copyright}", 11, "#64748B")) } } });
     }
 
     // ------------------------------------------------------------------ أدوات مشتركة

@@ -16,11 +16,12 @@ def print_delivery(parent, did, which="تسليم"):
     head = ["م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "الكراتين", "الأمتار م2"] + (["السعر"] + (["خصم%"] if disc else []) + ["الإجمالي"] if with_price else [])
     rows = [[l.line_no, l.code, l.description, l.size, l.sorting, " / ".join(x for x in (l.color, l.tone) if x), fmt(l.m_per_box, 3),
              fmt(l.boxes, 3), price(l.qty)] + ([price(l.unit_price)] + ([fmt(l.discount_pct, 3)] if disc else []) + [fmt(l.total)] if with_price else []) for l in d.lines]
-    meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("التصريح", d.permit.number if d.permit else ""),
+    ex = bool(d.permit and d.permit.channel == "export")
+    meta = [("العميل / الوكيل", c.name), ("الدولة", c.country) if ex else ("المحافظة", c.governorate), ("الرقم الضريبي للعميل", c.tax_id), ("التصريح", d.permit.number if d.permit else ""),
             ("إذن المخزن", d.cp_number), ("إذن التسليم", d.number), ("التاريخ", f"{d.date:%d/%m/%Y}"),
             ("العربية", d.car), ("السائق", f"{d.driver}  {d.driver_phone}".strip()), ("الحالة", d.status), ("ملاحظات", d.notes)]
     tots = [("إجمالي الكراتين", fmt(d.boxes, 3)), ("إجمالي الأمتار", price(d.meters))]
-    if with_price: tots += [("قبل الضريبة", fmt(d.subtotal - d.discount)), ("الضريبة", fmt(d.vat)), ("الإجمالي", fmt(d.total) + " ج.م")]
+    if with_price: tots += [("قبل الضريبة", fmt(d.subtotal - d.discount)), ("الضريبة", fmt(d.vat)), ("الإجمالي", fmt(d.total) + (" $" if ex else " ج.م"))]
     title = "إذن تسليم مبيعات" if which == "تسليم" else "إذن صرف مخزن"
     h = cw.document_html(title, d.number if which == "تسليم" else d.cp_number, meta, head, rows, tots, ("أمين المخزن", "السائق", "المستلم", "الأمن"))
     tt.print_html(parent, f"{title} {d.number}", h, landscape=with_price)

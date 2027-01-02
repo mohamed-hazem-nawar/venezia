@@ -19,8 +19,8 @@ def _income_payslip_html(one):
     inc = one["groups"].get("استحقاق", [])
     def _inc_lbl(it):
         return "إيصالات خارجية" if it["key"] == "other_rcpt" else it["label"]
-    # البند يمين (عمود تاني) والرقم شمال (عمود أول)
-    inc_rows = "".join(f"<tr><td class='n'>{m(it['value'])}</td><td>{_inc_lbl(it)}</td></tr>" for it in inc)
+    # كل الجداول بالترتيب الطبيعي (أول عمود = اليمين)
+    inc_rows = "".join(f"<tr><td>{_inc_lbl(it)}</td><td class='n'>{m(it['value'])}</td></tr>" for it in inc)
     # استقطاعات الإيصال = زي ورقة الطباعة (2): تأمينات + ضرائب (الفعلية من الملف) + زمالة + مدة سابقة
     _tot_ded = val.get("deductions", 0) or 0
     _ins_emp = val.get("ins_emp", 0) or 0
@@ -28,7 +28,7 @@ def _income_payslip_html(one):
     _prev = val.get("prev_period", 0) or 0
     _actual_tax = _tot_ded - _ins_emp - _zamala - _prev   # الضريبة الفعلية المخصومة (تطابق الصافي)
     _ded_items = [("تأمينات", _ins_emp), ("ضرائب", _actual_tax), ("زمالة", _zamala), ("مدة سابقة", _prev)]
-    ded_rows = "".join(f"<tr><td class='n'>{m(v)}</td><td>{lbl}</td></tr>" for lbl, v in _ded_items)
+    ded_rows = "".join(f"<tr><td>{lbl}</td><td class='n'>{m(v)}</td></tr>" for lbl, v in _ded_items)
 
     def shift(prefix, shkey):
         rows = ""
@@ -66,12 +66,10 @@ def _income_payslip_html(one):
     .sig{{display:flex;justify-content:space-around;margin:24px 10px 6px}} .sig div{{text-align:center;color:#6B7280;font-size:11px;border-top:1px solid #9CA3AF;padding-top:4px;width:28%}}
     </style></head><body>
     <table width="100%" cellpadding="10" cellspacing="0" bgcolor="#7A1026"><tr>
+      <td bgcolor="#7A1026" width="70" align="center"><div style="background:#fff;color:#7A1026;width:50px;height:50px;border-radius:25px;text-align:center;line-height:50px;font-size:24px;font-weight:bold">V</div></td>
       <td bgcolor="#7A1026" style="color:#fff">
         <span style="font-size:20px;font-weight:bold;color:#fff">Ceramica Venezia</span><br>
         <span style="font-size:12px;color:#fff">سيراميكا فينيسيا — إدارة الموارد البشرية / قسم الأجور والاستحقاقات</span>
-      </td>
-      <td bgcolor="#7A1026" width="70" style="text-align:left">
-        <div style="background:#fff;color:#7A1026;width:50px;height:50px;border-radius:25px;text-align:center;line-height:50px;font-size:24px;font-weight:bold">V</div>
       </td>
     </tr></table>
     <div class="title">إيصال مفردات الدخل</div>
@@ -92,16 +90,16 @@ def _income_payslip_html(one):
       </tr>
     </table>
     <table width="100%" style="margin:0 10px" cellspacing="8"><tr>
-      <td width="50%" valign="top"><div class="card"><div class="ch" style="background:#FEF2F2;color:#B91C1C">الاستقطاعات</div>
-        <table class="kv">{ded_rows}<tr class="tot"><td class="n">{m(deduct)}</td><td>إجمالي الخصومات</td></tr></table></div></td>
       <td width="50%" valign="top"><div class="card"><div class="ch">الاستحقاقات</div>
-        <table class="kv">{inc_rows}<tr class="tot"><td class="n">{m(gross)}</td><td>الإجمالي (Gross)</td></tr></table></div></td>
+        <table class="kv">{inc_rows}<tr class="tot"><td>الإجمالي (Gross)</td><td class="n">{m(gross)}</td></tr></table></div></td>
+      <td width="50%" valign="top"><div class="card"><div class="ch" style="background:#FEF2F2;color:#B91C1C">الاستقطاعات</div>
+        <table class="kv">{ded_rows}<tr class="tot"><td>إجمالي الخصومات</td><td class="n">{m(deduct)}</td></tr></table></div></td>
     </tr></table>
     <table width="100%" style="margin:0 10px" cellspacing="8"><tr>
-      <td width="50%" valign="top"><div class="card"><div class="ch" style="background:#FDF6EC;color:#92610A">الإضافي — شامل: {ex_sh}</div>
-        <table class="sh"><tr><th>الوردية</th><th>القيمة</th><th>الضريبة</th><th>الصافي</th></tr>{ex_rows}</table></div></td>
       <td width="50%" valign="top"><div class="card"><div class="ch" style="background:#FDF6EC;color:#92610A">التكليف — شامل: {tk_sh}</div>
         <table class="sh"><tr><th>الوردية</th><th>القيمة</th><th>الضريبة</th><th>الصافي</th></tr>{tk_rows}</table></div></td>
+      <td width="50%" valign="top"><div class="card"><div class="ch" style="background:#FDF6EC;color:#92610A">الإضافي — شامل: {ex_sh}</div>
+        <table class="sh"><tr><th>الوردية</th><th>القيمة</th><th>الضريبة</th><th>الصافي</th></tr>{ex_rows}</table></div></td>
     </tr></table>
     <table width="96%" style="margin:10px" bgcolor="#ECFDF5" style="border:2px solid #A7F3D0"><tr>
       <td style="padding:10px;color:#065F46;font-weight:bold;font-size:15px">صافي الدخل</td>
@@ -131,7 +129,7 @@ def _bank_letter_html(amount, purpose="مرتب شهر ديسمبر 2026", bank=
     import datetime as _dt
     from .tafqeet import tafqeet
     bank = bank or BANK_LETTER["bank"]; from_acc = from_acc or BANK_LETTER["from_acc"]
-    to_acc = to_acc or BANK_LETTER["to_acc"]; date = date or _dt.date.today().strftime("%Y / %m / %d")
+    to_acc = to_acc or BANK_LETTER["to_acc"]; date = date or _dt.date.today().strftime("%d / %m / %Y")
     sig_title = sig_title or BANK_LETTER["chairman_title"]; sig_name = sig_name or BANK_LETTER["chairman"]
     company_code = company_code or BANK_LETTER["company_code"]
     return f"""<html dir="rtl"><head><meta charset="utf-8"><style>
@@ -153,11 +151,11 @@ def _bank_letter_html(amount, purpose="مرتب شهر ديسمبر 2026", bank=
       <div style="margin-top:8px">وتفضلوا بقبول فائق الاحترام ،،،</div>
       <div style="margin-top:8px">تحرير في : &nbsp; {date}</div>
       <table width="100%" style="margin:60px 0 0"><tr>
-        <td width="48%"></td>
         <td width="52%" style="text-align:center;vertical-align:top">
           <div style="font-weight:bold;font-size:15px">{sig_title}</div>
           <div style="margin-top:50px;font-weight:bold;font-size:15px">{sig_name}</div>
         </td>
+        <td width="48%"></td>
       </tr></table>
     </div>
     </body></html>"""
@@ -200,16 +198,15 @@ def _gov_salary_cert_html(one, dest="بنك التنمية والائتمان ا
     gov_net = gov_gross - ins_emp - tax - zamala - prev   # صافي الأجر المنصرف
     _bd, gender, age = _parse_egy_nid(one.get("national_id"))
     addr = addr if addr is not None else (one.get("address") or "")
-    today = _dt.date.today().strftime("%Y / %m / %d")
+    today = _dt.date.today().strftime("%d / %m / %Y")
     icon = "👩" if gender == "أنثى" else "👨"
 
     def drow(lbl, v, bold=False, hdr=False):
         if hdr:
             return f"<tr><td colspan='2' style='background:#C79A3A;color:#fff;font-weight:bold;text-align:center;padding:5px'>{lbl}</td></tr>"
         st = "font-weight:bold;background:#FBF6EC" if bold else ""
-        # القيمة عمود أول (تطلع شمال) والبند عمود تاني (يطلع يمين) — البند يمين والرقم شمال زي الإكسل
-        return (f"<tr><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:center;width:36%;{st}'>{m(v)}</td>"
-                f"<td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:right;{st}'>{lbl}</td></tr>")
+        return (f"<tr><td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:right;{st}'>{lbl}</td>"
+                f"<td style='border:1px solid #D7C7CC;padding:5px 10px;text-align:center;width:36%;{st}'>{m(v)}</td></tr>")
 
     return f"""<html dir="rtl"><head><meta charset="utf-8"><style>
     body{{font-family:Tahoma,Arial;color:#2A2A2A;margin:0;font-size:12.5px;line-height:1.45}}
@@ -231,9 +228,9 @@ def _gov_salary_cert_html(one, dest="بنك التنمية والائتمان ا
     .sig .ln{{border-top:1px solid #C9A9B2;margin:26px 30px 4px}}
     </style></head><body>
     <table width="100%" cellpadding="10" cellspacing="0" bgcolor="#7A1026" class="hd"><tr>
+      <td width="70" align="center"><div style="background:#fff;color:#7A1026;width:50px;height:50px;border-radius:25px;text-align:center;line-height:50px;font-size:24px;font-weight:bold">V</div></td>
       <td style="color:#fff"><span style="font-size:19px;font-weight:bold;color:#fff">Ceramica Venezia</span><br>
         <span style="font-size:11.5px;color:#fff">سيراميكا فينيسيا — إدارة الموارد البشرية / قسم الأجور والاستحقاقات</span></td>
-      <td width="70" style="text-align:left"><div style="background:#fff;color:#7A1026;width:50px;height:50px;border-radius:25px;text-align:center;line-height:50px;font-size:24px;font-weight:bold">V</div></td>
     </tr></table>
     <div class="code">الكود : {one['code']}</div>
     <div class="title">لمــن يهمــه الأمـــر</div>
@@ -275,9 +272,9 @@ def _gov_salary_cert_html(one, dest="بنك التنمية والائتمان ا
       <div>وهذه شهادة منا بذلك ،،،</div>
       <div style="margin-top:8px">تحريراً في : <b>{today}</b></div>
       <table width="100%" cellspacing="8" style="margin:28px 0 0"><tr>
-        <td width="50%"><div style="text-align:center;color:#7A1026;font-weight:bold;font-size:13px">مدير شئون العاملين</div>
-          <div style="border-top:1px solid #C9A9B2;margin:42px 30px 0"></div></td>
         <td width="50%"><div style="text-align:center;color:#7A1026;font-weight:bold;font-size:13px">المختص</div>
+          <div style="border-top:1px solid #C9A9B2;margin:42px 30px 0"></div></td>
+        <td width="50%"><div style="text-align:center;color:#7A1026;font-weight:bold;font-size:13px">مدير شئون العاملين</div>
           <div style="border-top:1px solid #C9A9B2;margin:42px 30px 0"></div></td>
       </tr></table>
     </div>

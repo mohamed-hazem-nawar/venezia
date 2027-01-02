@@ -1,7 +1,7 @@
 """أدوات مشتركة لكل الأقسام: تصدير الجدول اللي ظاهر لـ Excel، وطباعته (معاينة قبل الطباعة + حفظ PDF)."""
 import os, datetime as dt, html
 from PySide6.QtCore import Qt, QRectF, QSizeF
-from PySide6.QtGui import QTextDocument, QPageLayout, QPageSize, QPixmap, QPainter
+from PySide6.QtGui import QTextDocument, QTextOption, QPageLayout, QPageSize, QPixmap, QPainter
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from .. import db, services as sv
@@ -35,17 +35,21 @@ def _watermark():
     return _WM
 
 
-def _print_doc_wm(printer, body_html, watermark=True, stamp=True):
+def _print_doc_wm(printer, body_html, watermark=True, stamp=True, margin=18, font=None):
     """بيطبع المستند وبيحط علامة فينيسيا باهتة خلف كل صفحة.
     بيرتّب المستند على 96 نقطة/بوصة (زي فاتورة PDF) ويكبّر الرسام لدقة الطابعة — عشان النص ميطلعش متناهي الصغر."""
     doc = QTextDocument()
     try:                                                       # يتيح <img src="venezia-logo"> في أي طباعة (الإيصالات)
         from PySide6.QtGui import QImage
         from PySide6.QtCore import QUrl
-        _lg = QImage(db.resource("assets", "logo_v.png"))
+        _lg = QImage(db.resource("assets", "logo_v.png"))          # شعار برنامج البايثون — كل برنامج بشعاره وألوانه
         if not _lg.isNull(): doc.addResource(QTextDocument.ImageResource, QUrl("venezia-logo"), _lg)
     except Exception: pass
-    doc.setHtml(body_html); doc.setDocumentMargin(18)
+    from .print_invoice import _mirror_rows                    # Qt بيرسم الأعمدة من الشمال حتى مع dir=rtl — كل المطبوعات بتتكتب بالترتيب الطبيعي وبتتقلب هنا
+    body_html = _mirror_rows(body_html)
+    if font is not None: doc.setDefaultFont(font)
+    o = QTextOption(); o.setTextDirection(Qt.RightToLeft); doc.setDefaultTextOption(o)      # الجداول تبدأ من اليمين
+    doc.setHtml(body_html); doc.setDocumentMargin(margin)
     painter = QPainter(printer)
     res = printer.resolution() or 96
     scale = res / 96.0
@@ -71,8 +75,8 @@ def _print_doc_wm(printer, body_html, watermark=True, stamp=True):
             if not stamp: continue
             from PySide6.QtGui import QFont, QColor
             stamp = f"طُبع بواسطة {_PRINT_USER or '—'}  ·  {dt.datetime.now():%d/%m/%Y %H:%M}  ·  صفحة {i + 1} من {pages}"
-            painter.setOpacity(1.0); fnt = QFont('Tahoma'); fnt.setPointSizeF(7); painter.setFont(fnt); painter.setPen(QColor('#AAAAAA'))
-            painter.drawText(QRectF(6, ph - 13, pw - 12, 11), int(Qt.AlignHCenter | Qt.AlignVCenter), stamp)
+            painter.setOpacity(1.0); fnt = QFont('Tahoma'); fnt.setPixelSize(9); painter.setFont(fnt); painter.setPen(QColor('#AAAAAA'))
+            painter.drawText(QRectF(6, ph - 13, pw - 12, 12), int(Qt.AlignHCenter | Qt.AlignVCenter), stamp)
         except Exception:
             pass
     painter.end()
@@ -279,9 +283,9 @@ def table_html(title, head, rows, subtitle=""):
     try: company = html.escape(sv.get_setting("company_name_ar") or "")
     except Exception: company = ""
     th = "".join(f"<th>{html.escape(str(h))}</th>" for h in head)
-    tr = "".join("<tr>" + "".join(f"<td>{html.escape('' if v is None else str(v))}</td>" for v in r) + "</tr>" for r in rows)
+    tr = "".join("<tr>" + "".join(f"<td>{html.escape('' if v is None else str(v)) or '&nbsp;'}</td>" for v in r) + "</tr>" for r in rows)
     return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:9pt">
-<table width="100%"><tr><td><b style="font-size:13pt">{company}</b></td>
+<table width="100%"><tr><td width="56"><img src="venezia-logo" width="44" height="44"></td><td valign="middle"><b style="font-size:13pt">{company}</b></td>
 <td align="left" style="color:#555">{dt.datetime.now():%d/%m/%Y %H:%M}</td></tr></table>
 <h2 style="color:#312e81;margin:4px 0">{html.escape(title)}</h2>
 <div style="color:#555">{html.escape(subtitle)} — عدد الصفوف: {len(rows):,}</div><br>
@@ -360,7 +364,7 @@ def print_view(parent, view, title, subtitle=""):
     """زرار «طباعة» في أي قسم: بيطبع الجدول زي ما هو ظاهر"""
     head, rows = _grid(view)
     if not rows: theme.info(parent, "مفيش بيانات تتطبع"); return
-    print_html(parent, title, table_html(title, head, rows, subtitle), landscape=False)
+    print_html(parent, title, table_html(title, head, rows, subtitle), landscape=len(head) > 7)
 
 
 def bar_buttons(bar, parent, view, title, import_slot=None, can_import=True, print_slot=None):

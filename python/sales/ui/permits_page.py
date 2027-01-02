@@ -399,17 +399,17 @@ class PermitEditor(Unsaved, QDialog):
 
 def print_permit(parent, pid):
     p = cy.get_permit(pid); c = p.customer
-    rows = [(l.line_no, l.code, l.description, l.size, l.sorting, l.tone, fmt(l.m_per_box, 3), fmt(l.boxes, 3), price(l.qty), price(l.unit_price),
+    rows = [(l.line_no, l.code, l.description, l.size, l.sorting, " / ".join(x for x in (l.color, l.tone) if x), fmt(l.m_per_box, 3), fmt(l.boxes, 3), price(l.qty), price(l.unit_price),
              fmt(l.discount_pct, 3), fmt(l.total)) for l in p.lines]
-    meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("الرقم الضريبي", c.tax_id), ("التاريخ", f"{p.date:%d/%m/%Y}"),
-            ("الدفع", p.payment), ("الحالة", p.status), ("أنشأه", p.created_by),
+    meta = [("العميل / الوكيل", c.name), ("الدولة", c.country) if p.channel == "export" else ("المحافظة", c.governorate), ("الرقم الضريبي للعميل", c.tax_id), ("التاريخ", f"{p.date:%d/%m/%Y}"),
+            ("سعر الصرف", f"{p.rate:,.2f} ج.م / $" if p.channel == "export" else ""), ("الدفع", p.payment), ("الحالة", p.status), ("أنشأه", p.created_by),
             ("الاعتماد", f"{p.approved_by}  {p.approved_at:%d/%m/%Y %H:%M}" if p.approved_at else "—"), ("ملاحظات", p.notes)]
     tots = [("إجمالي الكراتين", fmt(p.boxes, 3)), ("إجمالي الأمتار", price(p.meters)), ("قبل الضريبة", fmt(p.subtotal - p.discount)),
-            ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + (" $" if p.channel == "export" else " ج.م"))]
+            ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + (" $" if p.channel == "export" else " ج.م"))] + ([("المعادل بالجنيه", fmt(sv.r2(p.total * (p.rate or 1))) + " ج.م")] if p.channel == "export" else [])
     kind = {"export": "تصريح مبيعات تصدير", "cash": "تصريح مبيعات نقدي"}.get(p.channel, "تصريح بيع")
-    h = cw.document_html(kind, p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],
+    h = cw.document_html(kind, p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],
                          rows, tots, ("المبيعات", "الحسابات", "مدير المبيعات"))
-    tt.print_html(parent, f"تصريح {p.number}", h, landscape=False)
+    tt.print_html(parent, f"تصريح {p.number}", h, landscape=True)
 
 
 PERMIT_COLS = [("number", "b"), ("date", "d"), ("customer", "r"), ("governorate", ""), ("boxes", "n"), ("meters", "n"), ("before_tax", "m"),

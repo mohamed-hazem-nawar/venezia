@@ -67,6 +67,25 @@ public static partial class Fin
         public static void SetPw(string key, string name, string pw, bool canClear)
         { if (Session.Current?.IsAdmin != true) throw new FinError("الأدمن بس اللي يغيّر " + name); if (pw == "" && canClear) { SetSetting(key, ""); ImportLog("الإعدادات", "", "تغيير الباسورد", "الأدمن شال " + name); if (key != "import_pw_hash") PwLog(key, "الأدمن شال الباسورد", "تغيير"); return; } if (pw.Length < 6) throw new FinError(name + " لازم 6 حروف/أرقام على الأقل"); SetSetting(key, Session.Hash(pw)); ImportLog("الإعدادات", "", "تغيير الباسورد", "الأدمن غيّر " + name); if (key != "import_pw_hash") PwLog(key, "الأدمن حط باسورد جديد", "تغيير"); }
         public static List<Row> ImpLog() { using var s = new Sess(); return Rs(s, "id:i at:t by page file added:i updated:i result computer win ip note", "SELECT id,at,username,page,file_name,added,updated,result,computer,win_user,ip,note FROM import_log ORDER BY id DESC" + Top(1000)); }
+        /// <summary>نسيت كلمة المرور؟ — المفتاح + اسم المدير + كلمة جديدة. نقل recovery.reset_admin_password: مرة واحدة، و5 محاولات غلط = قفل ربع ساعة، وكله متسجل.</summary>
+        public static void RecoveryReset(string key, string user, string pw)
+        {
+            static string Norm(string k) => string.Concat((k ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit)); user = (user ?? "").Trim(); string lk = Fin.Setting("recovery_lock");
+            if (DateTime.TryParse(lk, System.Globalization.CultureInfo.InvariantCulture, out var until) && DateTime.Now < until) throw new FinError($"محاولات غلط كتير — جرّب تاني بعد {until:HH:mm}");
+            string h = Fin.Setting("recovery_hash"); if (h == "") throw new FinError("مفيش مفتاح طوارئ متعمل في البرنامج — المدير بيعمله من «المستخدمين والصلاحيات»");
+            if (!Session.Check(Norm(key), h))
+            {
+                int n = (int.TryParse(Fin.Setting("recovery_fails"), out int f) ? f : 0) + 1; bool stop = n >= 5; Fin.SetSetting("recovery_fails", stop ? "0" : n.ToString()); if (stop) Fin.SetSetting("recovery_lock", DateTime.Now.AddMinutes(15).ToString("yyyy-MM-ddTHH:mm"));
+                Fin.Audit("مفتاح الطوارئ", "", $"مفتاح غلط (محاولة {n})", user == "" ? "?" : user, "فشل"); throw new FinError(stop ? "مفتاح الطوارئ غلط — اتقفل ربع ساعة بعد 5 محاولات" : "مفتاح الطوارئ غلط");
+            }
+            if ((pw ?? "").Length < 6) throw new FinError("كلمة المرور الجديدة 6 حروف على الأقل");
+            using (var s = new Fin.Sess(true))
+            {
+                var ids = s.All("SELECT id,is_admin FROM users WHERE LOWER(username)=LOWER(@u) ORDER BY CASE WHEN username=@u THEN 0 ELSE 1 END", r => (I: r.Lng(0), A: r.Lng(1) != 0), ("u", user)); if (ids.Count == 0 || !ids[0].A) throw new FinError("اسم المستخدم ده مش مدير (المفتاح بيرجّع كلمة مرور المدير بس)");
+                s.Exec("UPDATE users SET pw_hash=@h,active=1 WHERE id=@i", ("h", Session.Hash(pw!)), ("i", ids[0].I)); foreach (var k in new[] { "recovery_hash", "recovery_lock" }) Fin.PutSetting(s, k, ""); Fin.PutSetting(s, "recovery_fails", "0"); s.Commit();
+            }
+            Fin.Audit("مفتاح الطوارئ", "", "اتغيّرت كلمة مرور المدير بمفتاح الطوارئ — المفتاح اتلغى ولازم يتعمل جديد", user);
+        }
         /// <summary>مفتاح الطوارئ: بيظهر مرة واحدة، ومتخزن متشفّر بس (نفس مفتاح البايثون).</summary>
         public static string RecoveryKey() { if (Session.Current?.IsAdmin != true) throw new FinError("الأدمن بس اللي يعمل مفتاح الطوارئ"); const string al = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; string raw = System.Security.Cryptography.RandomNumberGenerator.GetString(al, 20); SetSetting("recovery_hash", Session.Hash(raw)); SetSetting("recovery_at", DateTime.Now.ToString("dd/MM/yyyy HH:mm")); SetSetting("recovery_by", Session.Name); SetSetting("recovery_fails", "0"); SetSetting("recovery_lock", ""); ImportLog("مفتاح الطوارئ", "", "تم", "اتعمل مفتاح طوارئ جديد (القديم اتلغى)"); return string.Join("-", Enumerable.Range(0, 4).Select(i => raw.Substring(i * 5, 5))); }
 

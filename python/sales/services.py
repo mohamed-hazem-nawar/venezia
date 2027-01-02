@@ -60,6 +60,12 @@ def login(username, password):
     return None
 
 
+def stopped(username, password):
+    """الاسم والباسورد صح بس الحساب موقوف؟ (الرسالة بتفرق للموظف)"""
+    with db.session() as s:
+        return any(check_password(password, u.pw_hash) for u in s.scalars(select(User).where(func.lower(User.username) == username.strip().lower(), User.active == False)))  # noqa
+
+
 SHIFTS = {1: ("الوردية الأولى", "07:30", "15:00"), 2: ("الوردية التانية", "15:00", "22:30"), 3: ("الوردية التالتة", "22:30", "07:30")}
 SHIFT_LIMITED = ()        # مفيش تقييد بالوردية — الصلاحية بس هي اللي بتتحكم (أي وقت)
 
@@ -88,6 +94,28 @@ def can(user, perm, now=None) -> bool:
 def has_perm(user, perm) -> bool:
     """عنده الصلاحية (من غير ما نبص على الوردية) — للعرض بس؛ التنفيذ بيتشيك بـ can()"""
     return bool(user and (user.is_admin or perm in (user.perms or "").split(",")))
+
+
+def my_channels(u):
+    """موظف المبيعات يشوف فواتير قسمه بس؛ المدير والحسابات والمراجعة والمخزن والضرايب يشوفوا الكل (None)."""
+    h = lambda *p: any(has_perm(u, x) for x in p)
+    if not u or u.is_admin or h("reports", "permit_approve", "collections", "delivery_review", "invoice_issue", "warehouse_issue"): return None
+    return [c for c, on in (("local", h("permits") and not h("export_sales") or not h("cash_sales", "export_sales")), ("cash", h("cash_sales")), ("export", h("export_sales"))) if on]
+
+
+def fix_invoice_channels():
+    """فواتير قديمة اتسجلت كلها «محلي»: النقدي والدولار من غير إذن يروحوا شاشة قسمهم."""
+    with db.session() as s:
+        n = 0
+        for w, ch in ((Invoice.currency == "USD", "export"), (Invoice.payment == "نقدي", "cash")):
+            n += s.query(Invoice).filter(Invoice.channel == "local", Invoice.delivery_id.is_(None), w).update({Invoice.channel: ch}, synchronize_session=False)
+        s.commit(); return n
+
+
+def grades():
+    """الفروز: الأربعة الأساسية + أي فرز جديد متسجل على صنف (خامس مثلاً)."""
+    with db.session() as s: l = [canon_sorting(x) for x in s.scalars(select(Item.sorting).distinct())]
+    return SORTINGS + sorted({x for x in l if x and x not in SORTINGS})
 
 
 def shift_block_msg(user, what="المراجعة") -> str:
@@ -1573,7 +1601,7 @@ def sales_statement_m2(day=None, cum_from=None, q="", channel="local"):
     from .cycle import D_OUT, D_APPROVED, D_INVOICED
     day = day or dt.date.today()
     cum_from = cum_from or day.replace(day=1)
-    SORTS = ["أول", "ثاني", "تجاري", "رابع"]
+    SORTS = grades()
     delivered = (D_OUT, D_APPROVED, D_INVOICED)
     rows = {}
     with db.session() as s:
@@ -1581,7 +1609,7 @@ def sales_statement_m2(day=None, cum_from=None, q="", channel="local"):
                .join(DeliveryLine, DeliveryLine.delivery_id == Delivery.id)
                .join(Customer, Customer.id == Delivery.customer_id)
                .join(Permit, Permit.id == Delivery.permit_id)
-               .where(Permit.channel == channel, Delivery.status.in_(delivered),
+               .where(*([Permit.channel == channel] if channel else []), Delivery.status.in_(delivered),
                       Delivery.date >= cum_from, Delivery.date <= day))
         if q: sel = sel.where(Customer.name.contains(q.strip()))
         for cid, name, d, sort, qty in s.execute(sel):

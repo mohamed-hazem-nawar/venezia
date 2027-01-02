@@ -826,19 +826,20 @@ def page_layout(w):
 def document_html(title, number, meta, head, rows, totals=(), signatures=(), note=""):
     e = html.escape
     company = e(sv.get_setting("company_name_ar")); tax = e(sv.get_setting("tax_id"))
-    mt = "".join(f"<tr><td style='color:#555;width:28%'>{e(a)}</td><td><b>{e(str(b or ''))}</b></td></tr>" for a, b in meta)
+    M = [(a, str(b)) for a, b in meta if b not in (None, "")]                # الفاضي مابيتطبعش، وكل بيانين جنب بعض
+    mt = "".join("<tr>" + "".join(f"<td width='15%' style='color:#555'>{e(a)}</td><td width='35%'><b>{e(b)}</b></td>" for a, b in (M[i:i + 2] + [("", "")])[:2]) + "</tr>" for i in range(0, len(M), 2))
     th = "".join(f"<th>{e(h)}</th>" for h in head)
-    tr = "".join("<tr>" + "".join(f"<td align='center'>{e('' if v is None else str(v))}</td>" for v in r) + "</tr>" for r in rows)
+    tr = "".join("<tr>" + "".join(f"<td align='center'>{e('' if v is None else str(v)) or '&nbsp;'}</td>" for v in r) + "</tr>" for r in rows)
     tt_ = "".join(f"<tr><td>{e(a)}</td><td align='left'><b>{e(str(b))}</b></td></tr>" for a, b in totals)
     sg = "".join(f"<td align='center' style='padding-top:36px'>{e(s)}<br>.........................</td>" for s in signatures)
     return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:10pt">
-<table width="100%"><tr><td><b style="font-size:15pt">{company}</b><br><span style="color:#555">رقم التسجيل الضريبي: {tax}</span></td>
+<table width="100%"><tr><td width="70"><img src="venezia-logo" width="56" height="56"></td><td valign="middle"><b style="font-size:15pt">{company}</b><br><span style="color:#555">رقم التسجيل الضريبي: {tax}</span></td>
 <td align="left"><b style="font-size:17pt;color:#0F766E">{e(title)}</b><br><b style="font-size:13pt">{e(number)}</b><br>
 <span style="color:#555">طُبع {dt.datetime.now():%d/%m/%Y %H:%M}</span></td></tr></table><hr>
 <table width="100%" cellpadding="3">{mt}</table><br>
 <table width="100%" cellspacing="0" cellpadding="5" border="1" style="border-collapse:collapse;border-color:#999">
 <thead><tr style="background:#0B1B2B;color:white">{th}</tr></thead><tbody>{tr}</tbody></table><br>
-<table width="45%" cellpadding="4" border="0">{tt_}</table>
+{f"<table width='45%' cellpadding='5' cellspacing='0' border='1' style='border-collapse:collapse;border-color:#999'>{tt_}</table>" if tt_ else ""}
 {f"<p style='color:#555'>{e(note)}</p>" if note else ""}
 <br><table width="100%"><tr>{sg}</tr></table></body></html>"""
 

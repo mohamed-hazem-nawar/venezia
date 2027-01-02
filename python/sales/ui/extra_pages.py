@@ -16,12 +16,12 @@ def _tabpage():
 
 # ====================================================================== استعلام منصرف الأصناف
 class InquiryPage(QWidget):
-    CHANNEL = "local"; TITLE = "استعلام وتتبع منصرف الأصناف بإذون التسليم"
+    CHANNEL = "local"; TITLE = "استعلام وتتبع منصرف الأصناف بإذون التسليم — المحلي الآجل"; COLOR = None
 
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         v.addWidget(cw.banner(self.TITLE, "البحث اللحظي عن كل إذون التسليم والعملاء اللي اتصرف لهم صنف معين النهارده أو في أي فترة",
-                              [theme.btn("طباعة التقرير", "", self.print_report)]))
+                              [theme.btn("طباعة التقرير", "", self.print_report)], **({"color": self.COLOR} if self.COLOR else {})))
         self.k = cw.Kpis(5); v.addWidget(self.k)
         g = QGridLayout(); g.setHorizontalSpacing(10)
         self.item = cw.search_box("اكتب اسم الصنف أو كوده (مثال: 6071 أو 1/669)"); self.item.returnPressed.connect(self.run)
@@ -29,7 +29,7 @@ class InquiryPage(QWidget):
         self.d1 = QDateEdit(); self.d2 = QDateEdit()
         for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("dd/MM/yyyy"); d.setDate(dt.date.today())
         self.sort = QComboBox(); self.sort.addItem("جميع الفروز", "")
-        for s in cy.item_filter_values()["sortings"]: self.sort.addItem(s, s)
+        for s in sv.grades(): self.sort.addItem(s, s)
         self.st = cw.combo([cy.D_WAIT, cy.D_OUT, cy.D_APPROVED, cy.D_INVOICED], "الكل")
         self.extra = cw.search_box("بحث شامل (F2): العميل، إذن التسليم De، إذن المخزن CP، التصريح Pe، العربية…"); self.extra.returnPressed.connect(self.run)
         lab = lambda t: (lambda l: (l.setStyleSheet("font-weight:600"), l)[1])(QLabel(t))
@@ -73,7 +73,7 @@ class InquiryPage(QWidget):
         self.stats = st
 
     def print_report(self):
-        sub = f"الصنف: {self.item.text() or 'الكل'} — أمتار {self.stats['meters']:,.2f} — كراتين {self.stats['boxes']:,.0f}"
+        sub = f"{self.TITLE.split(' — ')[-1]} — الصنف: {self.item.text() or 'الكل'} — أمتار {self.stats['meters']:,.2f} — كراتين {self.stats['boxes']:,.0f}"
         tt.print_view(self, self.t, "منصرف الأصناف بإذون التسليم", sub)
 
     def refresh(self): self.run()
@@ -464,14 +464,15 @@ class ExportSalesPage(ChannelPage):
 # ====================================================================== بيان المبيعات (بالمتر المربع)
 class SalesStatementPage(QWidget):
     """بيان المبيعات الآجلة (بالمتر المربع): لكل عميل م² بالفرز (أول/ثان/تجاري/رابع) — اليوم + التراكمي + رصيد ما قبله."""
-    TITLE = "بيان المبيعات الآجلة (بالمتر المربع)"; CHANNEL = "local"
+    TITLE = "بيان المبيعات الآجلة (بالمتر المربع)"; CHANNEL = "local"; COLOR = "#0F766E"
 
     def __init__(self, user):
         super().__init__(); self.user = user
         v = cw.page_layout(self)
         v.addWidget(cw.banner(self.TITLE, "مبيعات العملاء بالمتر المربع مقسومة بالفرز — مسحوبات اليوم، والتراكمي من بداية الفترة، ورصيد ما قبله.",
-                              [theme.btn("🔎 عرض البيان", "primary", self.reload)], color="#0F766E"))
-        bar = QHBoxLayout()
+                              [theme.btn("🔎 عرض البيان", "primary", self.reload)], color=self.COLOR))
+        bar = QHBoxLayout(); self.kd = QComboBox(); self.kd.addItems(["محلي آجل", "الكل (آجل + نقدي + تصدير)"])
+        if self.CHANNEL == "local" and user.is_admin: bar.addWidget(QLabel("نوع المبيعات")); bar.addWidget(self.kd); self.kd.currentIndexChanged.connect(lambda *_: self.reload())
         self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.cum = QDateEdit(QDate(QDate.currentDate().year(), QDate.currentDate().month(), 1)); self.cum.setCalendarPopup(True); self.cum.setDisplayFormat("dd/MM/yyyy")
         self.q = cw.search_box("بحث باسم العميل…", self.reload)
@@ -479,9 +480,9 @@ class SalesStatementPage(QWidget):
             bar.addWidget(QLabel(lbl)); bar.addWidget(w)
         bar.addWidget(self.q, 1); v.addLayout(bar)
         self.k = cw.Kpis(4); v.addWidget(self.k)
-        S = ["أول", "ثاني", "تجاري", "رابع"]
+        S = sv.grades()
         cols = ["#", "اسم العميل", "رصيد ما قبله"] + [f"فرز {x}" for x in S] + ["إجمالي اليوم"] + [f"تراكمي {x}" for x in S] + ["الإجمالي الكلي"]
-        widths = (45, 230, 110, 85, 85, 85, 85, 100, 95, 95, 95, 95, 110)
+        widths = (45, 230, 110, *([85] * len(S)), 100, *([95] * len(S)), 110)
         self.t = cw.table(cols, widths, multi=True); v.addWidget(self.t, 1)
         v.addLayout(cw.view_tools(self, self.t, self.TITLE))
         self.day.dateChanged.connect(self.reload); self.cum.dateChanged.connect(self.reload)
@@ -489,8 +490,8 @@ class SalesStatementPage(QWidget):
 
     def reload(self, *_):
         day = self.day.date().toPython(); cum = self.cum.date().toPython()
-        r = sv.sales_statement_m2(day=day, cum_from=cum, q=self.q.text().strip(), channel=self.CHANNEL)
-        S = r["sorts"]; rows = []
+        r = sv.sales_statement_m2(day=day, cum_from=cum, q=self.q.text().strip(), channel="" if self.kd.currentIndex() else self.CHANNEL)
+        S = [x for x in r["sorts"]]; rows = []
         for i, x in enumerate(r["rows"], 1):
             d = dict(n=i, customer=x["customer"], prior=x["prior"], today_total=x["today_total"], cum_total=x["cum_total"])
             for s in S: d[f"t_{s}"] = x["today"][s]; d[f"c_{s}"] = x["cum"][s]
@@ -502,3 +503,9 @@ class SalesStatementPage(QWidget):
                     ("مبيع أول اليوم (م²)", float(tt_["today"]["أول"]), "#1D4ED8"),
                     ("ثان+تجاري+رابع اليوم (م²)", float(tt_["today_total"] - tt_["today"]["أول"]), "#7C3AED"),
                     (f"الإجمالي التراكمي (م²)", float(tt_["cum_total"]), theme.GREEN)])
+
+
+class CashInquiryPage(InquiryPage): CHANNEL = "cash"; TITLE = "استعلام وتتبع منصرف الأصناف بإذون التسليم — النقدي"; COLOR = "#065F46"
+class ExportInquiryPage(InquiryPage): CHANNEL = "export"; TITLE = "استعلام وتتبع منصرف الأصناف بإذون التسليم — التصدير"; COLOR = "#1E3A8A"
+class CashStatementPage(SalesStatementPage): CHANNEL = "cash"; TITLE = "بيان مبيعات النقدي (بالمتر المربع)"; COLOR = "#065F46"
+class ExportStatementPage(SalesStatementPage): CHANNEL = "export"; TITLE = "بيان مبيعات التصدير (بالمتر المربع)"; COLOR = "#1E3A8A"

@@ -58,6 +58,19 @@ static class Program
                 case "--shotacct":
                     CaptureShot(args.Length > 1 ? args[1] : "/tmp/acct.png", "المالية", "شجرة التوجيه الحسابي");
                     return;
+                case "--recovertest":                                  // مفتاح الطوارئ على قاعدة فاضية: دورة كاملة
+                    {
+                        Db.Init(); Session.CreateFirstAdmin("Hossam", "x", "old-pass"); int bad = 0; void Ck(string m, bool ok) { Console.WriteLine((ok ? "✅ " : "❌ ") + m); if (!ok) bad++; } bool Err(Action a, string has) { try { a(); return false; } catch (Data.FinError e) { return e.Message.Contains(has); } }
+                        Ck("مفيش مفتاح", Err(() => Data.Fin.Adm.RecoveryReset("x", "hossam", "new-pass"), "مفيش مفتاح")); string k = Data.Fin.Adm.RecoveryKey(); Ck("المفتاح متشفّر", !Data.Fin.Setting("recovery_hash").Contains(k));
+                        Ck("كلمة قصيرة", Err(() => Data.Fin.Adm.RecoveryReset(k, "hossam", "123"), "6 حروف")); Ck("مش مدير", Err(() => Data.Fin.Adm.RecoveryReset(k, "nobody", "new-pass"), "مش مدير")); Ck("مفتاح غلط", Err(() => Data.Fin.Adm.RecoveryReset("WRONG", "hossam", "new-pass"), "غلط"));
+                        Data.Fin.Adm.RecoveryReset(k.ToLowerInvariant().Replace("-", " "), "hossam", "new-pass"); Ck("الجديدة بتدخل", Session.Login("Hossam", "new-pass")); Ck("القديمة لأ", !Session.Login("Hossam", "old-pass")); Ck("مرة واحدة بس", Err(() => Data.Fin.Adm.RecoveryReset(k, "hossam", "again-pass"), "مفيش مفتاح"));
+                        k = Data.Fin.Adm.RecoveryKey(); for (int i = 0; i < 5; i++) Err(() => Data.Fin.Adm.RecoveryReset("WRONG", "hossam", "new-pass"), ""); Ck("قفل بعد 5 غلط حتى بالمفتاح الصح", Err(() => Data.Fin.Adm.RecoveryReset(k, "hossam", "new-pass"), "محاولات غلط كتير")); Console.WriteLine(bad == 0 ? "RECOVER_OK" : "RECOVER_BAD"); return;
+                    }
+                case "--shotlogin":                                    // شاشة الدخول وفيها أسماء متسيّفة
+                    Logins.File_ = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "logins_shot.txt"); Logins.Remember("Mona"); Logins.Remember("Hossam"); Logins.Remember("mona");
+                    if (string.Join(",", Logins.Names()) != "mona,Hossam") throw new Exception("أسماء الدخول");
+                    CaptureSimple(args.Length > 1 ? args[1] : "/tmp/login.png", () => { if (Session.NoUsers()) Session.CreateFirstAdmin("Hossam", "x", "test1234"); return new MainWindow { Width = 1100, Height = 720 }; });
+                    return;
                 case "--shotconn":
                     CaptureSimple(args.Length > 1 ? args[1] : "/tmp/conn.png", () => new ConnectionDialog());
                     return;

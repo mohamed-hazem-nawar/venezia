@@ -214,7 +214,8 @@ class CashInPage(QWidget):
         if str(r.get("source")) == "تحصيل عميل" and isinstance(r["id"], int):
             print_receipt(self, r["number"])
         else:
-            theme.info(self, "الطباعة متاحة لإيصالات تحصيل العملاء.")
+            from .finance_pages import print_cash_receipt
+            print_cash_receipt(self, r)
 
     def _print_cur(self):
         rid = cw.current_id(self.t); r = next((x for x in self.rows if x["id"] == rid), None)

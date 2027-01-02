@@ -34,15 +34,7 @@ def of(dids):
 def pending(dids): return [r for r in of(dids) if r["status"] == WAIT]
 
 
-def my_channels(u):
-    """موظف المبيعات يشوف قسمه بس؛ المدير والحسابات والمراجعة والمخزن يشوفوا الكل (None)."""
-    h = lambda *p: any(sv.has_perm(u, x) for x in p)
-    if not u or u.is_admin or h("reports", "permit_approve", "collections", "delivery_review", "invoice_issue", "warehouse_issue"): return None
-    l = []
-    if h("permits") and not h("export_sales") or not h("cash_sales", "export_sales"): l.append("local")
-    if h("cash_sales"): l.append("cash")
-    if h("export_sales"): l.append("export")
-    return l
+my_channels = sv.my_channels
 
 
 def log(u, days=60):

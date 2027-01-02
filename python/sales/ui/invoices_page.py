@@ -472,7 +472,7 @@ ETA_COLOR = {"Valid": "#166534", "Submitted": "#1d4ed8", "في الانتظار"
 
 
 class InvoicesPage(QWidget):
-    KIND = "sale"; TITLE = "فواتير المبيعات المحلية"; SUB = "اعمل فاتورة + تسليم مباشرة من «+ فاتورة جديدة» (من غير دورة) وتخصم المخزون وتبعت للضرائب — أو استقبل الفواتير الجاية من إذون التسليم بعد المراجعة"
+    CHANNEL = "local"; KIND = "sale"; TITLE = "فواتير المبيعات المحلية"; SUB = "اعمل فاتورة + تسليم مباشرة من «+ فاتورة جديدة» (من غير دورة) وتخصم المخزون وتبعت للضرائب — أو استقبل الفواتير الجاية من إذون التسليم بعد المراجعة"
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_edit = sv.can(user, "inv_edit"); self.can_cancel = sv.can(user, "inv_cancel")
@@ -488,26 +488,28 @@ class InvoicesPage(QWidget):
         v.addLayout(bar)
         bar2 = QHBoxLayout()
         self.b_issue = None
-        if self.KIND == "sale" and sv.can(user, "invoice_issue"):
+        local = self.CHANNEL == "local"; sale = self.KIND == "sale"
+        if sale and local and sv.can(user, "invoice_issue"):
             self.b_issue = theme.btn("إصدار فواتير إذون التسليم", "primary", self.issue_from_deliveries); bar2.addWidget(self.b_issue)
         self.can_manual = sv.can(user, "manual_invoice")      # فاتورة يدوية = صلاحية خاصة (مش أي حد)
-        if self.can_edit and self.can_manual: bar2.addWidget(theme.btn("فاتورة مبيعات كاملة بدون دورة مستندية", "" if self.b_issue else "primary", self.new))
+        if not sale and self.can_edit: bar2.addWidget(theme.btn("+ مرتجع جديد", "primary", self.new))
+        if sale and local and self.can_edit and self.can_manual: bar2.addWidget(theme.btn("فاتورة مبيعات كاملة بدون دورة مستندية", "" if self.b_issue else "primary", self.new))
         bar2.addWidget(theme.btn("فتح", "", self.open)); bar2.addWidget(theme.btn("طباعة الفاتورة / PDF", "", self.printit))
         if self.can_edit: bar2.addWidget(theme.btn("إرسال للضرائب", "green", self.send_eta))
         if self.can_cancel: bar2.addWidget(theme.btn("إلغاء الفاتورة", "danger", self.cancel))
         if self.can_edit: bar2.addWidget(theme.btn("حذف مسودة", "", self.delete))
         bar2.addStretch(); self.sum = QLabel(""); self.sum.setObjectName("hint"); bar2.addWidget(self.sum); v.addLayout(bar2)
         bar3 = QHBoxLayout()
-        if self.can_edit:
+        if self.can_edit and sale and local:
             bar3.addWidget(theme.btn("استيراد فواتير Excel", "excel", self.imp)); bar3.addWidget(theme.btn("⬇ نموذج فاتورة Excel (فاضي)", "", self.template))
         bar3.addWidget(theme.btn("تصدير الفاتورة Excel", "excel", self.export_one))
         bar3.addWidget(theme.btn("تصدير كل الظاهر Excel (بالبنود)", "excel", self.export_all))
-        bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, "فواتير المبيعات",
+        bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE,
                                                                           self.dr.text())))
         bar3.addStretch(); v.addLayout(bar3)
         from . import cycle_widgets as cw
-        self.t = cw.table(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب", "إجراءات"],
-                          (130, 100, 300, 72, 90, 150, 120), multi=True)       # تشيك بوكس + فلتر أعمدة زي الإكسل
+        self.t = cw.table(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب", "ملاحظات" if sale else "عن الفاتورة", "إجراءات"],
+                          (130, 100, 300, 72, 90, 150, 120, 110, 180), multi=True)       # تشيك بوكس + فلتر أعمدة زي الإكسل
         v.addLayout(cw.view_tools(self, self.t, "الفواتير", export=False))
         v.addWidget(self.t)
         for w in (self.q,): w.textChanged.connect(self.reload)
@@ -518,24 +520,27 @@ class InvoicesPage(QWidget):
         q = self.q.text().strip()
         with db.session() as s:
             a, b = self.dr.range()
-            sel = select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.kind == self.KIND)
+            sel = select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.ref_invoice)).where(Invoice.kind == self.KIND, Invoice.channel == self.CHANNEL)
+            my = sv.my_channels(self.user)
+            if my is not None: sel = sel.where(Invoice.channel.in_(my))
             if a: sel = sel.where(Invoice.date >= a, Invoice.date <= b)
             if self.st.currentIndex() > 0: sel = sel.where(Invoice.status == self.st.currentText())
             if q: sel = sel.join(Customer).where((Invoice.number.contains(q)) | (Customer.name.contains(q)))
             rows = list(s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(3000)))
             data = [dict(id=i.id, number=i.number, date=i.date, customer=i.customer.name, payment=i.payment,
                          status=i.status, before=i.subtotal - i.discount, total=i.total,
+                         usd=i.currency == "USD", note=(i.notes or "") if self.KIND == "sale" else i.ref_invoice.number if i.ref_invoice else "",
                          eta=i.eta_status or "—", eta_err=i.eta_error) for i in rows]
-        total = sum(i.total for i in rows if i.status != "ملغاة")
+        tot = lambda u: sum(d["total"] for d in data if d["status"] != "ملغاة" and d["usd"] == u); egp, usd = tot(False), tot(True); mny = lambda k: (lambda d: f"{'$ ' if d['usd'] else ''}{d[k]:,.2f}")
         from . import cycle_widgets as cw
         cw.fill(self.t, data, [("number", "b"), ("date", "d"), ("customer", "r"), ("payment", ""),
-                               ("status", "s"), ("before", "m"), ("total", "m"), ("eta", "")])
+                               ("status", "s"), (mny("before"), ""), (mny("total"), ""), ("eta", ""), ("note", "")])
         for r, d in enumerate(data):                      # لون حالة الضرائب + تلميح الخطأ
             if self.t.item(r, 7):
                 self.t.item(r, 7).setForeground(QBrush(QColor(ETA_COLOR.get(d["eta"] if d["eta"] != "—" else None, "#6b7280"))))
                 if d["eta_err"]: self.t.item(r, 7).setToolTip(d["eta_err"])
         cw.add_actions(self.t, data, lambda d: [("view", cw.on_row(self.t, d["id"], self.open)), ("print", cw.on_row(self.t, d["id"], self.printit))])
-        self.sum.setText(f"{len(rows)} فاتورة — إجمالي (من غير الملغي): {total:,.2f} ج.م")
+        self.sum.setText(f"{len(rows)} {'فاتورة' if self.KIND == 'sale' else 'مرتجع'} — إجمالي (من غير الملغي): " + " + ".join(x for x in (f"{usd:,.2f} $" if usd or self.CHANNEL == "export" else "", f"{egp:,.2f} ج.م" if egp or self.CHANNEL != "export" else "") if x))
         if getattr(self, "b_issue", None):
             from .. import cycle as cy
             n = cy.delivery_stats()["approved"]; self.b_issue.setText(f"إصدار فواتير إذون التسليم ({n})"); self.b_issue.setEnabled(True)
@@ -625,3 +630,11 @@ class InvoicesPage(QWidget):
             try: sv.delete_draft(i)
             except ValueError as e: theme.warn(self, str(e))
             self.reload()
+
+
+class CashInvoicesPage(InvoicesPage):
+    CHANNEL = "cash"; TITLE = "فواتير المبيعات النقدي"; SUB = "فواتير النقدي بس — الفاتورة بتيجي هنا من «مراجعة وفوترة النقدي»"
+
+
+class ExportInvoicesPage(InvoicesPage):
+    CHANNEL = "export"; TITLE = "فواتير التصدير"; SUB = "فواتير التصدير بالدولار — الفاتورة بتيجي هنا من «مراجعة وفوترة التصدير»"

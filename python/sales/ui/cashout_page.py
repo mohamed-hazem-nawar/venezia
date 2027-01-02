@@ -118,7 +118,7 @@ def print_voucher(parent, number):
     html = f"""<html dir="rtl"><body style="font-family:Tahoma;font-size:11pt;color:#111">
 <table width="100%" style="border:2px solid #111;border-collapse:collapse"><tr>
   <td style="padding:10px;width:30%;text-align:center;border-left:1px solid #111">
-    <div style="font-size:26pt;color:#C00;font-weight:bold">V</div>
+    <img src="venezia-logo" width="46" height="46"><br>
     <b>Ceramica VENEZIA</b><br><span style="font-size:9pt">{company}</span></td>
   <td style="padding:10px;text-align:center"><h2 style="margin:0">إذن صرف نقدية</h2>
     <div style="font-size:15pt;letter-spacing:2px">{number}</div></td>

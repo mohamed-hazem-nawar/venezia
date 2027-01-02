@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QFrame
-from .. import services as sv, db, APP_VERSION
+from PySide6.QtWidgets import QComboBox, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QFrame
+from .. import services as sv, db, logins, APP_VERSION
 from . import theme
 
 DEV_NAME = "محمد حازم نوار"
@@ -40,11 +40,21 @@ class LoginDialog(QDialog):
                       if self.first else "كل موظف يدخل باسم المستخدم بتاعه.")
         hint.setStyleSheet(f"color:{theme.MUTED};background:transparent"); hint.setWordWrap(True); f.addWidget(hint); f.addSpacing(14)
         lab = lambda x: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600;background:transparent"), l)[1])(QLabel(x))
-        self.u = QLineEdit(); self.p = QLineEdit(); self.p.setEchoMode(QLineEdit.Password)
-        for w in (self.u, self.p): w.setMinimumHeight(42); w.setAlignment(Qt.AlignCenter)      # الكتابة في النص
+        self.names = None; self.u = QLineEdit(); self.p = QLineEdit()
+        if not self.first:                                       # الأسماء اللي دخلت من الجهاز ده: اختار أو اكتب جديد
+            self.names = QComboBox(); self.names.setEditable(True); self.names.setInsertPolicy(QComboBox.NoInsert); self.names.setMinimumHeight(42); self.names.addItems(logins.names())
+            self.u = self.names.lineEdit(); self.u.setPlaceholderText("اختار أو اكتب")
+            for i in range(self.names.count()): self.names.setItemData(i, Qt.AlignCenter, Qt.TextAlignmentRole)
+            self.names.completer().setCaseSensitivity(Qt.CaseInsensitive); self.names.activated.connect(lambda *_: self.p.setFocus())
+            self.rm = theme.btn("✕", "", self.forget); self.rm.setAutoDefault(False); self.rm.setFixedSize(42, 42); self.rm.setToolTip("امسح الاسم ده من القايمة"); self.rm.setVisible(self.names.count() > 0)
+        self.p.setEchoMode(QLineEdit.Password)
+        for w in (self.u, self.p): w.setMinimumHeight(42 if w is self.p or self.first else 0); w.setAlignment(Qt.AlignCenter)      # الكتابة في النص
         if self.first:
             self.fn = QLineEdit(); self.fn.setMinimumHeight(42); self.fn.setAlignment(Qt.AlignCenter); self.fn.setPlaceholderText("مثلاً: محمد حازم نوار"); f.addWidget(lab("الاسم (هيظهر في «أهلاً ...»)")); f.addWidget(self.fn)
-        f.addWidget(lab("اسم المستخدم")); f.addWidget(self.u); f.addWidget(lab("الباسورد")); f.addWidget(self.p)
+        f.addWidget(lab("اسم المستخدم"))
+        if self.first: f.addWidget(self.u)
+        else: r = QHBoxLayout(); r.setSpacing(6); r.addWidget(self.names, 1); r.addWidget(self.rm); f.addLayout(r)
+        f.addWidget(lab("الباسورد")); f.addWidget(self.p)
         if self.first:
             self.p2 = QLineEdit(); self.p2.setEchoMode(QLineEdit.Password); self.p2.setMinimumHeight(42); self.p2.setAlignment(Qt.AlignCenter); f.addWidget(lab("تأكيد الباسورد")); f.addWidget(self.p2)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};background:transparent"); f.addWidget(self.err)
@@ -55,19 +65,24 @@ class LoginDialog(QDialog):
             fg = QLabel("<a href='#'>نسيت الباسورد؟ (مفتاح الطوارئ)</a>"); fg.setAlignment(Qt.AlignCenter); fg.setStyleSheet("background:transparent")
             fg.linkActivated.connect(lambda *_: self.recover()); f.addWidget(fg)
         h.addWidget(form, 1)
-        self.p.returnPressed.connect(self.go); (self.fn if self.first else self.u).setFocus()
+        (self.fn if self.first else self.p if self.u.text() else self.u).setFocus()          # الاسم متسيّف؟ المؤشر على الباسورد
+
+    def forget(self):
+        n = self.u.text().strip(); logins.forget(n); i = self.names.findText(n, Qt.MatchFixedString)
+        if i >= 0: self.names.removeItem(i)
+        self.names.setCurrentIndex(-1); self.u.clear(); self.rm.setVisible(self.names.count() > 0); self.u.setFocus()
 
     def go(self):
         try:
             if self.first:
-                if self.p.text() != self.p2.text(): raise ValueError("الباسوردين مش زي بعض")
+                if self.p.text() != self.p2.text(): raise ValueError("كلمتين المرور مش زي بعض")
                 sv.create_user(self.u.text(), self.p.text(), self.fn.text().strip(), is_admin=True)
             self.user = sv.login(self.u.text(), self.p.text())
             if not self.user:
                 from .. import audit
                 audit.log(self.u.text().strip(), "محاولة دخول غلط", result="فشل")
-                raise ValueError("اسم المستخدم أو الباسورد غلط")
-            self.accept()
+                raise ValueError("الحساب ده موقوف — كلّم المدير يفعّله" if sv.stopped(self.u.text(), self.p.text()) else "اسم المستخدم أو كلمة المرور غير صحيحة")
+            logins.remember(self.user.username); self.accept()
         except ValueError as e:
             self.err.setText(str(e))
 

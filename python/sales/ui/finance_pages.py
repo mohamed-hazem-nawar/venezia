@@ -308,7 +308,7 @@ class ExpensesPage(QWidget):
         self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         b2 = QHBoxLayout()
         if self.can: b2.addWidget(theme.btn("✗ إلغاء مصروف", "danger", self.cancel))
-        b2.addWidget(theme.btn("🖨 سند صرف رسمي (أصل + صورة)", "", self.print_voucher))
+        b2.addWidget(theme.btn("🖨 طباعة إذن الصرف", "", self.print_voucher))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         if self.can:
             b2.addWidget(theme.btn("📋 نموذج", "", self._template))
@@ -324,9 +324,8 @@ class ExpensesPage(QWidget):
         rid = cw.current_id(self.t)
         row = next((r for r in getattr(self, "rows", []) if r.get("id") == rid), None)
         if not row: theme.info(self, "اختار مصروف من الجدول الأول."); return
-        try: lines = fin.routing_for("expense", rid)
-        except Exception: lines = []
-        print_disbursement_voucher(self, row, lines)
+        from .cashout_page import print_voucher          # الصادر «أصل» بس، وبعد الاعتماد (قرار 31-12)
+        print_voucher(self, row["number"])
 
     def _imp(self):
         from . import import_dialog as imp
@@ -383,7 +382,7 @@ class CashboxPage(QWidget):
         v.addWidget(cw.banner("الخزنة", "الكاش الموجود فعلًا — بيزيد بالتحصيل النقدي، وبينقص بالمصروفات النقدي والسحب", btns, GREEN))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); b.addStretch(); self.dr = cw.DateRange(7, on_change=self.reload); b.addWidget(self.dr)
-        b.addWidget(theme.btn("🖨 إيصال احترافي (أصل + صورة)", "", self.print_receipt))
+        b.addWidget(theme.btn("🖨 إيصال (أصل + صورة)", "", self.print_receipt))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كشف الخزنة")))
         b.addWidget(theme.btn("طباعة الكشف", "", lambda: tt.print_view(self, self.t, "كشف الخزنة", ""))); v.addLayout(b)
         self.t = cw.table(["التاريخ", "المستند", "البيان", "وارد", "منصرف", "الرصيد"], (110, 90, 420, 120, 120, 130), multi=True)
@@ -429,7 +428,7 @@ class _MoneyView(QWidget):
         b2 = QHBoxLayout()
         if getattr(type(self), "CAN_ADD", False):
             b2.addWidget(theme.btn("➕ تحصيل جديد", "primary", self.new_collection))
-        b2.addWidget(theme.btn("🖨 إيصال احترافي (أصل + صورة)", "", self.print_receipt))
+        b2.addWidget(theme.btn("🖨 إيصال (أصل + صورة)", "", self.print_receipt))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         if getattr(type(self), "IMPORTER", None):
             b2.addWidget(theme.btn("📋 نموذج", "", self._template))
@@ -470,7 +469,7 @@ class _MoneyView(QWidget):
         d = NewCollectionDialog(self.user, parent=self)
         if d.exec():
             self.reload()
-            if theme.ask(self, f"تم التحصيل برقم {d.number}.\nتطبع الإيصال الاحترافي دلوقتي؟", "تحصيل جديد"):
+            if theme.ask(self, f"تم التحصيل برقم {d.number}.\nتطبع الإيصال دلوقتي؟", "تحصيل جديد"):
                 from .. import finance as _fin
                 row = next((r for r in self.rows if r.get("ref") == d.number or r.get("number") == d.number), None)
                 print_cash_receipt(self, row or {"number": d.number})
@@ -836,97 +835,15 @@ class CustomerBalancesPage(QWidget):
                     ("العملاء النشطين", f"{tot['active']} من {tot['count']}", PURPLE)])
 
 
-# ===================================================================== إيصال نقدي احترافي (أصل + صورة)
-def _receipt_half(data, label, comp, amount, words):
-    return (
-        '<div class="rc">'
-        f'<div class="hd"><div class="co">{comp}</div><div class="ti">إيصال استلام نقدية</div><div class="lbl">{label}</div></div>'
-        f'<div class="rw"><span>رقم الإيصال:</span><b>{data.get("number","")}</b>'
-        f'<span style="margin-right:30px">التاريخ:</span><b>{data.get("date","")}</b></div>'
-        f'<div class="rw"><span>استلمنا من السيد /</span><b>{data.get("party","") or "………………"}</b></div>'
-        f'<div class="rw amt"><span>مبلغًا وقدره:</span><b>{amount:,.2f} ج.م</b></div>'
-        f'<div class="rw"><span>فقط لا غير:</span><b>{words}</b></div>'
-        f'<div class="rw"><span>وذلك عن:</span><b>{data.get("desc","") or data.get("source","") or "………………"}</b></div>'
-        '<div class="sg"><div>المستلم</div><div>المحاسب</div><div>أمين الخزينة</div></div>'
-        '</div>')
-
-
+# ===================================================================== إيصال نقدي (أصل + صورة)
 def print_cash_receipt(parent, data):
-    """طباعة إيصال نقدي احترافي: نسختان في صفحة واحدة — أصل + صورة بنفس البيانات."""
-    from .. import services as sv
-    from ..tafqeet import tafqeet
-    comp = sv.get_setting("company_name_ar", "") or "الشركة"
-    amount = float(data.get("amount") or 0)
-    try: words = tafqeet(amount, "EGP")
-    except Exception: words = ""
-    style = (
-        "<style>"
-        ".rc{border:2px solid #0F766E;border-radius:12px;padding:16px 22px;margin:0 0 16px;font-family:Arial}"
-        ".hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0F766E;padding-bottom:8px;margin-bottom:12px}"
-        ".co{font-size:17pt;font-weight:bold;color:#0F766E}.ti{font-size:13pt;font-weight:bold}"
-        ".lbl{background:#0F766E;color:#fff;padding:4px 14px;border-radius:7px;font-weight:bold}"
-        ".rw{margin:10px 0;font-size:11.5pt}.rw span{color:#555;margin-left:8px}.rw b{margin-left:26px}"
-        ".amt b{font-size:15pt;color:#0F766E}"
-        ".sg{display:flex;justify-content:space-between;margin-top:30px;font-weight:bold;color:#333}"
-        "</style>")
-    body = style + _receipt_half(data, "أصل", comp, amount, words) + _receipt_half(data, "صورة", comp, amount, words)
-    tt.print_html(parent, f"إيصال {data.get('number','')}", body, landscape=False)
-
-
-# ===================================================================== سند صرف نقدية احترافي (أصل + صورة)
-def _routing_table(lines):
-    if not lines: return ""
-    rows = "".join(
-        f'<tr><td>{l.get("main","")}</td><td>{l.get("sub","")}</td>'
-        f'<td>{float(l.get("amount") or 0):,.2f}</td><td>{float(l.get("discount") or 0):,.2f}</td>'
-        f'<td>{float(l.get("net") or 0):,.2f}</td></tr>' for l in lines)
-    tot = sum(float(l.get("net") or 0) for l in lines)
-    return ('<table class="rt"><tr><th>الحساب الرئيسي</th><th>الفرعي / مركز التكلفة</th><th>المبلغ</th>'
-            '<th>خصم</th><th>الصافي</th></tr>' + rows +
-            f'<tr class="tt"><td colspan="4">الإجمالي</td><td>{tot:,.2f}</td></tr></table>')
-
-
-def _voucher_half(data, label, comp, amount, words, lines=None):
-    acc = data.get("account", "") or "………………"
-    routing = _routing_table(lines)
-    acc_row = routing if routing else f'<div class="rw"><span>التوجيه المحاسبي:</span><b>{acc}</b></div>'
-    return (
-        '<div class="vc">'
-        f'<div class="hd"><div class="co">{comp}</div><div class="ti">سند صرف نقدية</div><div class="lbl">{label}</div></div>'
-        f'<div class="rw"><span>رقم السند:</span><b>{data.get("number","")}</b>'
-        f'<span style="margin-right:30px">التاريخ:</span><b>{data.get("date","")}</b></div>'
-        f'<div class="rw"><span>يُصرف إلى السيد /</span><b>{data.get("party","") or data.get("category","") or "………………"}</b></div>'
-        f'<div class="rw amt"><span>مبلغًا وقدره:</span><b>{amount:,.2f} ج.م</b></div>'
-        f'<div class="rw"><span>فقط لا غير:</span><b>{words}</b></div>'
-        f'<div class="rw"><span>وذلك عن:</span><b>{data.get("desc","") or data.get("notes","") or data.get("category","") or "………………"}</b></div>'
-        f'{acc_row}'
-        '<div class="sg"><div>المستلم</div><div>المحاسب</div><div>أمين الخزينة</div><div>المدير</div></div>'
-        '</div>')
-
-
-def print_disbursement_voucher(parent, data, lines=None):
-    """طباعة سند صرف نقدية احترافي: نسختان في صفحة واحدة — أصل + صورة، بالتفقيط والتوجيه المحاسبي (متعدد السطور لو موجود)."""
-    from .. import services as sv
-    from ..tafqeet import tafqeet
-    comp = sv.get_setting("company_name_ar", "") or "الشركة"
-    amount = float(data.get("amount") or 0)
-    try: words = tafqeet(amount, "EGP")
-    except Exception: words = ""
-    style = (
-        "<style>"
-        ".vc{border:2px solid #B91C1C;border-radius:12px;padding:16px 22px;margin:0 0 16px;font-family:Arial}"
-        ".hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #B91C1C;padding-bottom:8px;margin-bottom:12px}"
-        ".co{font-size:17pt;font-weight:bold;color:#B91C1C}.ti{font-size:13pt;font-weight:bold}"
-        ".lbl{background:#B91C1C;color:#fff;padding:4px 14px;border-radius:7px;font-weight:bold}"
-        ".rw{margin:10px 0;font-size:11.5pt}.rw span{color:#555;margin-left:8px}.rw b{margin-left:26px}"
-        ".amt b{font-size:15pt;color:#B91C1C}"
-        ".rt{width:100%;border-collapse:collapse;margin:8px 0;font-size:10pt}"
-        ".rt th,.rt td{border:1px solid #B91C1C;padding:4px 6px;text-align:center}"
-        ".rt th{background:#FEE2E2}.rt .tt{font-weight:bold;background:#FEF2F2}"
-        ".sg{display:flex;justify-content:space-between;margin-top:30px;font-weight:bold;color:#333}"
-        "</style>")
-    body = style + _voucher_half(data, "أصل", comp, amount, words, lines) + _voucher_half(data, "صورة", comp, amount, words, lines)
-    tt.print_html(parent, f"سند صرف {data.get('number','')}", body, landscape=False)
+    """إيصال أي وارد نقدي (مش لازم عميل): نفس ورقة إيصال العميل — أصل وصورة في صفحة واحدة."""
+    from .collections_page import money_words, receipt_paper
+    import html
+    e = lambda x: html.escape(str(x or "")); d = data.get("date") or ""; d = f"{d:%d/%m/%Y}" if hasattr(d, "year") else d; n = data.get("number") or data.get("ref") or ""
+    page = receipt_paper(n, d, [("استلمنا من السيد/السادة", e(data.get("party") or data.get("desc"))), ("رقم التليفون", e(data.get("phone"))), ("مبلغ وقدره", money_words(float(data.get("amount") or 0))),
+                                ("وذلك عن", e(data.get("desc") or data.get("notes") or data.get("source")) or "................................"), ("طريقة الدفع", e(data.get("method") or "نقدي")), ("التوجيه المحاسبي", e(data.get("main")))], data.get("by") or tt.print_user())
+    tt.print_html(parent, f"إيصال {n}", page, landscape=False, stamp=False)
 
 
 # ===================================================================== تكلفة وربحية الأصناف

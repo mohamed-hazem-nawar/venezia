@@ -1,5 +1,5 @@
 """صفحة التحصيل من العملاء"""
-import datetime as dt
+import datetime as dt, html
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QDialog, QFormLayout, QComboBox, QDoubleSpinBox, QLineEdit,
                                QDateEdit, QLabel, QInputDialog, QCheckBox)
@@ -84,39 +84,27 @@ class PaymentDialog(QDialog):
         self.accept()
 
 
-def _receipt_card(r, company, cur, bal, label):
-    """نصف ورقة = إيصال واحد (أصل أو صورة) — بنفس شكل ورقة الشركة."""
-    from ..tafqeet import tafqeet
-    tafq = tafqeet(r["amount"], r["currency"])
-    method = r["method"] + (f" — رقم {r['ref']}" if r["ref"] else "") + (f" — {r['bank']}" if r["bank"] else "") \
-        + (f" — استحقاق {r['due']:%d/%m/%Y}" if r["due"] else "")
-    cancel = (f'<div style="color:#B91C1C;font-weight:bold;text-align:center;margin-top:4px">— إيصال ملغي — {r["cancel"] or ""}</div>'
-              if r["status"] == "ملغي" else "")
-    lblcol = "#065F46" if label == "أصل" else "#9A3412"
-    return f'''<table width="100%" style="border:1.5px solid #0B1B2B;border-collapse:collapse"><tr><td style="padding:10px">
-  <table width="100%"><tr>
-    <td width="30%" align="left" style="font-size:9pt;color:#334155">التاريخ: {r['date']:%d/%m/%Y}<br>
-        <span style="color:{lblcol};font-weight:bold;font-size:11pt">نسخة: {label}</span></td>
-    <td align="center"><div style="font-size:15pt;font-weight:bold;color:#0B1B2B">{company}</div>
-        <div style="font-size:9pt;color:#64748B">Ceramica Venezia Group</div></td>
-    <td width="16%" align="center"><img src="venezia-logo" height="46"></td>
-  </tr></table>
-  <div style="text-align:center;background:#065F46;color:#fff;padding:5px;margin:7px 0;font-weight:bold;font-size:12pt">إيصال استلام نقدية &nbsp;—&nbsp; رقم {r['number']}</div>
-  <table width="100%" border="1" cellspacing="0" cellpadding="7" style="border-collapse:collapse;border-color:#94A3B8;font-size:12pt">
-    <tr><td align="right"><b>استلمنا من السيد/السادة :</b> &nbsp;{r['customer'] or ''}</td></tr>
-    <tr><td align="right"><b>رقم التليفون :</b> &nbsp;{r.get('phone') or ''}</td></tr>
-    <tr><td align="right"><b>مبلغ وقدره :</b> &nbsp;<b style="font-size:13pt">{r['amount']:,.2f}</b> {cur}<br><span style="color:#475569;font-size:10pt">{tafq}</span></td></tr>
-    <tr><td align="right"><b>وذلك عن :</b> &nbsp;{r['notes'] or '................................'}</td></tr>
-    <tr><td align="right"><b>طريقة الدفع :</b> &nbsp;{method}</td></tr>
-    <tr><td align="right"><b>الرصيد بعد التحصيل :</b> &nbsp;{bal:,.2f} {cur}</td></tr>
-  </table>
-  {cancel}
-  <table width="100%" style="margin-top:12px;font-size:10pt"><tr>
-    <td align="center">المستلم: {r['by'] or ''}<br><br>..............</td>
-    <td align="center">المراجعة<br><br>..............</td>
-    <td align="center">الاعتماد<br><br>..............</td>
-  </tr></table>
+def receipt_paper(number, date, rows, by, cancel=""):
+    """ورقة إيصال الاستلام: «أصل» فوق و«صورة» تحت وبينهم خط القص — لكل وارد (عميل أو غيره). rows = [(العنوان, القيمة html), …]"""
+    e = lambda x: html.escape(str(x or "")); company = e(sv.get_setting("company_name_ar") or "سيراميكا فينيسيا")
+    body = "".join(f'<tr><td align="right"><b>{e(a)} :</b> &nbsp;{b}</td></tr>' for a, b in rows if b not in ("", None))
+    void = f'<div style="color:#B91C1C;font-weight:bold;text-align:center;margin-top:4px">— إيصال ملغي — {e(cancel)}</div>' if cancel else ""
+    def card(label):
+        return f'''<table width="100%" style="border:1.5px solid #0B1B2B;border-collapse:collapse"><tr><td style="padding:10px">
+  <table width="100%"><tr><td width="16%" align="center"><img src="venezia-logo" height="46"></td>
+    <td align="center"><div style="font-size:15pt;font-weight:bold;color:#0B1B2B">{company}</div><div style="font-size:9pt;color:#64748B">Ceramica Venezia Group</div></td>
+    <td width="30%" align="left" style="font-size:9pt;color:#334155">التاريخ: {date}<br><span style="color:{"#065F46" if label == "أصل" else "#9A3412"};font-weight:bold;font-size:11pt">نسخة: {label}</span></td></tr></table>
+  <div style="text-align:center;background:#065F46;color:#fff;padding:5px;margin:7px 0;font-weight:bold;font-size:12pt">إيصال استلام نقدية &nbsp;—&nbsp; رقم {e(number)}</div>
+  <table width="100%" border="1" cellspacing="0" cellpadding="7" style="border-collapse:collapse;border-color:#94A3B8;font-size:12pt">{body}</table>{void}
+  <table width="100%" style="margin-top:12px;font-size:10pt"><tr><td align="center">المستلم: {e(by)}<br><br>..............</td><td align="center">المراجعة<br><br>..............</td><td align="center">الاعتماد<br><br>..............</td></tr></table>
 </td></tr></table>'''
+    cut = '<div style="text-align:center;color:#64748B;font-size:9pt;border-top:2px dashed #475569;margin:10px 0 8px;padding-top:3px">✂ ──────────── يُقطع من هنا ──────────── ✂</div>'
+    return f'<html dir="rtl"><body style="font-family:Tahoma">{card("أصل")}{cut}{card("صورة")}</body></html>'
+
+
+def money_words(amount, currency="EGP"):
+    from ..tafqeet import tafqeet
+    return f'<b style="font-size:13pt">{amount:,.2f}</b> {"دولار أمريكي" if currency == "USD" else "جنيه مصري"}<br><span style="color:#475569;font-size:10pt">{tafqeet(amount, currency)}</span>'
 
 
 def print_receipt(parent, number):
@@ -132,12 +120,12 @@ def print_receipt(parent, number):
         with db.session() as s:
             c = s.get(Customer, r["customer_id"]); r["phone"] = (c.phone if c else "") or ""
     except Exception: r["phone"] = ""
-    company = sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"
-    asl = _receipt_card(r, company, cur, bal, "أصل")
-    sora = _receipt_card(r, company, cur, bal, "صورة")
-    cut = '<div style="text-align:center;color:#64748B;font-size:9pt;border-top:2px dashed #475569;margin:10px 0 8px;padding-top:3px">✂ ──────────── يُقطع من هنا ──────────── ✂</div>'
-    html = f'<html dir="rtl"><body style="font-family:Tahoma">{asl}{cut}{sora}</body></html>'
-    tt.print_html(parent, f"إيصال {number}", html, landscape=False, stamp=False)
+    e = lambda x: html.escape(str(x or ""))
+    method = " — ".join(x for x in (r["method"], r["ref"] and f"رقم {r['ref']}", r["bank"], r["due"] and f"استحقاق {r['due']:%d/%m/%Y}") if x)
+    page = receipt_paper(number, f"{r['date']:%d/%m/%Y}", [("استلمنا من السيد/السادة", e(r["customer"])), ("رقم التليفون", e(r["phone"])), ("مبلغ وقدره", money_words(r["amount"], r["currency"])),
+                                                           ("وذلك عن", e(r["notes"]) or "................................"), ("طريقة الدفع", e(method)), ("الرصيد بعد التحصيل", f"{bal:,.2f} {cur}")],
+                         r["by"], (r["cancel"] or " ") if r["status"] == "ملغي" else "")
+    tt.print_html(parent, f"إيصال {number}", page, landscape=False, stamp=False)
 
 
 class CollectionsPage(QWidget):

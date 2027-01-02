@@ -17,6 +17,9 @@ def _fmt_tax(t):
     return f"{L}{t[:3]}{L}-{L}{t[3:6]}{L}-{L}{t[6:]}{L}" if len(t) == 9 else t      # LTR عشان الشرط ماتقلبش الترتيب
 
 
+_DONE = "<!--rtl-->"
+
+
 def _mirror_rows(html: str) -> str:
     """Qt بيرسم أعمدة الجداول من الشمال لليمين حتى مع dir=rtl — فبنقلب ترتيب الخلايا في كل صف"""
     import re
@@ -47,7 +50,7 @@ def _mirror_rows(html: str) -> str:
             r.append(h[pos:m.end()]); r.append("".join(walk(c) for c in reversed(cs)) if cs else inner)
             pos = end
         r.append(h[pos:]); return "".join(r)
-    return walk(html)
+    return html if html.startswith(_DONE) else _DONE + walk(html)          # مرة واحدة بس
 
 
 def _kind(kind, size=""):
@@ -223,7 +226,7 @@ def invoice_html(inv_id, packing=False) -> str:
   <table dir="rtl" cellpadding="0" cellspacing="0"><tr><td align="center">{v_tag}<br>
   <b style="font-size:10pt">Ceramica</b><br><b style="font-size:11pt;letter-spacing:2px">VENEZIA</b><br>
   <span style="font-size:7pt;color:{GREY}">{E(name_ar)}</span><br>
-  <b style="font-size:10pt">{inv.date:%Y/%m/%d}</b><br>
+  <b style="font-size:10pt">{inv.date:%d/%m/%Y}</b><br>
   <span style="font-size:8pt;color:{GREY}">{'الدفع: ' + E(inv.payment) if not export else 'العملة: دولار أمريكي'}</span></td></tr></table></td>
 </tr></table>
 <hr style="color:{TEAL}">{status_note}
@@ -242,22 +245,11 @@ def invoice_html(inv_id, packing=False) -> str:
 
 
 def save_pdf(inv_id, path, packing=False):
-    from PySide6.QtCore import QSizeF
-    w = QPdfWriter(path); w.setPageSize(QPageSize(QPageSize.A4)); w.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout.Millimeter)
-    w.setResolution(96)
-    from PySide6.QtGui import QTextOption
-    from PySide6.QtCore import Qt
-    doc = QTextDocument(); doc.setDefaultFont(QFont("Tahoma", 9)); doc.setDocumentMargin(0)
-    o = QTextOption(); o.setTextDirection(Qt.RightToLeft); doc.setDefaultTextOption(o)      # الجداول تبدأ من اليمين
-    r = w.pageLayout().paintRectPixels(96); doc.setPageSize(QSizeF(r.width(), r.height()))      # عشان الجداول تاخد عرض الصفحة كله
     from . import table_tools as _tt
-    with db.session() as s:
-        _inv = s.get(Invoice, inv_id); _num = _inv.number if _inv else ""
-    _html = invoice_html(inv_id, packing)
-    _stamp = _tt.print_stamp_html(("تغليف " if packing else "فاتورة ") + str(_num))
-    _html = _html.replace("</body></html>", _stamp + "</body></html>")
-    doc.setHtml(_html)
-    doc.print_(w)
+    w = QPdfWriter(path); w.setPageSize(QPageSize(QPageSize.A4)); w.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout.Millimeter); w.setResolution(300)
+    with db.session() as s: num = getattr(s.get(Invoice, inv_id), "number", "")
+    w.setTitle(("بيان تعبئة " if packing else "فاتورة ") + num)
+    _tt._print_doc_wm(w, invoice_html(inv_id, packing), margin=0, font=QFont("Tahoma", 9))          # علامة V خفيفة + ختم ورقم الصفحة زي باقي المطبوعات
     return path
 
 

@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 import datetime as dt, secrets
-from sqlalchemy import select
+from sqlalchemy import func, select
 from . import db, services as sv
 from .models import User
 from .security import hash_password, check_password
@@ -54,7 +54,7 @@ def reset_admin_password(key: str, username: str, new_password: str) -> None:
         raise ValueError("مفتاح الطوارئ غلط")
     if len(new_password or "") < 6: raise ValueError("الباسورد الجديد 6 حروف على الأقل")
     with db.session() as s:
-        u = s.scalar(select(User).where(User.username == (username or "").strip()))
+        u = s.scalar(select(User).where(func.lower(User.username) == (username or "").strip().lower()))
         if not u or not u.is_admin: raise ValueError("اسم المستخدم ده مش أدمن (المفتاح بيرجّع باسورد أدمن بس)")
         u.pw_hash = hash_password(new_password); u.active = True; s.commit()
     sv.set_settings({"recovery_hash": "", "recovery_fails": "0", "recovery_lock": ""})      # مرة واحدة بس

@@ -648,3 +648,33 @@ def test_live_search(fresh, monkeypatch):
     ty = lambda q, x: (q.setText(x), q.textEdited.emit(x)); ty(p.q, "مح"); fire(p); assert p.box.count() == 2 and not got
     ty(p.q, "901"); fire(p); assert got == [1]                 # الكود كامل: بيتختار لوحده
     d = H.EmployeeDirectoryPage(types.SimpleNamespace(id=1, username="u", is_admin=True, perms="")); d.q.setText("محمود"); fire(d); assert len(d.rows) == 1
+
+
+def test_login_names_saved_without_password(monkeypatch, tmp_path):
+    from sales import db, logins, services as sv
+    from sales.ui.login import LoginDialog
+    monkeypatch.setattr(db, "app_dir", lambda: str(tmp_path))
+    for n in ("Ahmed9", "Mona9"): sv.create_user(n, "secret9")
+    for n in ("ahmed9", "Mona9", "AHMED9"):
+        d = LoginDialog(); d.u.setText(n); d.p.setText("secret9"); d.go(); assert d.user
+    assert logins.names() == ["Ahmed9", "Mona9"]                        # الاسم زي ما هو متسجل، من غير تكرار، والأخير الأول
+    assert "secret9" not in (tmp_path / "logins.txt").read_text(encoding="utf-8")
+    d = LoginDialog(); assert d.u.text() == "Ahmed9" and d.p.text() == "" and d.names.count() == 2
+    d.u.setText("حد غريب"); d.p.setText("x"); d.go(); assert d.user is None and logins.names() == ["Ahmed9", "Mona9"]
+    d.u.setText("Ahmed9"); d.forget(); assert logins.names() == ["Mona9"] and d.u.text() == ""
+
+
+def test_departments_see_only_their_invoices(monkeypatch):
+    from types import SimpleNamespace as N
+    from sales import services as sv, screen_perms as SP, security as SC
+    u = lambda *p: N(is_admin=False, perms=",".join(p), username="x")
+    assert sv.my_channels(u("permits")) == ["local"] and sv.my_channels(u("cash_sales", "inv_view")) == ["cash"] and sv.my_channels(u("export_sales", "permits")) == ["export"]
+    assert sv.my_channels(u("reports")) is None and sv.my_channels(N(is_admin=True, perms="", username="a")) is None
+    for r in ("الشؤون الإدارية", "العيادة والخدمات الطبية", "عهد تكنولوجيا المعلومات"): assert SC.ROLE_BUNDLES[r] == ["hr"] and SP.role_screens(r), r
+
+
+def test_printed_tables_start_from_the_right():
+    from sales.ui import cycle_widgets as cw
+    from sales.ui.print_invoice import _mirror_rows
+    h = _mirror_rows(cw.document_html("تصريح", "1", [("العميل", "س"), ("فاضي", "")], ["م", "الكود"], [[1, None]]))
+    assert h.index(">الكود<") < h.index(">م<") and "فاضي" not in h and "&nbsp;" in h and _mirror_rows(h) == h

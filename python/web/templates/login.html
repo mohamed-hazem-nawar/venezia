@@ -24,14 +24,41 @@
     {% else %}
     <p>نظام إدارة الموارد المتكامل — ERP</p>
     <label>اسم المستخدم</label>
-    <input name="username" autofocus required>
+    <input id="u" name="username" list="names" autocomplete="username" autofocus required>
+    <datalist id="names"></datalist>
+    <div id="saved" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
     <label>كلمة المرور</label>
-    <input name="password" type="password" required>
+    <input id="p" name="password" type="password" autocomplete="current-password" required>
     <button class="btn" type="submit">دخول</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
     <a href="{{ url_for('recover') }}" style="display:block;margin-top:14px;color:#0E7490;font-size:13px;text-decoration:none">نسيت الباسورد؟ (مفتاح الطوارئ)</a>
     {% endif %}
   </form>
 </div>
+{% if not first_run %}
+<script>
+// الأسماء اللي دخلت من المتصفح ده (الاسم بس — كلمة المرور مابتتحفظش هنا): اختار أو اكتب جديد، و✕ يمسح الاسم
+(function () {
+  var K = 'venezia_logins', u = document.getElementById('u'), p = document.getElementById('p'), box = document.getElementById('saved'), dl = document.getElementById('names');
+  function get() { try { var l = JSON.parse(localStorage.getItem(K) || '[]'); return Array.isArray(l) ? l.filter(function (x) { return typeof x === 'string' && x; }) : []; } catch (e) { return []; } }
+  function set(l) { try { localStorage.setItem(K, JSON.stringify(l.slice(0, 15))); } catch (e) {} }
+  function draw() {
+    var l = get(); box.textContent = ''; dl.textContent = '';
+    l.forEach(function (n) {
+      var o = document.createElement('option'); o.value = n; dl.appendChild(o);
+      var s = document.createElement('span'), a = document.createElement('button'), x = document.createElement('button');
+      s.style.cssText = 'display:inline-flex;border:1px solid #CBD5E1;border-radius:16px;overflow:hidden;background:#fff'; a.type = x.type = 'button'; a.textContent = n; x.textContent = '✕'; x.title = 'امسح الاسم ده';
+      a.style.cssText = 'border:0;background:none;padding:5px 12px;cursor:pointer;font:inherit;color:#0F172A'; x.style.cssText = 'border:0;background:none;padding:5px 9px;cursor:pointer;color:#B91C1C';
+      a.onclick = function () { u.value = n; p.focus(); }; x.onclick = function () { set(get().filter(function (y) { return y !== n; })); if (u.value === n) u.value = ''; draw(); };
+      s.appendChild(a); s.appendChild(x); box.appendChild(s);
+    });
+  }
+  // الاسم بيتحفظ بعد الدخول الصح بس (base.html) — لو رجعت بغلط بنسيبه مكتوب ومانسيّفوش
+  var bad = {{ 'true' if error else 'false' }}, t = ''; try { t = sessionStorage.getItem(K) || ''; sessionStorage.removeItem(K); } catch (e) {}
+  document.querySelector('form').addEventListener('submit', function () { try { sessionStorage.setItem(K, u.value.trim()); } catch (e) {} });
+  draw(); var l = get(); if (bad && t) u.value = t; else if (l.length) u.value = l[0]; if (u.value) p.focus();
+})();
+</script>
+{% endif %}
 </body>
 </html>

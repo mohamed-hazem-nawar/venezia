@@ -128,5 +128,7 @@ document.querySelectorAll('a.btn,button.btn').forEach(function(e){
   setInterval(() => { if (Date.now() - get() > mins * 60000) location.href = '{{ url_for('logout') }}?idle=1'; }, 15000);
 })();
 </script>
+<script>/* الدخول نجح: الاسم (بس) يتسيّف لشاشة الدخول الجاية — login.html */
+try { var K = 'venezia_logins', n = sessionStorage.getItem(K); if (n) { sessionStorage.removeItem(K); var l = JSON.parse(localStorage.getItem(K) || '[]'); if (!Array.isArray(l)) l = []; localStorage.setItem(K, JSON.stringify([n].concat(l.filter(function (y) { return String(y).toLowerCase() !== n.toLowerCase(); })).slice(0, 15))); } } catch (e) {}</script>
 </body>
 </html>
