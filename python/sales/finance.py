@@ -378,7 +378,7 @@ def _pay_rows(methods, d1, d2, q):
         if d2: st = st.where(Payment.date <= d2)
         if q:
             like = f"%{q}%"; st = st.join(Customer).where(or_(db.hit(like, Payment.number), db.hit(like, Payment.ref), db.hit(like, Customer.name)))
-        return [dict(id=p.id, number=p.number, date=p.date, party=p.customer.name, amount=p.amount, method=p.method, ref=p.ref, bank=p.bank, notes=p.notes, currency=p.currency or "EGP", by=p.created_by or "") for p in s.scalars(st.limit(5000))]
+        return [dict(id=p.id, number=p.number, date=p.date, party=p.customer.name, amount=p.amount, method=p.method, ref=p.ref, bank=p.bank, notes=p.notes, currency=p.currency or "EGP", by=p.created_by or "", phone=p.customer.phone or "") for p in s.scalars(st.limit(5000))]
 
 
 def cash_receipts(d1=None, d2=None, q=""):
@@ -388,12 +388,12 @@ def cash_receipts(d1=None, d2=None, q=""):
         st = select(CashMove).where(CashMove.status == "مسجل", CashMove.direction == "وارد").order_by(CashMove.date.desc(), CashMove.id.desc())
         if d1: st = st.where(CashMove.date >= d1)
         if d2: st = st.where(CashMove.date <= d2)
-        if q: st = st.where(or_(db.hit(q, CashMove.number), db.hit(q, CashMove.reason)))
+        if q: st = st.where(or_(db.hit(q, CashMove.number), db.hit(q, CashMove.reason), db.hit(q, CashMove.ref), CashMove.extra.contains(q.strip()) if q.strip().isdigit() else db.hit(q, CashMove.reason)))
         from . import custom_fields as cf
         for m in s.scalars(st):
             x = cf.read(m); who = x.get("payer", "")
             rows.append(dict(id="C" + str(m.id), cid=m.id, number=m.number, date=m.date, party=m.reason, amount=m.amount, method="كاش", ref=m.ref, source="إضافة كاش", notes="", currency="EGP", by=m.created_by or "",
-                             account=m.account or "", payer=who if who and m.reason.startswith(who) else "", phone=x.get("phone", ""), desc=x.get("desc", "")))
+                             account=m.account or "", payer=who if who and m.reason.startswith(who) else "", phone=x.get("phone", ""), nat=x.get("nat", ""), desc=x.get("desc", "")))
     return sorted(rows, key=lambda r: r["date"], reverse=True)
 
 

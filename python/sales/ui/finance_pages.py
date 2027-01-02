@@ -794,7 +794,7 @@ def print_cash_receipt(parent, data):
     from .collections_page import money_words, receipt_paper
     import html
     e = lambda x: html.escape(str(x or "")); d = data.get("date") or ""; d = f"{d:%d/%m/%Y}" if hasattr(d, "year") else d; n = data.get("number") or data.get("ref") or ""
-    page = receipt_paper(n, d, [("استلمنا من السيد/السادة", e(data.get("party") or data.get("desc"))), ("رقم التليفون", e(data.get("phone"))), ("مبلغ وقدره", money_words(float(data.get("amount") or 0))),
+    page = receipt_paper(n, d, [("استلمنا من السيد/السادة", e(data.get("party") or data.get("desc"))), ("رقم التليفون", e(data.get("phone"))), ("رقم العميل / الرقم القومي", e(data.get("nat"))), ("مبلغ وقدره", money_words(float(data.get("amount") or 0))),
                                 ("وذلك عن", e(data.get("desc") or data.get("notes") or data.get("source")) or "................................"), ("طريقة الدفع", e(data.get("method") or "نقدي")), ("التوجيه المحاسبي", e(data.get("main")))], data.get("by") or tt.print_user())
     tt.print_html(parent, f"إيصال {n}", page, landscape=False, stamp=False)
 

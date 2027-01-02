@@ -117,6 +117,19 @@ public static partial class Fin
         static bool Draft(Row o) => o.S("status") is "مسودة" or "مرفوض";
         static string VerbOf(string t, Row o) { int g = Tables[t].Group; if (g == 3 && (t is "permits" or "invoices" && Draft(o) || t is "stock_moves" or "spare_part_moves" or "bank_moves" or "expenses")) return "مسح"; return g switch { 1 => "مسح", 2 => "إيقاف", 3 => "إلغاء", _ => "" }; }
 
+        /// <summary>وارد لحسابات أخرى: بيانات اللي دفع محفوظة في extra — بتتعرض وتتعدّل زي أي خانة.</summary>
+        static readonly Field[] PayerF = new[] { ("payer", "الاسم"), ("phone", "التليفون"), ("nat", "رقم العميل / الرقم القومي"), ("desc", "البيان") }.Select(x => new Field(x.Item1, x.Item2, x.Item1 == "desc" ? "long" : "text", null, false, false, 0, false, false)).ToArray();
+        static Dictionary<string, string>? Payer(string t, Row o)
+        {
+            if (t != "cash_moves" || o.S("direction") != "وارد") return null; var x = Sa.Extra(o.S("extra")); var d = PayerF.ToDictionary(f => f.Key, f => x.GetValueOrDefault(f.Key) ?? "");
+            if (d["payer"] == "" && d["desc"] == "") d["desc"] = o.S("reason"); if (d["nat"] == "") d["nat"] = o.S("ref"); return d;
+        }
+        static int SavePayer(Sess s, long id, Row o, Dictionary<string, string> old, Dictionary<string, string> v, List<string> diff)
+        {
+            var n = old.ToDictionary(x => x.Key, x => System.Text.RegularExpressions.Regex.Replace((v.GetValueOrDefault(x.Key) ?? x.Value).Trim(), @"\s+", " ")); foreach (var f in PayerF) if (old[f.Key] != n[f.Key]) diff.Add($"{f.Label}: «{old[f.Key]}» ← «{n[f.Key]}»"); if (diff.Count == 0) return 0;
+            if (n["phone"].Any(char.IsLetter)) throw new FinError("التليفون أرقام بس"); if (n["payer"] == "" && n["desc"] == "") throw new FinError("اكتب الاسم أو البيان"); var ex = Sa.Extra(o.S("extra")); foreach (var (k, x) in n) if (x == "") ex.Remove(k); else ex[k] = x;
+            o["reason"] = Cut(string.Join(" — ", new[] { n["payer"], n["desc"] }.Where(x => x != "")), 120); o["ref"] = Cut(n["nat"], 60); s.Exec("UPDATE cash_moves SET reason=@r,ref=@f,extra=@x WHERE id=@i", ("r", o["reason"]), ("f", o["ref"]), ("x", Sa.Dump(ex)), ("i", id)); return diff.Count;
+        }
         public static Info Get(string table, long id)
         {
             using var s = new Sess(); var o = Get(s, table, id); var sp = Tables[table]; var (sec, kind, title) = Head(s, table, o); var i = new Info { Table = table, Id = id, Group = sp.Group, Section = sec, Kind = kind, Title = title, Pairs = Pairs(s, o, sp.Cols), NoEdit = NoEdit(s, table, o), NoRemove = NoRemove(s, table, o), Verb = VerbOf(table, o) };
@@ -135,7 +148,11 @@ public static partial class Fin
                     if (i.Lines.Count == 0) i.Heads.Clear();
                 }
                 catch (JsonException) { }
-            if (i.NoEdit == "") foreach (var f in sp.Fields) i.Fields.Add((f, o[f.Key] switch { null => "", DateOnly d => d.ToString("dd/MM/yyyy"), bool b => b ? "1" : "0", double d => d.ToString("0.######", CultureInfo.InvariantCulture), var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" }));
+            if (Payer(table, o) is { } py)
+            {
+                if (i.NoEdit == "") foreach (var f in PayerF) i.Fields.Add((f, py[f.Key])); string a = Label["reason"], b = Label["ref"]; int at = i.Pairs.FindIndex(p => p.Item1 == a); if (at < 0) at = i.Pairs.Count; i.Pairs = i.Pairs.Take(at).Concat(PayerF.Where(f => py[f.Key] != "").Select(f => (f.Label, py[f.Key]))).Concat(i.Pairs.Skip(at).Where(p => p.Item1 != a && p.Item1 != b)).ToList();
+            }
+            else if (i.NoEdit == "") foreach (var f in sp.Fields) i.Fields.Add((f, o[f.Key] switch { null => "", DateOnly d => d.ToString("dd/MM/yyyy"), bool b => b ? "1" : "0", double d => d.ToString("0.######", CultureInfo.InvariantCulture), var v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" }));
             i.History = s.All("SELECT at,username,details FROM audit_log WHERE action=@a AND target=@t ORDER BY id DESC" + Top(20), r => $"{Stamp(r, 0):dd/MM/yyyy HH:mm} — {r.Str(1)}: {r.Str(2)}", ("a", "تعديل سجل"), ("t", Cut($"{kind}: {title}", 200))); return i;
         }
 
@@ -156,7 +173,8 @@ public static partial class Fin
             using (var s = new Sess(true))
             {
                 var o = Get(s, table, id); var sp = Tables[table]; if (NoEdit(s, table, o) is { Length: > 0 } no) throw new FinError(no); var set = new List<(string, object?)>();
-                foreach (var f in sp.Fields)
+                var py = Payer(table, o); if (py != null && SavePayer(s, id, o, py, values, diff) == 0) return 0;
+                if (py == null) foreach (var f in sp.Fields)
                 {
                     if (!values.TryGetValue(f.Key, out var raw)) continue; var v = Parse(f, raw); var old = o[f.Key]; if (f.Need && v is null or "" or 0.0 or 0L && f.Need || v is null && !f.Null) throw new FinError($"اكتب «{f.Label}»");
                     if (f.Strict && !Equals(v, old) && !f.Options!.Contains(v as string)) throw new FinError($"«{f.Label}» لازم يكون: " + string.Join(" / ", f.Options!)); if (v is string t && f.Length > 0 && t.Length > f.Length) throw new FinError($"«{f.Label}» أطول من {f.Length} حرف");
@@ -166,7 +184,7 @@ public static partial class Fin
                 if (diff.Count == 0) return 0; if (table == "employee_shift_days") { set.Add(("modified_by", user)); set.Add(("modified_at", DateTime.Now)); }
                 if (table is "employee_shift_days" or "employee_effects" && s.Num($"SELECT COUNT(*) FROM {table} WHERE employee_id=@e AND date=@d AND id<>@i", ("e", o["employee_id"]), ("d", o["date"]), ("i", id)) > 0) throw new FinError("الموظف متسجّل له سجل تاني في نفس اليوم");
                 if (table is "customers" or "items" or "suppliers" or "users" or "account_nodes" or "equipment" or "spare_suppliers" or "contractors" or "stations" && set.Any(x => x.Item1 == "active" && x.Item2 is true)) Trash.Close(s, table, id);
-                var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null; var csn = table == "customers" ? Sa.CustSnap(s, new[] { id }) : null; s.Exec($"UPDATE {T(table)} SET {string.Join(",", set.Select(x => $"[{x.Item1}]=@{x.Item1}"))} WHERE id=@id_", set.Append(("id_", id)).ToArray()); if (isn != null) Sa.ItemDiff(s, isn, Sa.ItemSnap(s, new[] { id }), user); if (csn != null) Sa.CustDiff(s, csn, Sa.CustSnap(s, new[] { id }), user); (_, kind, title) = Head(s, table, o); s.Commit();
+                var isn = table == "items" ? Sa.ItemSnap(s, new[] { id }) : null; var csn = table == "customers" ? Sa.CustSnap(s, new[] { id }) : null; if (py == null) s.Exec($"UPDATE {T(table)} SET {string.Join(",", set.Select(x => $"[{x.Item1}]=@{x.Item1}"))} WHERE id=@id_", set.Append(("id_", id)).ToArray()); if (isn != null) Sa.ItemDiff(s, isn, Sa.ItemSnap(s, new[] { id }), user); if (csn != null) Sa.CustDiff(s, csn, Sa.CustSnap(s, new[] { id }), user); (_, kind, title) = Head(s, table, o); s.Commit();
             }
             Audit("تعديل سجل", $"{kind}: {title}", string.Join(" | ", diff), user); return diff.Count;
         }

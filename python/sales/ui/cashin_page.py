@@ -148,8 +148,8 @@ class CashInPage(QWidget):
         self.dr = cw.DateRange(0, all_dates=False, on_change=self.reload); b.addWidget(self.dr)
         b.addWidget(theme.btn("🖨 طباعة الإيصال", "", self._print_cur))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "وارد الصندوق"))); v.addLayout(b)
-        self.t = cw.table(["العميل / الجهة", "رقم الإيصال", "التاريخ", "المبلغ", "طريقة", "ح رئيسي", "ح فرعي", "المحاسب", "إجراءات"],
-                          (240, 95, 95, 120, 90, 150, 150, 110, 110), multi=True)
+        self.t = cw.table(["العميل / الجهة", "رقم الإيصال", "التاريخ", "المبلغ", "طريقة", "ح رئيسي", "ح فرعي", "التليفون", "رقم العميل", "المحاسب", "إجراءات"],
+                          (240, 95, 95, 120, 90, 150, 150, 120, 120, 110, 110), multi=True)
         v.addLayout(cw.view_tools(self, self.t, "وارد الصندوق", export=False))
         v.addWidget(self.t, 1)
         self.reload()
@@ -226,7 +226,7 @@ class CashInPage(QWidget):
             r["main"] = rt[0]["main"] if rt else ("حساب العملاء" if r.get("source") == "تحصيل عميل" else r.get("account", ""))
             r["sub"] = rt[0]["sub"] if rt else ""
         cw.fill(self.t, self.rows, [("party", "r"), ("number", "b"), ("date", "d"), (lambda r: f"{r['amount']:,.2f}" + (" $" if r["currency"] == "USD" else ""), ""), ("method", ""),
-                                    ("main", ""), ("sub", ""), ("by", "")])
+                                    ("main", ""), ("sub", ""), (lambda r: r.get("phone") or "", ""), (lambda r: r.get("nat") or (r["ref"] if r.get("source") == "تحصيل عميل" else "") or "", ""), ("by", "")])
         cw.add_actions(self.t, self.rows, lambda r: [("print", lambda: self._print_row(r))])
         egp = [r for r in self.rows if r["currency"] != "USD"]; usd = sum(r["amount"] for r in self.rows if r["currency"] == "USD")
         total = sum(r["amount"] for r in egp)

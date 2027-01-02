@@ -32,7 +32,10 @@ static class Batch43Tests
         var all = Sa.Customers(false); var gv = all.Select(r => r.S("city")).FirstOrDefault(g => g.Contains('ة')); if (gv != null) C($"المحافظة «{gv}» بأي كتابة", Sa.CreditIds(gv.Replace('ة', 'ه')).Count == Sa.CreditIds(gv).Count && Sa.CreditIds(gv).Count > 0); C("محافظة غلط مابتغيّرش حاجة", Err(() => Sa.BulkCredit("مفيش كده", 5, u)) != "");
         string f = Path.Combine(Path.GetTempPath(), "x43.xlsx"); using (var wb = new ClosedXML.Excel.XLWorkbook()) { var ws = wb.AddWorksheet("الأصناف"); void W(int r, params object[] v) { for (int i = 0; i < v.Length; i++) ws.Cell(r, i + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(v[i]); } W(1, "الكود", "الاسم", "المقاس", "م²/كرتونة", "سعر التصدير ($)", "سعر المتر", "الحالة"); W(2, "T43", "صنف 43", "60*120", 1.44, "—", 123.45, "نشط"); W(3, "T44", "صنف 44", "60*60", 1.5, 3.2, 90, "نشط"); wb.SaveAs(f); }
         var im = Sa.ImportItems(f, true); var g3 = Sa.Items(true, "T4"); C($"استيراد ملف البرنامج (جديد {im.New} تحديث {im.Updated})", im.New == 1 && im.Updated == 1 && im.Errors.Count == 0 && g3.Any(r => r.S("code") == "T43" && r.D("price") == 123.45) && g3.Any(r => r.S("code") == "T44" && r.D("price_usd") == 3.2 && r.D("mpb") == 1.5));
-        // مخزن فاتورة الشراء حسب نوعها
+        // وارد لحسابات أخرى: البيانات كلها بتتعرض وتتعدّل
+        string cn = Fin.AddCash("وارد", 75.5, "فلان — سلفة", u, t, "104", "مبالغ تحت التسوية", null, new() { ["payer"] = "فلان", ["phone"] = "0100", ["nat"] = "104", ["desc"] = "سلفة" }); long ci = Fin.CashReceipts(t, t).First(r => r.S("number") == cn).L("cid"); var ri = Fin.Rec.Get("cash_moves", ci);
+        C("بيانات الدافع في المعاينة", ri.Pairs.Contains(("الاسم", "فلان")) && ri.Pairs.Contains(("التليفون", "0100")) && ri.Fields.Count == 4); C("تليفون بحروف مرفوض", Err(() => Fin.Rec.Update("cash_moves", ci, new() { ["phone"] = "abc" }, u)) != "");
+        C("تعديل بيانات الدافع", Fin.Rec.Update("cash_moves", ci, new() { ["payer"] = "علان", ["phone"] = "0111" }, u) == 2 && Fin.CashReceipts(t, t).First(r => r.L("cid") == ci).S("party") == "علان — سلفة" && Fin.Rec.Get("cash_moves", ci).Pairs.Contains(("التليفون", "0111")));
         return bad;
     }
 }

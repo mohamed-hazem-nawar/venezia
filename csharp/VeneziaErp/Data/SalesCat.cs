@@ -51,7 +51,7 @@ public static partial class Fin
         }
         static readonly JsonSerializerOptions Jo = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
         public static Dictionary<string, string> Extra(string js) { try { return JsonDocument.Parse(js is { Length: > 1 } ? js : "{}").RootElement.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.ToString()); } catch (JsonException) { return new(); } }
-        static string Dump(Dictionary<string, string> d) { var x = d.Where(k => k.Value != "").ToDictionary(k => k.Key, k => k.Value); return x.Count == 0 ? "" : JsonSerializer.Serialize(x, Jo); }
+        internal static string Dump(Dictionary<string, string> d) { var x = d.Where(k => k.Value != "").ToDictionary(k => k.Key, k => k.Value); return x.Count == 0 ? "" : JsonSerializer.Serialize(x, Jo); }
         /// <summary>إضافة أو تعديل صنف — كل الأعمدة، وتغيير السعر بيتسجّل.</summary>
         public static long SaveItem(long id, Dictionary<string, object?> v, Dictionary<string, string> cf, string user, string? seen = null)
         {

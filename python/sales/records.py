@@ -204,6 +204,32 @@ def _pairs(s, o):
     return out
 
 
+# وارد لحسابات أخرى: بيانات اللي دفع محفوظة في extra — بتتعرض وتتعدّل زي أي خانة
+_PAYER = [_f("payer", "الاسم"), _f("phone", "التليفون"), _f("nat", "رقم العميل / الرقم القومي"), _f("desc", "البيان", L)]
+
+
+def _payer(o):
+    """بيانات اللي دفع في وارد نقدي يدوي، أو None لو السجل مش كده."""
+    if not isinstance(o, M.CashMove) or o.direction != "وارد": return None
+    from . import custom_fields as cf
+    x = cf.read(o); d = {k: str(x.get(k) or "") for k in ("payer", "phone", "nat", "desc")}
+    if not d["payer"] and not d["desc"]: d["desc"] = o.reason or ""
+    if not d["nat"]: d["nat"] = o.ref or ""
+    return d
+
+
+def _save_payer(o, values):
+    """بيرجّع الفروق [(الخانة، قبل، بعد)] وبيظبط السبب والمرجع معاهم."""
+    from . import custom_fields as cf
+    old = _payer(o); new = {k: " ".join(str(values.get(k, old[k]) or "").split()) for k in old}; diff = [(f["label"], old[f["key"]], new[f["key"]]) for f in _PAYER if old[f["key"]] != new[f["key"]]]
+    if not diff: return []
+    if any(c.isalpha() for c in new["phone"]): raise ValueError("التليفون أرقام بس")
+    if not new["payer"] and not new["desc"]: raise ValueError("اكتب الاسم أو البيان")
+    o.reason = " — ".join(x for x in (new["payer"], new["desc"]) if x)[:120]; o.ref = new["nat"][:60]
+    o.extra = cf.dump({**{k: v for k, v in cf.read(o).items() if k not in new}, **{k: v for k, v in new.items() if v}})
+    return diff
+
+
 def info(table, rid):
     """كل اللي الشاشة محتاجاه: العنوان، البيانات، السطور، الخانات، وليه التعديل أو المسح مقفول."""
     with db.session() as s:
@@ -227,8 +253,13 @@ def info(table, rid):
         fields = []
         if not ed:
             for f in SPEC[model][1]:
+                if _payer(o) is not None: break
                 v = getattr(o, f["key"]); fields.append(dict(f, options=_options(f), value=v.isoformat()[:10] if isinstance(v, dt.date) else ("" if v is None else v)))
-        return dict(table=table, id=rid, kind=kind, section=sec, title=title, group=SPEC[model][0], pairs=_pairs(s, o), heads=heads, lines=[[str(c) for c in l] for l in lines], fields=fields, no_edit=ed, no_remove=rm,
+        pairs = _pairs(s, o); py = _payer(o)
+        if py is not None:
+            if not ed: fields = [dict(f, value=py[f["key"]]) for f in _PAYER]
+            x = [(f["label"], py[f["key"]]) for f in _PAYER if py[f["key"]]]; i = next((n for n, p in enumerate(pairs) if p[0] == LABEL["reason"]), len(pairs)); pairs = pairs[:i] + x + [p for p in pairs[i:] if p[0] not in (LABEL["reason"], LABEL["ref"])]
+        return dict(table=table, id=rid, kind=kind, section=sec, title=title, group=SPEC[model][0], pairs=pairs, heads=heads, lines=[[str(c) for c in l] for l in lines], fields=fields, no_edit=ed, no_remove=rm,
                     verb=verb(model, o), history=[dict(at=f"{a.at:%d/%m/%Y %H:%M}", user=a.username, details=a.details) for a in s.scalars(select(M.AuditLog).where(M.AuditLog.action == "تعديل سجل", M.AuditLog.target == f"{kind}: {title}"[:200]).order_by(M.AuditLog.id.desc()).limit(20))])
 
 
@@ -258,8 +289,8 @@ def update(table, rid, values, user_name=""):
     with db.session() as s:
         model, o = _get(s, table, rid); no = why_not_edit(s, model, o)
         if no: raise ValueError(no)
-        cols = {sa_inspect(model).get_property_by_column(c).key: c for c in model.__table__.columns}; diff = []
-        for f in SPEC[model][1]:
+        cols = {sa_inspect(model).get_property_by_column(c).key: c for c in model.__table__.columns}; py = _payer(o) is not None; diff = _save_payer(o, values) if py else []
+        for f in [] if py else SPEC[model][1]:
             k = f["key"]
             if k not in values: continue
             v, old = _parse(f, values[k]), getattr(o, k); c = cols[k]
