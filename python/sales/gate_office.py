@@ -38,8 +38,8 @@ def gate_dispatch(date, kind="الكل"):
                 g = sv.canon_sorting(l.sorting) or "أول"
                 if g not in GRADES:
                     g = "أول"
-                meters = (l.boxes or 0) * (l.m_per_box or 0)
-                key = (l.size or "—", round(l.m_per_box or 0, 2))
+                meters = sv.r2((l.boxes or 0) * (l.m_per_box or 0))      # تقريب كل سطر زي الفاتورة — الإجمالي كان بيفرق 0.01 عن اعتماد الخروج
+                key = (l.size or "—", round(l.m_per_box or 0, 3))
                 cell = grid.setdefault(key, {x: 0.0 for x in GRADES})
                 cell[g] += meters
                 kpis[k]["m"] += meters
@@ -69,7 +69,8 @@ def export_cars_by_country(date=None):
         for d in dels:
             cty = d.country or "—"
             c = by_country.setdefault(cty, {"country": cty, "cars": 0, "out": 0, "inside": 0,
-                                            "meters": 0.0, "cartons": 0.0, "permits": set()})
+                                            "meters": 0.0, "cartons": 0.0, "permits": set(), "find": cty})
+            c["find"] += " ".join(f" {x}" for x in (d.car, d.driver, d.customer.name if d.customer else "") if x)
             c["cars"] += 1; total_cars += 1
             c["permits"].add(d.permit_id or d.id)
             c["meters"] += d.meters or 0; c["cartons"] += d.boxes or 0

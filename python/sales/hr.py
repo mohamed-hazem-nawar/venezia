@@ -301,12 +301,18 @@ def cycle_rows(emp_id, year, month):
     return rows
 
 
+def query_period():
+    """الفترة اللي الموظف بيشوف حركاته عنها على المكنة: المحددة من «ضبط الماكينة»، ولو خلصت (أو مش محددة) يبقى دورة الشهر."""
+    from . import services as sv
+    a, b, t = _d(sv.get_setting("gate_q_from")), _d(sv.get_setting("gate_q_to")), dt.date.today()
+    return (a, b) if a and b and a <= t <= b else cycle_bounds(*cycle_of(t))[:2]
+
+
 def cycle_counts(emp_id, year=None, month=None):
     """عدّادات الموظف في الدورة الحالية: حضور / غياب / أيام تأخير / دقائق تأخير،
     + تفصيل كل المؤثرات (breakdown) + عدد مرات تسجيل الانصراف (exits) في الدورة."""
-    today = dt.date.today()
-    y = year or today.year; m = month or today.month
-    rows = cycle_rows(emp_id, y, m)
+    cy, cm = cycle_of(); d1, d2 = cycle_bounds(year or cy, month or cm)[:2] if year or month else query_period()
+    with db.session() as s: rows = [{"date": l.date, "effect": l.effect, "late": l.late_minutes} for l in s.scalars(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date >= d1, EmployeeEffect.date <= d2).order_by(EmployeeEffect.date))]
     present = sum(1 for r in rows if r["effect"] == "حضور")
     absent = sum(1 for r in rows if r["effect"] == "غياب")
     late_days = sum(1 for r in rows if (r["late"] or 0) > 0)
@@ -321,13 +327,12 @@ def cycle_counts(emp_id, year=None, month=None):
             if dd is not None:
                 breakdown_dates.setdefault(ef, []).append(f"{dd:%d/%m/%Y}" if hasattr(dd, "year") else str(dd))
     # عدد مرات الانصراف فعلاً (ضربات كارت انصراف) داخل الدورة
-    d1, d2 = cycle_bounds(y, m)
     with db.session() as s:
         exits = s.scalar(select(func.count(CardSwipe.id)).where(
             CardSwipe.employee_id == emp_id, CardSwipe.kind == "انصراف",
             CardSwipe.swipe_at >= dt.datetime.combine(d1, dt.time()),              # func.date مش موجودة في SQL Server
             CardSwipe.swipe_at < dt.datetime.combine(d2 + dt.timedelta(days=1), dt.time()))) or 0
-    return {"present": present, "absent": absent, "late_days": late_days,
+    return {"from": d1, "to": d2, "present": present, "absent": absent, "late_days": late_days,
             "late_minutes": late_min, "exits": int(exits),
             "breakdown": breakdown, "breakdown_dates": breakdown_dates}
 
@@ -828,9 +833,9 @@ def gate_attendance(date, shift=None, factory=None):
             status, tier = "بدون تأخير", 0
             ls = lf.get(sh)
             if lin and ls:
-                m = _hhmm_to_min(lin); t = _hhmm_to_min(ls)
-                if m > t:
-                    tier = 2 if m > t + LATE_TIER2_AFTER else 1
+                m = late_minutes_for(sh, lin, lf)               # نفس حساب التأخيرات (والليلية بعد نص الليل)
+                if m > 0:
+                    tier = 2 if m > LATE_TIER2_AFTER else 1
                     status = f"تأخير رقم {tier}"
             rows.append({"id": e.id, "code": e.code, "name": e.name, "sub": e.sub_form_emp or "",
                          "dept": e.form_emp or "", "factory": e.factory or "", "shift": sh,
@@ -1088,34 +1093,43 @@ def effects_stats(year, month, factory=None):
 
 
 # ====== عهد تكنولوجيا المعلومات ======
-def it_custody_list(status=None):
+def it_custody_list(status=None, search=None):
     with db.session() as s:
         q = select(ITCustody, Employee).join(Employee, Employee.id == ITCustody.employee_id)
-        if status:
-            q = q.where(ITCustody.status == status)
+        if status: q = q.where(ITCustody.status == status)
+        if search:
+            like = f"%{search.strip()}%"; q = q.where(or_(*(db.hit(like, c) for c in (Employee.name, Employee.code, ITCustody.item, ITCustody.serial))))
         return [{"id": c.id, "code": e.code, "name": e.name, "item": c.item, "serial": c.serial,
                  "qty": c.qty, "given": c.given_at, "returned": c.returned_at, "status": c.status, "note": c.note}
-                for c, e in s.execute(q.order_by(ITCustody.given_at.desc())).all()]
+                for c, e in s.execute(q.order_by(ITCustody.given_at.desc(), ITCustody.id.desc())).all()]
 
 
-def save_custody(emp_id, item, serial="", qty=1, note="", cid=None):
+def custody_holder(serial):
+    """الجهاز بالسيريال ده لسه مع مين؟ (مسلّم ومارجعش)"""
+    if not _s(serial): return ""
+    with db.session() as s:
+        e = s.scalar(select(Employee).join(ITCustody, ITCustody.employee_id == Employee.id).where(func.lower(ITCustody.serial) == _s(serial).lower(), ITCustody.status != "مرتجعة")); return f"{e.code} — {e.name}" if e else ""
+
+
+def save_custody(emp_id, item, serial="", qty=1, note="", cid=None, user=""):
     with db.session() as s:
         c = s.get(ITCustody, cid) if cid else None
         if not c:
             c = ITCustody(employee_id=emp_id); s.add(c)
         c.item = item; c.serial = serial; c.qty = qty; c.note = note
-        s.commit()
+        e = s.get(Employee, c.employee_id); s.commit(); log_action("تعديل عهدة" if cid else "تسليم عهدة", f"{e.code} — {e.name}", f"{item} {serial} × {qty}".strip(), user=user or None)
 
 
-def return_custody(cid):
+def return_custody(cid, user=""):
     with db.session() as s:
         c = s.get(ITCustody, cid)
-        if c:
-            c.status = "مرتجعة"; c.returned_at = dt.date.today(); s.commit()
+        if not c or c.status == "مرتجعة": return False
+        c.status = "مرتجعة"; c.returned_at = dt.date.today(); e = s.get(Employee, c.employee_id); s.commit()
+        log_action("استرداد عهدة", f"{e.code} — {e.name}", f"{c.item} {c.serial} × {c.qty}".strip(), user=user or None); return True
 
 
 # ====== العيادة ======
-def clinic_list(search=None, limit=300):
+def clinic_list(search=None, limit=None):
     with db.session() as s:
         q = select(ClinicVisit, Employee).join(Employee, Employee.id == ClinicVisit.employee_id)
         if search:
@@ -1123,7 +1137,7 @@ def clinic_list(search=None, limit=300):
             q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         return [{"id": v.id, "code": e.code, "name": e.name, "date": v.date, "complaint": v.complaint,
                  "diagnosis": v.diagnosis, "treatment": v.treatment, "rest": v.rest_days}
-                for v, e in s.execute(q.order_by(ClinicVisit.date.desc()).limit(limit)).all()]
+                for v, e in s.execute(q.order_by(ClinicVisit.date.desc(), ClinicVisit.id.desc()).limit(limit)).all()]
 
 
 def save_clinic(emp_id, complaint, diagnosis="", treatment="", rest_days=0, date=None, user="", vid=None):

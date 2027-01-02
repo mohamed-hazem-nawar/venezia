@@ -1309,6 +1309,32 @@ def _time_edit(hhmm):
     return e
 
 
+def _fold(t):
+    from .. import services as sv; return sv.fold(t or "")
+
+
+def _t12(t):
+    """وقت الحركة بالصباحي والمسائي الصح (الدخول كان دايمًا AM والخروج دايمًا PM حتى في الليلية)."""
+    return f"\u200e{_fmt_12h(t)}" if t else "—"
+
+
+def gate_times_bad(mapping):
+    """أخطاء مواعيد الورديات قبل الحفظ."""
+    M = hr._hhmm_to_min; bad = []
+    for key, r in mapping.items():
+        o, c, l = M(r["entry_open"]), M(r["entry_close"]), M(r["late_from"]); xo, xc = M(r["exit_open"]), M(r["exit_close"])
+        if o == c or xo == xc: bad.append(f"{key}: يفتح ويقفل في نفس الوقت")
+        elif not 0 <= (l - o) % 1440 <= (c - o) % 1440: bad.append(f"{key}: «بدء التأخير» لازم يبقى جوه نافذة الحضور")
+        elif (c - o) % 1440 > 720 or (xc - xo) % 1440 > 720: bad.append(f"{key}: النافذة أطول من 12 ساعة — راجع صباحًا/مساءً")
+    return bad
+
+
+def gate_times_save(page, mapping, user=""):
+    bad = gate_times_bad(mapping)
+    if bad: theme.warn(page, "المواعيد مااتحفظتش:\n\n" + "\n".join("• " + x for x in bad)); return False
+    hr.set_gate_settings(mapping); hr.log_action("تعديل مواعيد الورديات", "ماكينة الحضور", " | ".join(f"{k}: {r['entry_open']}-{r['entry_close']} تأخير {r['late_from']} خروج {r['exit_open']}-{r['exit_close']}" for k, r in mapping.items()), user=user or None); return True
+
+
 def _te_value(e):
     """يقرأ '7:00 AM' (أو ص/م أو 24 ساعة) ويرجّعه 24 ساعة (HH:MM) للتخزين."""
     import re
@@ -1367,14 +1393,7 @@ class GateTimesDialog(QDialog):
         mapping = {}
         for key, w in self.cards.items():
             mapping[key] = {f: _te_value(te) for f, te in w.items()}
-        M = hr._hhmm_to_min; bad = []
-        for key, r in mapping.items():
-            o, c, l = M(r["entry_open"]), M(r["entry_close"]), M(r["late_from"]); xo, xc = M(r["exit_open"]), M(r["exit_close"])
-            if o == c or xo == xc: bad.append(f"{key}: يفتح ويقفل في نفس الوقت")
-            elif not 0 <= (l - o) % 1440 <= (c - o) % 1440: bad.append(f"{key}: «بدء التأخير» لازم يبقى جوه نافذة الحضور")
-            elif (c - o) % 1440 > 720 or (xc - xo) % 1440 > 720: bad.append(f"{key}: النافذة أطول من 12 ساعة — راجع صباحًا/مساءً")
-        if bad: theme.warn(self, "المواعيد مااتحفظتش:\n\n" + "\n".join("• " + x for x in bad)); return
-        hr.set_gate_settings(mapping); hr.log_action("تعديل مواعيد الورديات", "ماكينة الحضور", " | ".join(f"{k}: {r['entry_open']}-{r['entry_close']} تأخير {r['late_from']} خروج {r['exit_open']}-{r['exit_close']}" for k, r in mapping.items())); self.accept()
+        if gate_times_save(self, mapping): self.accept()
 
 
 class DelaysPage(QWidget):
@@ -1874,10 +1893,10 @@ class AttendanceKioskPage(QWidget):
                 continue
             ds = bdd.get(k, [])
             # نعرض التواريخ بصيغة يوم/شهر مختصرة ومرتبة
-            days = "، ".join(d[5:].replace("-", "/") for d in sorted(ds)) if ds else ""
+            days = "، ".join(d[:5] for d in ds) if ds else ""
             parts.append(f"{k} ({v}): {days}" if days else f"{k}: {v}")
         if parts:
-            self.ci_effects.setText("مؤثرات الدورة (21→20):\n" + "     •     ".join(parts))
+            self.ci_effects.setText(f"مؤثرات الفترة ({c['from']:%d/%m} → {c['to']:%d/%m}):\n" + "     •     ".join(parts))
             self.ci_effects.setVisible(True)
         else:
             self.ci_effects.setVisible(False)
@@ -1918,7 +1937,7 @@ class AttendanceKioskPage(QWidget):
                 self.result.setStyleSheet("font-size:13pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEE2E2;color:#991B1B")
                 self._show_info(known)
                 self.swipe.clear(); self.swipe.setFocus(); return
-            is_open, msg = hr.gate_open_for(known.get("shift") or "الوردية الأولى")
+            is_open, msg = hr.gate_open_for(hr.swipe_plan(known["id"], known.get("shift") or "")[2] or "الوردية الأولى")
             if not is_open:
                 self.result.setText(f"🔒 {known['name']} — {known['code']}\n{msg}")
                 self.result.setStyleSheet("font-size:13pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEF3C7;color:#92400E")
@@ -2185,10 +2204,11 @@ class ITCustodyPage(QWidget):
         from . import cf_widgets as _cfw
         self._cf = _cfw.inputs("custody"); _cfw.add_to_bar(f, self._cf)
         f.addWidget(theme.btn("➕ تسليم عهدة", "primary", self.add)); v.addLayout(f)
-        b2 = QHBoxLayout(); b2.addWidget(theme.btn("↩ استرداد العهدة المحددة", "", self.ret)); b2.addStretch()
+        b2 = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث في العهد: كود / اسم / صنف / سيريال…"); cw.live(self.q, self.reload); b2.addWidget(self.q, 1)
+        self.st = cw.combo(["كل الحالات", "مسلّمة", "مرتجعة"], first=None); self.st.currentIndexChanged.connect(self.reload); b2.addWidget(QLabel("الحالة:")); b2.addWidget(self.st); b2.addWidget(theme.btn("↩ استرداد العهدة المحددة", "", self.ret))
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "عهد_IT"))); v.addLayout(b2)
-        self.t = cw.table(["كود الموظف", "اسم الموظف", "الصنف", "السيريال", "عدد", "تاريخ التسليم", "الحالة"],
-                          (115, 200, 150, 120, 55, 110, 90), multi=False)
+        self.t = cw.table(["كود الموظف", "اسم الموظف", "الصنف", "السيريال", "عدد", "تاريخ التسليم", "الحالة", "تاريخ الاسترداد"],
+                          (115, 200, 150, 120, 55, 110, 90, 110), multi=False)
         v.addLayout(cw.view_tools(self, self.t, "عهد تكنولوجيا المعلومات", export=False))
         v.addWidget(self.t, 1); self.reload()
 
@@ -2197,7 +2217,9 @@ class ITCustodyPage(QWidget):
             theme.info(self, "اختار موظف الأول."); return
         if not self.item.text().strip():
             theme.info(self, "اكتب الصنف."); return
-        hr.save_custody(self.pick_id, self.item.text().strip(), self.serial.text().strip(), self.qty.value())
+        sn = self.serial.text().strip(); h = hr.custody_holder(sn)
+        if h and not theme.ask(self, f"السيريال «{sn}» لسه متسلّم لـ «{h}» ومااستردّش.\nتسلّمه برضه؟"): return
+        hr.save_custody(self.pick_id, self.item.text().strip(), sn, self.qty.value(), user=getattr(self.user, "username", ""))
         from . import cf_widgets as _cfw
         from ..models import ITCustody as _ITC
         with db.session() as _s:
@@ -2207,21 +2229,23 @@ class ITCustodyPage(QWidget):
         self.item.clear(); self.serial.clear(); self.reload()
 
     def ret(self):
-        r = self.t.currentRow()
-        if 0 <= r < len(self.rows):
-            hr.return_custody(self.rows[r]["id"]); self.reload()
+        l = [self.rows[i] for i in cw.chosen_rows(self.t)]; on = [r for r in l if r["status"] != "مرتجعة"]
+        if not on: theme.info(self, "العهدة دي مرتجعة قبل كده." if l else "اختار عهدة من الجدول الأول."); return
+        if not theme.ask(self, "استرداد العهدة دي النهارده؟\n\n" + "\n".join(f"• {r['item']} {r['serial'] or ''} — {r['name']}" for r in on[:10])): return
+        for r in on: hr.return_custody(r["id"], getattr(self.user, "username", ""))
+        self.reload()
 
     def reload(self):
-        self.rows = hr.it_custody_list()
+        self.rows = hr.it_custody_list(None if self.st.currentIndex() <= 0 else self.st.currentText(), self.q.text().strip())
         self.t.setRowCount(0)
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
             for c, val in enumerate([r["code"], r["name"], r["item"], r["serial"], r["qty"],
-                                     r["given"].strftime("%d/%m/%Y") if r["given"] else "", r["status"]]):
+                                     r["given"].strftime("%d/%m/%Y") if r["given"] else "", r["status"], r["returned"].strftime("%d/%m/%Y") if r["returned"] else ""]):
                 self.t.setItem(i, c, _cell(val))
         from . import cf_widgets as _cfw
         from ..models import ITCustody as _ITC
-        _cfw.fill_grid(self.t, "custody", _ITC, [r.get("id") for r in self.rows], 7)
+        _cfw.fill_grid(self.t, "custody", _ITC, [r.get("id") for r in self.rows], 8)
 
     def refresh(self): self.reload()
 
@@ -2238,11 +2262,12 @@ class ClinicPage(QWidget):
         f = QFormLayout()
         self.complaint = QLineEdit(); self.diag = QLineEdit(); self.treat = QLineEdit()
         self.rest = QSpinBox(); self.rest.setRange(0, 60)
-        f.addRow("الشكوى", self.complaint); f.addRow("التشخيص", self.diag); f.addRow("العلاج", self.treat); f.addRow("أيام الراحة", self.rest)
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy"); self.day.setMaximumDate(QDate.currentDate())
+        f.addRow("التاريخ", self.day); f.addRow("الشكوى", self.complaint); f.addRow("التشخيص", self.diag); f.addRow("العلاج", self.treat); f.addRow("أيام الراحة", self.rest)
         from . import cf_widgets as _cfw
         self._cf = _cfw.inputs("clinic"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f)
-        b = QHBoxLayout(); b.addWidget(theme.btn("💾 تسجيل زيارة", "primary", self.add)); b.addStretch()
+        b = QHBoxLayout(); b.addWidget(theme.btn("💾 تسجيل زيارة", "primary", self.add)); self.q = QLineEdit(); self.q.setPlaceholderText("بحث في الزيارات: كود أو اسم الموظف…"); cw.live(self.q, self.reload); b.addWidget(self.q, 1)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "العيادة"))); v.addLayout(b)
         self.t = cw.table(["كود الموظف", "اسم الموظف", "التاريخ", "الشكوى", "التشخيص", "العلاج", "راحة"],
                           (115, 200, 100, 175, 155, 155, 55), multi=False)
@@ -2255,17 +2280,17 @@ class ClinicPage(QWidget):
         if not self.complaint.text().strip():
             theme.info(self, "اكتب الشكوى."); return
         hr.save_clinic(self.pick_id, self.complaint.text().strip(), self.diag.text().strip(),
-                       self.treat.text().strip(), self.rest.value(), user=getattr(self.user, "username", ""))
+                       self.treat.text().strip(), self.rest.value(), date=self.day.date().toPython(), user=getattr(self.user, "username", ""))
         from . import cf_widgets as _cfw
         from ..models import ClinicVisit as _CV
         with db.session() as _s:
             _o = _s.query(_CV).filter_by(employee_id=self.pick_id).order_by(_CV.id.desc()).first()
             if _o: _cfw.save(_o, self._cf); _s.commit()
         for _w in self._cf.values(): _w.clear()
-        self.complaint.clear(); self.diag.clear(); self.treat.clear(); self.rest.setValue(0); self.reload()
+        self.complaint.clear(); self.diag.clear(); self.treat.clear(); self.rest.setValue(0); self.day.setMaximumDate(QDate.currentDate()); self.day.setDate(QDate.currentDate()); self.reload()
 
     def reload(self):
-        self.rows = hr.clinic_list()
+        self.rows = hr.clinic_list(self.q.text().strip())
         self.t.setRowCount(0)
         for r in self.rows:
             i = self.t.rowCount(); self.t.insertRow(i)
@@ -3813,8 +3838,9 @@ class GateReturnPage(QWidget):
         v.addWidget(self.t, 1); self.reload()
 
     def ret(self):
-        r = self.t.currentRow()
-        if 0 <= r < len(self.rows):
+        l = cw.chosen_rows(self.t); r = l[0] if len(l) == 1 else -1
+        if r < 0: theme.info(self, "اختار موظف واحد من الجدول الأول."); return
+        if r < len(self.rows):
             t, ok = _input_time(self)
             if ok:
                 try: hr.mark_return(self.rows[r]["id"], t)
@@ -4821,7 +4847,7 @@ class ExportCarsPage(QWidget):
         term = self.q.text().strip()
         self.t.setRowCount(0)
         for c in self.data["countries"]:
-            if term and term not in c["country"]:
+            if term and _fold(term) not in _fold(c["find"]):
                 continue
             i = self.t.rowCount(); self.t.insertRow(i)
             vals = [c["country"], c["cars"], c["permits"], c["out"], c["inside"],
@@ -4868,6 +4894,7 @@ class SecurityDispatchPage(QWidget):
         self.lbl = QLabel(""); self.lbl.setStyleSheet("font-weight:bold;color:#0F172A"); v.addWidget(self.lbl)
         self.t = cw.table(["المقاس", "السعة", "أول", "ثاني", "تجاري", "رابع", "الإجمالي"],
                           (150, 90, 130, 130, 130, 130, 150), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t)); self.t.setAlternatingRowColors(False)      # صف الإجماليات كان أبيض على أبيض
         v.addLayout(cw.view_tools(self, self.t, "بيان منصرف مكتب أمن البوابة", export=False))
         v.addWidget(self.t, 1)
         self.reload()
@@ -4938,8 +4965,8 @@ class GateMachinePage(QWidget):
         tl.addWidget(theme.h2("فترة استعلام الحركات والأرصدة (كافة ماكينات وبوابات الشركة)"))
         tl.addWidget(theme.hint("تحدّد بداية ونهاية الشهر المالي اللي يظهر للموظف حركاته وأرصدته عند تمرير الكارت على أي ماكينة."))
         qf = QHBoxLayout()
-        self.q_from = QDateEdit(QDate.currentDate().addDays(-30)); self.q_from.setCalendarPopup(True); self.q_from.setDisplayFormat("dd/MM/yyyy")
-        self.q_to = QDateEdit(QDate.currentDate()); self.q_to.setCalendarPopup(True); self.q_to.setDisplayFormat("dd/MM/yyyy")
+        _a, _b = hr.query_period(); self.q_from = QDateEdit(QDate(_a.year, _a.month, _a.day)); self.q_from.setCalendarPopup(True); self.q_from.setDisplayFormat("dd/MM/yyyy")
+        self.q_to = QDateEdit(QDate(_b.year, _b.month, _b.day)); self.q_to.setCalendarPopup(True); self.q_to.setDisplayFormat("dd/MM/yyyy")
         qf.addWidget(QLabel("تاريخ بداية فترة الاستعلام:")); qf.addWidget(self.q_from)
         qf.addWidget(QLabel("تاريخ نهاية فترة الاستعلام:")); qf.addWidget(self.q_to); qf.addStretch()
         tl.addLayout(qf); v.addWidget(top)
@@ -4970,7 +4997,11 @@ class GateMachinePage(QWidget):
 
     def save(self):
         mapping = {k: {f: _te_value(te) for f, te in w.items()} for k, w in self.cards.items()}
-        hr.set_gate_settings(mapping)
+        a, b = self.q_from.date().toPython(), self.q_to.date().toPython()
+        if b < a: theme.warn(self, "نهاية فترة الاستعلام قبل بدايتها."); return
+        if not gate_times_save(self, mapping, getattr(self.user, "username", "")): return
+        from .. import services as sv
+        sv.set_settings({"gate_q_from": a.isoformat(), "gate_q_to": b.isoformat()})
         theme.info(self, "اتحفظت مواعيد البوابات وبدء احتساب التأخير، وبتتطبّق على كل الماكينات حالًا.", "تم")
 
     def refresh(self): pass
@@ -5009,6 +5040,9 @@ class GateAttendancePage(QWidget):
         v.addLayout(cw.view_tools(self, self.t, "مكتب الأمن وبوابة الدخول — بيان دخول الم", export=False))
         v.addWidget(self.t, 1)
         self.reload()
+
+    def shown(self):
+        k = _fold(self.q.text().strip()); return [r for r in self.rows if not k or k in _fold(r["code"]) or k in _fold(r["name"])]
 
     def _set_mode(self, m):
         self.mode = m
@@ -5051,13 +5085,12 @@ class GateAttendancePage(QWidget):
                                           "الوردية", "حالة التأخير", "وقت الدخول", "وقت الانصراف"])
         for i, w in enumerate((44, 100, 200, 190, 150, 110, 120, 100, 100)):
             self.t.setColumnWidth(i, w)
-        term = self.q.text().strip()
-        rows = [r for r in self.rows if not term or term in r["code"] or term in r["name"]]
+        rows = self.shown()
         self.t.setRowCount(0)
         for n, r in enumerate(rows, 1):
             i = self.t.rowCount(); self.t.insertRow(i)
             vals = [n, r["code"], r["name"], r["sub"], r["dept"], r["shift"], r["status"],
-                    f"AM {r['log_in']}" if r["log_in"] else "—", f"PM {r['out_time']}" if r["out_time"] else "—"]
+                    _t12(r["log_in"]), _t12(r["out_time"])]
             for c, val in enumerate(vals):
                 it = _cell(str(val))
                 if c == 6:
@@ -5071,8 +5104,8 @@ class GateAttendancePage(QWidget):
         d = self.day.date().toString("dd/MM/yyyy")
         head = ["#", "كود", "اسم الموظف", "القسم الفرعي", "المصنع/الإدارة", "الوردية", "حالة التأخير", "وقت الدخول", "وقت الانصراف"]
         rows = [[n, r["code"], r["name"], r["sub"], r["dept"], r["shift"], r["status"],
-                 r["log_in"], r["out_time"]] for n, r in enumerate(self.rows, 1)]
-        sub = f"كشف حضور الموظفين بالبوابة ({len(self.rows)} حاضر) — {d} | {self.shift.currentText()}"
+                 _t12(r["log_in"]), _t12(r["out_time"])] for n, r in enumerate(self.shown(), 1)]
+        sub = f"كشف حضور الموظفين بالبوابة ({len(rows)} حاضر) — {d} | {self.shift.currentText()}"
         tt.print_html(self, "بيان دخول الموظفين", tt.table_html("بيان دخول الموظفين (حضور البوابة)", head, rows, sub), landscape=False)
 
     def refresh(self):
