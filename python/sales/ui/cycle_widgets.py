@@ -53,7 +53,7 @@ def banner(title, subtitle="", buttons=(), color=None):
     h.addLayout(v, 1)
     for b in buttons:
         if b is not None: b.setMinimumHeight(36); h.addWidget(b)
-    return f
+    f._box = (h, v); return f
 
 
 class Kpis(QWidget):

@@ -146,7 +146,7 @@ def _watch(t):
     t.horizontalHeader().sectionResized.connect(dragged)
     m = t.model()
     if m is not None:
-        for sig in (m.modelReset, m.rowsInserted, m.columnsInserted, m.columnsRemoved): sig.connect(lambda *_, t=t: _later(t))
+        for sig in (m.modelReset, m.rowsInserted, m.rowsRemoved, m.columnsInserted, m.columnsRemoved): sig.connect(lambda *_, t=t: _later(t))
         tm = QTimer(t); tm.setSingleShot(True); tm.setInterval(150); tm.timeout.connect(lambda t=t: _later(t)); t._fit_timer = tm
         QObject.connect(m, SIGNAL("dataChanged(QModelIndex,QModelIndex,QList<int>)"), tm, SLOT("start()"))   # C++ على طول — مايبطّأش ملء الجداول الكبيرة
 
@@ -167,7 +167,7 @@ class PageScroll(QScrollArea):
 
     def grow(self):
         try:
-            tame_combos(self.page); w = self.viewport().width(); wrap_rows(self.page, w); wrap_grids(self.page, w); grow_tables(self.page, self.viewport().height())
+            tame_combos(self.page); w = self.viewport().width(); wrap_banners(self.page, w); wrap_rows(self.page, w); wrap_frames(self.page, w); wrap_grids(self.page, w); grow_tables(self.page, self.viewport().height())
         except RuntimeError: pass
 
 
@@ -223,6 +223,38 @@ def _room(own, page, width):
         if own is page: break
         own = own.parentWidget()
     return width - lost - 8
+
+
+def wrap_banners(page, width):
+    """عنوان الشاشة وجنبه أزرار كتير: على الشاشة الصغيرة الأزرار بتنزل تحت العنوان."""
+    for b in page.findChildren(QFrame, "banner"):
+        if not getattr(b, "_box", None) or b.minimumSizeHint().width() <= _room(b.parentWidget(), page, width): continue
+        h, v = b._box; b._box = None; row = QHBoxLayout(); row.setSpacing(6); ws = [h.itemAt(i).widget() for i in range(h.count()) if h.itemAt(i).widget() is not None]
+        for w in ws: h.removeWidget(w); row.addWidget(w)
+        row.addStretch(1); v.addLayout(row); wrap_rows(b, _room(b.parentWidget(), page, width))
+
+
+def wrap_frames(page, width):
+    """كارت كل عناصره في صف واحد أعرض من الشاشة: بيتقسم صفوف."""
+    for x in page.findChildren(QFrame):
+        h = x.layout()
+        if type(h) is not QHBoxLayout or h.count() < 4 or x.objectName() == "banner": continue
+        room = _room(x, page, width)
+        if h.minimumSize().width() <= room: continue
+        its = [(h.itemAt(i).widget(), h.stretch(i)) for i in range(h.count()) if h.itemAt(i).widget() is not None or h.itemAt(i).layout() is not None]
+        if any(w is None for w, _ in its): continue
+        m, sp = h.contentsMargins(), max(h.spacing(), 4)
+        while h.count(): h.takeAt(0)
+        QWidget().setLayout(h); v = QVBoxLayout(x); v.setContentsMargins(m); v.setSpacing(6); row = None; used = 0
+        for k, (w, st) in enumerate(its):
+            need = max(w.minimumSizeHint().width(), w.minimumWidth()) + sp
+            if isinstance(w, QLabel) and w.minimumSizeHint().width() > room: w.setWordWrap(True); need = room // 2
+            nxt = max(its[k + 1][0].minimumSizeHint().width(), its[k + 1][0].minimumWidth()) if isinstance(w, QLabel) and k + 1 < len(its) else 0      # العنوان مايتفصلش عن خانته
+            if row is None or used and used + need + nxt > room:
+                if row is not None: row.addStretch(1)
+                row = QHBoxLayout(); row.setSpacing(sp); v.addLayout(row); used = 0
+            row.addWidget(w, st); used += need
+        row.addStretch(1)
 
 
 def wrap_grids(page, width):
