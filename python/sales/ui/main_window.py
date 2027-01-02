@@ -891,7 +891,7 @@ class MainWindow(QMainWindow):
             return w
         cls = self._factory.get(name)
         if cls is None: return None
-        w = cls(self.user); w.setStyleSheet("background:transparent")
+        w = cls(self.user); w.setStyleSheet("*{background:transparent} QToolTip{background:white;color:#0F172A;border:1px solid #CBD5E1;padding:4px}")
         from .fit import page as _page
         self.scrolls[w] = _page(w); self.stack.addWidget(self.scrolls[w])        # كل شاشة جوه سكرول
         if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout():

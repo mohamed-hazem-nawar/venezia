@@ -16,6 +16,7 @@ ATTR_TABLE = {("LeaveSheetPage", "rt"): "leave_reconciles", ("LeaveSheetPage", "
               ("EntitlementsPage", "t"): "employees", ("EntitlementsPage", "pt"): "", ("ExportPriceListPage", "miss"): ""}
 
 
+RO_ATTRS = {("ShiftsPage", "nt"), ("ShiftsPage", "del_t"), ("MovementAbsencePage", "bt"), ("PenaltiesPage", "agg_t"), ("PenaltiesPage", "rem_t")}
 RO_TABS = ("_GroupReportTab", "StatementTab", "DailyTab")      # تقارير محسوبة: معاينة بس من غير تعديل ومسح
 
 
@@ -293,6 +294,7 @@ def bar(a):
     v = theme.btn("👁 معاينة", "", lambda: a.view()); h.addWidget(v); a.b_view = v
     if own and not getattr(a, "ro", False) and R.SPEC.get(R.BY_TABLE.get(a.table or R.BY_SCREEN.get(a.screen, "")), (0,))[0] != 4:
         for name, act, kind, fn in (("✏️ تعديل", R.EDIT, "", a.edit), ("🗑 مسح", R.DELETE, "danger", a.remove)):
+            if act == R.DELETE and getattr(a, "no_del", False): continue
             ok = a.allowed(act); b = theme.btn(name if ok else "🔒 " + name.split(" ", 1)[1], kind if ok else "", lambda _=False, f=fn: f()); b.setProperty("rec_act", act)
             if not ok: b.setStyleSheet("color:#94A3B8;background:#F1F5F9"); b.setToolTip(LOCK.format(act, a.perm))
             h.addWidget(b)
@@ -321,7 +323,8 @@ def attach(page, screen, user):
         if cls == "_RegistryTab": table = {"equip": "equipment", "spare_sup": "spare_suppliers", "contractor": "contractors"}[own.kind]
         perm = own.w.get("name", "") if isinstance(getattr(own, "w", None), dict) else ""
         if screen == "المخازن (كل المخازن)": perm = _wh_tab(t, page) or perm
-        a = Actions(page, t, screen, user, table, perm, own if attr == "t" else None); t._rec = a; a.ro = cls in RO_TABS
+        a = Actions(page, t, screen, user, table, perm, own if attr == "t" else None); t._rec = a; a.ro = cls in RO_TABS or (cls, attr) in RO_ATTRS
+        a.no_del = table == "employees" and cls != "EmployeeDirectoryPage" and not callable(getattr(page, "rec_remove", None))      # «مسح» في كشف الجزاءات أو المرتبات كان بيوقف الموظف نفسه
         if (cls, attr) in ATTR_TABLE and not table: a.table = ""
         if attr == "t" and a.own is None and callable(getattr(page, "rec_remove", None)): a.own = page
         tools = getattr(t, "_tools_bar", None); b = bar(a)

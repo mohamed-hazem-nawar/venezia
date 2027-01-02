@@ -108,3 +108,24 @@ def test_stop_needs_reason(tmp_path, monkeypatch):
     ans[0] = "إجازة طويلة"; p._set_id(ids[0], "suspended_temp"); assert hr.get_employee(ids[0])["status"] == "suspended_temp"
     hr.transfer_employee(ids[1], "ج", "إنتاج", user="mh"); hr.transfer_employee(ids[1], "ج", "إنتاج", user="mh")
     with db.session() as s: assert s.query(AuditLog).filter(AuditLog.action == "نقل موظف").count() == 1
+
+
+def test_typing_dates(tmp_path):
+    from PySide6.QtCore import QDate, QEvent
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QDateEdit, QDateTimeEdit
+    from sales.ui import fit
+    app = QApplication.instance() or QApplication([]); f = fit._Watcher(app); app.installEventFilter(f); w = QWidget(); v = QVBoxLayout(w); d = QDateEdit(); d.setDisplayFormat("dd/MM/yyyy"); d.setCalendarPopup(True); v.addWidget(d); w.show(); app.processEvents(); hits = []; d.dateChanged.connect(hits.append)
+    def ty(s, start=(2027, 1, 2), all_=True):
+        d.blockSignals(True); d.setDate(QDate(*start)); d.blockSignals(False); d._typed = None; d.setFocus(); app.processEvents(); hits.clear()
+        if all_: d.lineEdit().selectAll()
+        for c in s: app.sendEvent(d, QKeyEvent(QEvent.Type.KeyPress, 0, Qt.NoModifier, c))
+        QTest.qWait(20); return d.date().toString("dd/MM/yyyy")
+    assert ty("21122026") == "21/12/2026" and len(hits) == 1                                   # التحديث مرة واحدة
+    assert ty("21/12/2026") == "21/12/2026" and ty("5/3/26") == "05/03/2026" and ty("٢١١٢٢٠٢٦") == "21/12/2026"
+    assert ty("31122026", (2026, 2, 10)) == "31/12/2026" and ty("3104") == "30/04/2027" and ty("15") == "15/01/2027" and not hits
+    QTest.qWait(750); assert len(hits) == 1
+    d.setSelectedSection(QDateTimeEdit.MonthSection); d._typed = None; QTest.keyClicks(d, "9"); assert d.date() == QDate(2027, 9, 15)
+    QApplication.clipboard().setText("2026-12-25"); d._typed = None; QTest.keyClick(d, Qt.Key_V, Qt.ControlModifier); assert d.date() == QDate(2026, 12, 25)
+    d.setSpecialValueText("—"); d.setMinimumDate(QDate(1900, 1, 1)); assert ty("7", (1900, 1, 1)) == QDate(QDate.currentDate().year(), QDate.currentDate().month(), 7).toString("dd/MM/yyyy")
+    app.removeEventFilter(f); w.close()

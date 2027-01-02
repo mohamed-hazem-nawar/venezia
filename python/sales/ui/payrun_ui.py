@@ -401,7 +401,7 @@ class FetchBar(QWidget):
         a, t, z, miss = L.link_penalties(*self.ym, self.tz, self.user); self.done_((f"اتجاب جزاء التميز لـ {z} موظف ✓" if self.tz else f"اتجاب {a} جزاء إداري + {t} تلفيات ✓") + (f"\n⚠ {len(miss)} كود مش في الشهر: {'، '.join(map(str, miss[:10]))}" if miss else ""))
 
     def tax(self):
-        t = self.p.t; ids = [self.p._row_ids[r] for r in sorted({i.row() for i in t.selectionModel().selectedRows()}) if r < len(self.p._row_ids)]; ids = ids if len(ids) > 1 else []
+        t = self.p.t; ids = [self.p._row_ids[r] for r in cw.chosen_rows(t) if r < len(self.p._row_ids)]; ids = ids if len(ids) > 1 else []
         if not theme.ask(self.p, f"جلب ضريبة {'التميز' if self.tz else 'المرتب'} من «حساب الضرائب» بالشرايح لـ {f'{len(ids)} محدَّد' if ids else 'كل موظفين الشهر'}؟\nبتتحسب على أرقام «إجمالي الدخل»، وبتفضل ثابتة لحد ما تجيبها تاني أو تعدّلها بإيدك."): return
         n, s, ms = L.link_tax(self.tz, *self.ym, self.fac, self.user, ids or None); self.done_(f"اتجابت الضريبة: {M2(s)} — اتغيّر {n} موظف ✓" + (f" — {ms} موظف مالهمش أرقام في إجمالي الدخل، ضريبتهم زي ما هي" if ms else ""))
 

@@ -5,12 +5,12 @@
   وأي نافذة أكبر من الشاشة بيطلع لها سكرول وأزرار الحفظ تفضل ظاهرة تحت.
 """
 import re
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, QLocale, QIdentityProxyModel, SIGNAL, SLOT
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QShortcut, QTextCharFormat
+from PySide6.QtCore import QDate, QObject, QEvent, QTimer, Qt, QSize, QLocale, QIdentityProxyModel, SIGNAL, SLOT
 from PySide6.QtWidgets import (QApplication, QScrollArea, QFrame, QWidget, QTableView, QHeaderView, QDialog, QVBoxLayout,
                                QHBoxLayout, QComboBox, QAbstractSpinBox, QDialogButtonBox, QPushButton, QMessageBox, QFileDialog,
                                QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QStackedWidget, QAbstractItemView, QTableWidget,
-                               QStyledItemDelegate, QCompleter, QGridLayout, QCalendarWidget, QDateTimeEdit)
+                               QStyledItemDelegate, QCompleter, QGridLayout, QCalendarWidget, QDateEdit, QDateTimeEdit)
 
 MIN_COL, MAX_COL, SAMPLE = 64, 340, 60
 
@@ -416,11 +416,82 @@ def f2_target(w):
     return None
 
 
+POPUP = {"QComboBoxPrivateContainer": "QWidget{background:white;color:#0F172A} QAbstractItemView{border:1px solid #CBD5E1;outline:0;selection-background-color:#7A1026;selection-color:white}",
+         "QCalendarPopup": "QWidget{background:white;color:#0F172A} QAbstractItemView{selection-background-color:#7A1026;selection-color:white;alternate-background-color:#F1F5F9} QToolButton{background:white;color:#0F172A;border:none;padding:4px 8px} QToolButton:hover{background:#E2E8F0;border-radius:4px}",
+         "QMenu": "QMenu{background:white;color:#0F172A}"}
+
+
+def calendar_look(o):
+    """الأسبوع من السبت، والجمعة بس بالأحمر."""
+    o.setLocale(QLocale("ar_AE")); o.setFirstDayOfWeek(Qt.Saturday); o.setMinimumSize(400, 236)
+    for n in range(1, 8): f = QTextCharFormat(); f.setForeground(QColor("#DC2626" if n == 5 else "#0F172A")); o.setWeekdayTextFormat(Qt.DayOfWeek(n), f)
+
+
+def popup_look(o, cls):
+    """القوايم المنسدلة والتقويم: أبيض دايمًا وجوه الشاشة — خلفية الصفحة الشفافة كانت بتوصلهم فبيطلعوا سود ومش مقروئين."""
+    if not o.property("_pop"): o.setProperty("_pop", True); o.setStyleSheet(POPUP[cls] + (o.styleSheet() if cls == "QMenu" else ""))
+    def inside():
+        if cls == "QCalendarPopup": o.resize(o.sizeHint().expandedTo(QSize(404, 240)))
+        g = o.screen().availableGeometry(); r = o.frameGeometry(); x, y = max(g.left(), min(r.x(), g.right() - r.width())), max(g.top(), min(r.y(), g.bottom() - r.height()))
+        if (x, y) != (r.x(), r.y()): o.move(x, y)
+    if cls == "QCalendarPopup": QTimer.singleShot(0, o, inside)
+
+
+AR_NUM = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+_SEC = {QDateTimeEdit.DaySection: "d", QDateTimeEdit.MonthSection: "m", QDateTimeEdit.YearSection: "y"}
+
+
+def _date_later(d, x, now=False):
+    """بيغيّر التاريخ وانت بتكتب، والشاشة بتتحدّث مرة واحدة لما تخلّص (مش مع كل رقم)."""
+    old = d.date(); d.blockSignals(True); d.setDate(x); d.blockSignals(False); tm = getattr(d, "_date_tm", None)
+    if tm is None:
+        tm = d._date_tm = QTimer(d); tm.setSingleShot(True); tm.setInterval(700); d._told = old
+        tm.timeout.connect(lambda: d.date() != d._told and (setattr(d, "_told", d.date()), d.dateChanged.emit(d.date()), d.userDateChanged.emit(d.date())))
+    if not tm.isActive(): d._told = old
+    tm.stop(); tm.start(0 if now else 700)
+
+
+def type_date(d, ev):
+    """كتابة التاريخ بالأرقام: 21122026 أو 21/12/2026 أو 5/3/26 أو اليوم بس. (الخانة كانت بتتعلّم كلها بالضغطة وبترفض أي رقم.)"""
+    if d.isReadOnly() or not d.isEnabled(): return False
+    if ev.matches(QKeySequence.Paste):
+        m = re.search(r"(\d{1,4})\D(\d{1,2})\D(\d{1,4})", QGuiApplication.clipboard().text().translate(AR_NUM))
+        if m:
+            a, b, c = map(int, m.groups()); a, c = (c, a) if a > 31 else (a, c); x = QDate(c + 2000 if c < 100 else c, b, a)
+            if x.isValid(): _date_later(d, x, True)
+        d._typed = None; return True
+    t = ev.text().translate(AR_NUM)
+    if ev.modifiers() & (Qt.ControlModifier | Qt.AltModifier) or len(t) != 1 or t not in "0123456789/-.":
+        if ev.key() not in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt): d._typed = None
+        return False
+    secs = [d.sectionAt(i) for i in range(d.sectionCount())]
+    if any(s not in _SEC for s in secs) or "MMM" in d.displayFormat(): return False
+    st = getattr(d, "_typed", None)
+    if st is None:
+        le = d.lineEdit(); whole = le.selectedText() == le.text() or le.text() == d.specialValueText()
+        st = d._typed = {"i": 0 if whole or d.currentSection() not in secs else secs.index(d.currentSection()), "buf": "", "got": {}}
+    if t in "/-.":
+        if not st["buf"]: return True
+        done = True
+    else:
+        st["buf"] += t; k = _SEC[secs[st["i"]]]; n = int(st["buf"])
+        done = len(st["buf"]) == 4 or (len(st["buf"]) == 2 and n not in (19, 20)) if k == "y" else len(st["buf"]) == 2 or n > (3 if k == "d" else 1)
+    k = _SEC[secs[st["i"]]]; n = int(st["buf"])
+    if done or k != "y":
+        if n: st["got"][k] = n + 2000 if k == "y" and n < 100 else n
+        base = QDate.currentDate() if d.specialValueText() and d.date() == d.minimumDate() else d.date(); g = st["got"]
+        y, mo = g.get("y", base.year()), min(g.get("m", base.month()), 12); _date_later(d, QDate(y, mo, min(g.get("d", base.day()), QDate(y, mo, 1).daysInMonth())), done and st["i"] == len(secs) - 1)
+    if done: st["i"] += 1; st["buf"] = ""
+    if st["i"] >= len(secs): d._typed = None; d.setSelectedSection(secs[0])
+    else: d.setSelectedSection(secs[st["i"]])
+    return True
+
+
 class _Watcher(QObject):
     def eventFilter(self, o, ev):
         k = ev.type()
         if k == QEvent.Type.Show:
-            if isinstance(o, QTableView):
+            if isinstance(o, QTableView) and not isinstance(o.parentWidget(), QCalendarWidget):
                 if not getattr(o, "_fit_on", False): _watch(o)
                 _later(o)
             elif isinstance(o, QDialog):
@@ -428,8 +499,9 @@ class _Watcher(QObject):
                 try: fit_dialog(o)
                 except Exception: pass
             elif isinstance(o, QComboBox): smart_combo(o)
+            elif isinstance(o, QWidget) and o.isWindow() and o.metaObject().className() in POPUP: popup_look(o, o.metaObject().className())
             elif isinstance(o, QWidget) and isinstance(o.parentWidget(), QStackedWidget): regrow(o)      # تاب جوه الشاشة اتفتح: صفوفه بتتقسم على قد العرض
-            elif isinstance(o, QCalendarWidget): o.setLocale(QLocale("ar_AE"))       # شهور وأيام بالعربي بأرقام 1 2 3
+            elif isinstance(o, QCalendarWidget): calendar_look(o)       # شهور وأيام بالعربي بأرقام 1 2 3
         elif k in (QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease) and isinstance(o, QLineEdit) and isinstance(o.parentWidget(), QAbstractSpinBox) \
                 and not isinstance(o.parentWidget(), QDateTimeEdit) and not o.isReadOnly():
             if k == QEvent.Type.MouseButtonDblClick or getattr(o, "_fresh", False): o._fresh = False; QTimer.singleShot(0, o, o.selectAll)     # أول ضغطة = الرقم كله متعلّم، فالكتابة تستبدله
@@ -440,6 +512,8 @@ class _Watcher(QObject):
             if sc is None: return False
             if k == QEvent.Type.ShortcutOverride: ev.accept(); return True
             sc.activated.emit(); return True
+        elif k in (QEvent.Type.FocusIn, QEvent.Type.MouseButtonPress) and isinstance(o if k == QEvent.Type.FocusIn else o.parent(), QDateEdit): (o if k == QEvent.Type.FocusIn else o.parent())._typed = None
+        elif k == QEvent.Type.KeyPress and isinstance(o, QDateEdit) and ev.key() not in (Qt.Key_Return, Qt.Key_Enter) and type_date(o, ev): return True
         elif k == QEvent.Type.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(o, (QLineEdit, QAbstractSpinBox, QComboBox)):
             return enter(o)
         elif k == QEvent.Type.Resize:

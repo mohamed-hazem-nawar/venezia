@@ -175,7 +175,7 @@ class _FilterHeader(QHeaderView):
         if logicalIndex == 0:
             from PySide6.QtWidgets import QStyleOptionButton, QStyle
             opt = QStyleOptionButton(); opt.rect = self._cb_rect(rect)
-            opt.state = QStyle.State_Enabled | (QStyle.State_On if getattr(self._t, "_all_checked", False) else QStyle.State_Off)
+            opt.state = QStyle.State_Enabled | (QStyle.State_On if all_checked(self._t) else QStyle.State_Off)
             self.style().drawPrimitive(QStyle.PE_IndicatorCheckBox, opt, painter)
 
     def mousePressEvent(self, e):
@@ -183,7 +183,7 @@ class _FilterHeader(QHeaderView):
         if self.logicalIndexAt(pos) == 0:
             srect = QRect(self.sectionViewportPosition(0), 0, self.sectionSize(0), self.height())
             if self._cb_rect(srect).contains(pos):                 # ضغط على مربع التحديد = تحديد/إلغاء الكل
-                self._t._all_checked = not getattr(self._t, "_all_checked", False)
+                self._t._all_checked = not all_checked(self._t)
                 check_all(self._t, self._t._all_checked); self.viewport().update(); return
         super().mousePressEvent(e)
 
@@ -506,8 +506,8 @@ def view_tools(page, table, title, *extra_reset, export=True):
     bar = QHBoxLayout(); table._tools_bar = bar                # أزرار معاينة/تعديل/مسح بتتركب هنا
     def pick(): open_table_picker(table)
     def toggle_all():
-        table._all_checked = not getattr(table, "_all_checked", False)
-        check_all(table, table._all_checked); _decorate_headers(table)
+        table._all_checked = not all_checked(table)
+        check_all(table, table._all_checked); _decorate_headers(table); table.horizontalHeader().viewport().update()
     bar.addWidget(theme.btn("🔍 بحث (F2)", "blue", pick))
     bar.addWidget(theme.btn("☑ تحديد الكل", "", toggle_all))
     def search():                                               # خانة البحث بتتمسح مع الفلاتر في كل الشاشات
@@ -948,6 +948,18 @@ def make_checkable(item, checked=False):
 
 def _has_check(it):
     return it is not None and it.data(Qt.CheckStateRole) is not None
+
+
+def all_checked(t):
+    """كل الظاهر متعلّم؟ (مربع الهيدر كان بيفضل متعلّم بعد ما الصفوف تتغيّر)"""
+    v = [r for r in range(t.rowCount()) if not t.isRowHidden(r) and _has_check(t.item(r, 0))]
+    return bool(v) and all(t.item(r, 0).checkState() == Qt.Checked for r in v)
+
+
+def chosen_rows(t):
+    """الصفوف اللي الزرار هيشتغل عليها: المتعلّم بالمربع، ولو مفيش يبقى المتظلّل — والظاهر بس (اللي الفلتر مخبّيه لأ)."""
+    r = [i for i in checked_rows(t) if not t.isRowHidden(i)]
+    return r or sorted({i.row() for i in t.selectedIndexes() if not t.isRowHidden(i.row())})
 
 
 def checked_rows(t):

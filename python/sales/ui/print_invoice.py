@@ -67,7 +67,8 @@ def bidi(html: str) -> str:
     def one(t):
         t = re.sub(f"(\\([^()]*[{A}][^()]*[{L}])(\\))", "\\1\u200f\\2", t)            # «(نموذج 41)» القوس الأخير كان بيتقلب
         t = re.sub(f"(?<=[{A}])({G})(?=[{L}])", "\\1\u200f", t); t = re.sub(f"(?<=[{L}%)])(\\s{G})(?=[{A}])", "\u200f\\1", t)
-        return ltr_sizes(re.sub(f"([{A}][\\s:]+)$", "\\1\u200f", t))
+        t = re.sub(f"([{A}][\\s:/.,،؛؟!…|\\-–—]+)$", "\\1\u200f", t)                   # «السيد / » قبل اسم بالعريض: الشرطة والمسافة كانوا بينطّوا الناحية التانية
+        return ltr_sizes(re.sub(f"^([\\s:/.,،؛؟!…|\\-–—]+)(?=[{A}])", "\u200f\\1", t))
     out, skip = [], False
     for p in re.split(r"(<[^>]*>)", html):
         if p.startswith("<"): skip = p[:6].lower() == "<style" or skip and p[:7].lower() != "</style"; out.append(p)
