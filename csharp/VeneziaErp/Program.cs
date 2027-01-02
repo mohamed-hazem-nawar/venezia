@@ -40,6 +40,7 @@ static class Program
                 case "--saleflow": Db.SetDbPath(args[1]); Session.Login("admin", "admin1234"); Environment.ExitCode = SaleTests.Flow(); return;
                 case "--fix43": Db.SetDbPath(args[1]); Session.Login("admin", "admin1234"); Environment.ExitCode = Batch43Tests.Run(); return;
                 case "--fix44": Db.SetDbPath(args[1]); Db.Init(); Session.Login("admin", "admin1234"); Environment.ExitCode = Batch44Tests.Run(); return;
+                case "--fix45": Db.SetDbPath(args[1]); Db.Init(); Session.Login("admin", "admin1234"); Environment.ExitCode = Batch45Tests.Run(); return;
                 case "--saleui": FinUiTests.SaleRun(args[1], args[2], args[3]); return;
                 case "--hrui": FinUiTests.HrRun(args[1], args[2]); return;
                 case "--repdump": HrTests.Reports(args[1], args[2], args[3]); return;
