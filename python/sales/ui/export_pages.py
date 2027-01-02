@@ -282,7 +282,7 @@ class ExportPermitsPage(PermitsPage):
         self.k.set([("إجمالي التصاريح", len(allr), "#0F172A"), ("مسودة", sum(r["status"] == cy.P_DRAFT for r in allr), "#475569"),
                     ("معتمدة", sum(r["status"] in (cy.P_APPROVED, cy.P_PARTIAL) for r in allr), theme.GREEN),
                     ("تم التسليم", sum(r["status"] == cy.P_DONE for r in allr), "#1D4ED8"),
-                    ("إجمالي ($)", f"{sum(r['total'] for r in live):,.0f}", "#2563EB"), ("سعر الشهر", f"{ex.current_rate()['rate']:,.2f}", theme.AMBER)])
+                    ("إجمالي ($)", f"{sum(r['total'] for r in live):,.2f}", "#2563EB"), ("سعر الشهر", f"{ex.current_rate()['rate']:,.2f}", theme.AMBER)])
         self.sum.setText(f"{len(rows)} تصريح — $ {sum(r['total'] for r in rows if r['status'] != cy.P_CANCEL):,.2f}")
 
     def approve_now(self):
@@ -327,7 +327,7 @@ def print_cps(parent, g):
         for l in d.lines:
             rows.append((d.permit.number if d.permit else "", d.customer.name if d.customer else "", l.code, l.description, l.size, l.sorting,
                          l.tone, f"{l.boxes:,.0f}", f"{l.qty:,.2f}"))
-    meta = [("الدولة / الوجهة", g["country"]), ("العربية / المقطورة", f"{g['car']}  /  {g['trailer']}"), ("السائق", g["driver"]),
+    meta = [("الدولة / الوجهة", g["country"]), ("العربية / المقطورة", "  /  ".join(x for x in (g["car"], g["trailer"]) if x)), ("السائق", g["driver"]),
             ("المندوب", g["rep"]), ("التصاريح", g["permits_txt"]), ("إذون التسليم", " / ".join(g["deliveries"])), ("التاريخ", f"{g['date']:%d/%m/%Y}")]
     h = cw.document_html("إذن مخزن تصدير موحد", g["cps"], meta, ["التصريح", "العميل", "الكود", "الصنف", "المقاس", "الفرز", "التون", "كراتين", "م2"],
                          rows, [("إجمالي الكراتين", f"{g['boxes']:,.0f}"), ("إجمالي الأمتار", f"{g['meters']:,.2f}")],
@@ -426,6 +426,9 @@ class ExportInvoicesPage(QWidget):
         b = QHBoxLayout()
         self.b_issue = theme.btn("🖨 طباعة إذن التسليم + الفاتورة للعميل", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
         self.b_rev = theme.btn("🖨 إعادة طباعة الفاتورة", "", self.reprint); b.addWidget(self.b_rev)
+        self.b_edit = theme.btn("✏️ تعديل الفاتورة", "", self.edit_inv); self.b_edit.setEnabled(self.can_inv); b.addWidget(self.b_edit)
+        from . import qty_ui
+        b.addWidget(qty_ui.button(self))
         b.addWidget(theme.btn("🚢 بيانات الشحن والجمارك", "", lambda: (lambda i: self.ship(i[0]) if i else theme.info(self, "اختار شحنة"))(cw.selected_ids(self.t))))
         b.addWidget(theme.btn("📦 طباعة بيان التعبئة (Packing)", "", lambda: [self.packing(i) for i in cw.selected_ids(self.t)]))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
@@ -440,7 +443,7 @@ class ExportInvoicesPage(QWidget):
     def refresh(self): self.reload()
 
     def reload(self, *_):
-        i = self.view.currentIndex(); self.b_issue.setVisible(i == 0); self.b_rev.setVisible(i > 0)
+        i = self.view.currentIndex(); self.b_issue.setVisible(i == 0); self.b_rev.setVisible(i > 0); self.b_edit.setVisible(i == 1)
         d1, d2 = self.dr.range()
         st = [[cy.D_ISSUED], [cy.D_WAIT], [cy.D_INVOICED]][i]
         rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=st, channel="export")
@@ -491,6 +494,13 @@ class ExportInvoicesPage(QWidget):
             dlg.accept(); self.reload()
         if not ro: b.addWidget(theme.btn("💾 حفظ", "primary", save))
         b.addWidget(theme.btn("إغلاق", "", dlg.reject)); lay.addLayout(b); dlg.exec()
+
+    def edit_inv(self):
+        """قبل خروج العربية بس — وفرق الكمية بيتسجل بسبب وموافقات زي المحلي."""
+        did = cw.current_id(self.t); d = cy.get_delivery(did) if did else None
+        if not d or not d.invoice_id: theme.info(self, "اختار شحنة طلعت فاتورتها ولسه ماخرجتش"); return
+        from .invoices_page import InvoiceEditor
+        InvoiceEditor(self.user, d.invoice_id, self).exec(); self.reload()
 
     def view_inv(self, did):
         from .deliveries_page import DeliveryView

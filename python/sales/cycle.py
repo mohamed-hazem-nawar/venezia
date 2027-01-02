@@ -1047,6 +1047,17 @@ def delivery_vs_permit(delivery_id):
                              p_boxes=r2(p_boxes), p_qty=r2(p_qty), d_boxes=r2(d_boxes), d_qty=r2(d_qty),
                              f_boxes=fb, f_qty=fq, f_value=fv, status=st))
             pb += p_boxes; pq += p_qty; pv += p_val; db_ += d_boxes; dq += d_qty; dv += d_val
+        if d.invoice_id:                       # الفاتورة ممكن تتعدّل بعد الصرف: كميتها جنب المنصرف عشان المراجع يشوف الفرق
+            ib, db2 = {}, {}
+            for l in s.scalars(select(InvoiceLine).where(InvoiceLine.invoice_id == d.invoice_id)): ib[l.code] = ib.get(l.code, 0) + (l.boxes or 0)
+            for r in rows: db2[r["code"]] = db2.get(r["code"], 0) + r["d_boxes"]
+            done = set()
+            for r in rows:
+                c = r["code"]
+                if c not in done: r["i_boxes"] = r2(ib.get(c, 0)); done.add(c)
+                if abs(ib.get(c, 0) - db2[c]) >= .001: r["status"] = "الفاتورة ≠ المنصرف"
+            rows += [dict(code=c, name="", size="صنف في الفاتورة ومش في الإذن", sorting="", color="", tone="", p_boxes=0, p_qty=0, d_boxes=0, d_qty=0, i_boxes=r2(b), f_boxes=0, f_qty=0, f_value=0,
+                          status="الفاتورة ≠ المنصرف") for c, b in ib.items() if c not in db2]
         has_diff = any(r["status"] != "مطابق" for r in rows)
         return dict(number=d.number, cp_number=d.cp_number, permit=p.number, rows=rows, has_diff=has_diff,
                     sum=dict(p_boxes=r2(pb), p_qty=r2(pq), p_value=r2(pv), d_boxes=r2(db_), d_qty=r2(dq), d_value=r2(dv),

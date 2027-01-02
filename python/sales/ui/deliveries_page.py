@@ -238,6 +238,7 @@ class WarehousePage(QWidget):
 
     def cancel(self):
         did = cw.current_id(self.t2)
+        if did and cy.get_delivery(did).exit_at: theme.warn(self, "العربية خرجت خلاص — الإذن مابيتلغيش. لو فيه مشكلة: المراجعة ترجّعه للمبيعات، أو اعمل مرتجع."); return
         if not did or not theme.ask(self, "إلغاء إذن التسليم ده؟ الكميات هترجع للمخزون وللتصريح."): return
         try: cy.cancel_delivery(did, self.user.username)
         except ValueError as e: theme.warn(self, str(e))
@@ -282,7 +283,7 @@ class SecurityPage(QWidget):
                                ("meters", "n"), ("created_at", "t"), ("status", "s"), ("exit_at", "t"), ("exit_by", "")])
         cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], self.inspect)), ("print", lambda: print_delivery(self, r["id"]))])
         st = cy.delivery_stats(channel=self.CHANNEL)
-        out_today = [r for r in cy.deliveries_list(None, None, "", "", channel=self.CHANNEL) if r["exit_at"] and r["exit_at"].date() == dt.date.today()]
+        out_today = [r for r in cy.deliveries_list(None, None, "", "", channel=self.CHANNEL) if r["status"] != cy.D_CANCEL and r["exit_at"] and r["exit_at"].date() == dt.date.today()]
         self.k.set([("عربيات مستنية خروج", st["wait"], theme.AMBER), ("خرجت النهارده", len(out_today), theme.GREEN),
                     ("كراتين خرجت النهارده", sum(r["boxes"] for r in out_today), "#1D4ED8"), ("أمتار خرجت النهارده م2", sum(r["meters"] for r in out_today), theme.PRIMARY)])
         self.b_exit.setEnabled(self.view.currentIndex() == 0)
@@ -293,7 +294,9 @@ class SecurityPage(QWidget):
         ids = cw.selected_ids(self.t)
         if not ids: theme.info(self, "اختار إذن التسليم الأول"); return
         names = [self.t.item(r, 0).text() + "  (" + self.t.item(r, 4).text() + ")" for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids]
-        if not theme.ask(self, "تأكيد إن العربية مطابقة للورق وتخرج:\n\n" + "\n".join(names)): return
+        from .. import qtyreq as qr
+        ch = [f"{r['delivery']}: {r['code']} كانت {r['old']:g} وبقت {r['new']:g} كرتونة" for r in qr.of(ids)]          # الورقة القديمة مع السواق ممكن تبقى غلط
+        if not theme.ask(self, "تأكيد إن العربية مطابقة للورق وتخرج:\n\n" + "\n".join(names) + ("\n\n⚠ الكمية اتعدّلت بعد الصرف — عدّ الحمولة:\n" + "\n".join(ch) if ch else "")): return
         exp = sum(1 for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids and self.t.item(r, 1).text() == "تصدير")
         n = cy.gate_exit(ids, self.user.username); self.q.clear(); self.reload()
         if len(ids) == 1 and cy.whatsapp_link(ids[0])[0]:
@@ -823,7 +826,7 @@ class DiffDialog(QDialog):
         v.addWidget(cw.banner(f"كشف الفروق — إذن {c['number']} / مخزن {c['cp_number']} / تصريح {c['permit']}",
                               "مقارنة الكميات والقيمة بين التصريح الأصلي والمنصرف الفعلي من المخزن", [], "#92400E"))
         if c["has_diff"]:
-            w = QLabel("⚠ تنبيه: توجد فروقات بين تصريح المبيعات الأصلي والمنصرف الفعلي من المخزن — راجع الجدول قبل الاعتماد النهائي.")
+            w = QLabel("⚠ تنبيه: توجد فروقات بين تصريح المبيعات والمنصرف الفعلي من المخزن أو الفاتورة — راجع الجدول قبل الاعتماد النهائي.")
             w.setWordWrap(True); w.setStyleSheet("background:#FEF3C7;color:#92400E;font-weight:bold;padding:10px;border-radius:8px"); v.addWidget(w)
         else:
             w = QLabel("✓ كل الأصناف مطابقة — مفيش فروق بين التصريح والمنصرف.")
@@ -837,14 +840,14 @@ class DiffDialog(QDialog):
         info = QLabel(f"التصريح: {sm['p_boxes']:,.0f} ك / {sm['p_qty']:,.2f} م²   ←   المخزن: {sm['d_boxes']:,.0f} ك / {sm['d_qty']:,.2f} م²")
         info.setStyleSheet("color:#334155;font-weight:600"); v.addWidget(info)
         t = cw.table(["كود الصنف", "المواصفات (مقاس/لون/فرز)", "تصريح كراتين", "تصريح م²", "منصرف كراتين", "منصرف م²",
-                      "فرق كراتين", "فرق م²", "فرق مالي (ج.م)", "حالة الصنف"],
-                     (110, 230, 95, 95, 95, 95, 90, 90, 110, 150), multi=False)
+                      "في الفاتورة (كرتونة)", "فرق كراتين", "فرق م²", "فرق مالي", "حالة الصنف"],
+                     (110, 200, 95, 95, 95, 95, 110, 90, 90, 100, 150), multi=False)
         rows = []
         for r in c["rows"]:
             rows.append(dict(code=r["code"], spec=f"{r['size']} / {r['color']} / {r['sorting']}",
-                             pb=r["p_boxes"], pq=r["p_qty"], db=r["d_boxes"], dq=r["d_qty"],
+                             pb=r["p_boxes"], pq=r["p_qty"], db=r["d_boxes"], dq=r["d_qty"], ib=r.get("i_boxes", ""),
                              fb=r["f_boxes"], fq=r["f_qty"], fv=r["f_value"], status=r["status"]))
         cw.fill(t, rows, [("code", "b"), ("spec", "r"), ("pb", "m"), ("pq", "m"), ("db", "m"), ("dq", "m"),
-                          ("fb", "m"), ("fq", "m"), ("fv", "m"), ("status", "s")])
+                          (lambda r: "—" if r["ib"] == "" else fmt(r["ib"], 3), ""), ("fb", "m"), ("fq", "m"), ("fv", "m"), ("status", "s")])
         v.addWidget(t, 1)
         bar = QHBoxLayout(); bar.addStretch(); bar.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(bar)

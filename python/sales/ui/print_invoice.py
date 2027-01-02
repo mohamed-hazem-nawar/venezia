@@ -11,6 +11,12 @@ M = lambda x: f"{float(x or 0):,.2f}"
 Q = lambda x: f"{float(x or 0):,.2f}".rstrip("0").rstrip(".") if float(x or 0) % 1 else f"{int(float(x or 0)):,}"
 
 
+
+def QT(x):
+    """الأمتار: خانتين، وتالتة لو موجودة (8.125 كانت بتتكتب 8.12)."""
+    x = round(float(x or 0), 3); return f"{x:,.2f}" if round(x, 2) == x else f"{x:,.3f}"
+
+
 def _fmt_tax(t):
     t = "".join(ch for ch in str(t or "") if ch.isdigit())
     L = "\u200E"      # علامة LTR عشان الشرط ماتقلبش ترتيب الأرقام جنب الكلام العربي
@@ -73,15 +79,15 @@ def _export_block(d, inv, by_kind, boxes, meters, packing, NAVY, GREY, TEAL):
   <tr><td>المعادل بالجنيه</td><td align="center">{M(inv.total * float(inv.rate or 1))} ج.م</td></tr></table>"""
     fob = f"""
   <table dir="rtl" border="1" cellpadding="5" cellspacing="0" style="{B}" width="100%">
-  <tr bgcolor="#F1F5F9"><td colspan="3" align="center"><b>Total Price F.O.B</b></td></tr>
-  <tr><td align="center"><b>{Q(boxes)}</b> ك</td><td align="center"><b>{M(meters)}</b> م²</td><td align="center">VAT 0%</td></tr></table>"""
+  <tr bgcolor="#F1F5F9"><td colspan="3" align="center"><b>{"إجمالي الكميات — Total Quantity" if packing else "Total Price F.O.B"}</b></td></tr>
+  <tr><td align="center"><b>{Q(boxes)}</b> ك</td><td align="center"><b>{QT(meters)}</b> م²</td><td align="center">{"" if packing else f"<b>$ {M(inv.total)}</b> — "}VAT 0%</td></tr></table>"""
     info = [("الحاوية", g("container")), ("ميناء الشحن", g("port_loading")), ("ميناء الوصول", g("port_discharge"))]
     info = "<br>".join(f"<b>{a}:</b> {E(b)}" for a, b in info if b)
     w = [("إجمالي الكمية بالبالتات", (g("pallets") + " بالتة") if g("pallets") else ""), ("الستاندات", g("stands")),
          ("الوزن القائم", (g("gross_weight") + " طن") if g("gross_weight") else ""), ("الوزن الصافي", (g("net_weight") + " طن") if g("net_weight") else "")]
     wt = "".join(f"<tr><td><b>{a}</b></td><td align='center'>{E(b) or '—'}</td></tr>" for a, b in w)
     kinds = ["حوائط", "ارضيات", "ديكور"] + [k for k in by_kind if k not in ("حوائط", "ارضيات", "ديكور")]
-    kr = "".join(f"<tr><td><b>{k}</b></td><td align='center'>{M(by_kind.get(k, (0, 0))[0])} م²</td>"
+    kr = "".join(f"<tr><td><b>{k}</b></td><td align='center'>{QT(by_kind.get(k, (0, 0))[0])} م²</td>"
                  + ("" if packing else f"<td align='center'>$ {M(by_kind.get(k, (0, 0))[1])}</td>") + "</tr>" for k in kinds)
     kh = "<tr bgcolor='#F1F5F9'><th>النوع</th><th>الكمية</th>" + ("" if packing else "<th>القيمة</th>") + "</tr>"
     return f"""<table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
@@ -137,7 +143,7 @@ def invoice_html(inv_id, packing=False) -> str:
             if export: cells.append(f"<td align='center'>{E(l.color)}</td>")
             cells += [f"<td align='center' style='white-space:nowrap'>{E(l.size)}</td>", f"<td align='center'>{E(l.sorting)}</td>"]
             if export: cells.append(f"<td align='center'>{E(kd)}</td>")
-            cells += [f"<td align='center'>{Q(l.boxes)}</td>", f"<td align='center'>{M(l.qty)}</td>"]
+            cells += [f"<td align='center'>{Q(l.boxes)}</td>", f"<td align='center'>{QT(l.qty)}</td>"]
             if not packing:
                 cells.append(f"<td align='center' style='white-space:nowrap'>{'$' if export else ''}{M(l.unit_price)}</td>")
                 if has_disc: cells.append(f"<td align='center'>{Q(l.discount_pct)}%</td>")
@@ -194,7 +200,7 @@ def invoice_html(inv_id, packing=False) -> str:
         _local_totals = f"""<table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td width="48%" valign="top">
   <table dir="rtl" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8" width="100%">
-  <tr><td><b>إجمالي الكمية بالمتر</b></td><td align="center"><b>{M(meters)}</b> م²</td></tr>
+  <tr><td><b>إجمالي الكمية بالمتر</b></td><td align="center"><b>{QT(meters)}</b> م²</td></tr>
   <tr><td><b>إجمالي الكراتين</b></td><td align="center"><b>{Q(boxes)}</b></td></tr></table>
   {export_note}{eta}</td>
 <td width="4%"></td>

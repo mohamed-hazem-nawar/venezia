@@ -806,3 +806,8 @@ def test_shipping_weight_must_be_a_number(monkeypatch):
     if not did: pytest.skip("مفيش إذن")
     with pytest.raises(ValueError, match="مش رقم"): cy.save_shipping(did, {"gross_weight": "abc"})
     with pytest.raises(ValueError, match="أكبر من الوزن"): cy.save_shipping(did, {"gross_weight": "10", "net_weight": "12"})
+
+
+def test_diff_sheet_sees_the_invoice_and_meters_three_places():
+    from sales.ui.print_invoice import QT
+    assert (QT(8.125), QT(14.6), QT(1440)) == ("8.125", "14.60", "1,440.00")
