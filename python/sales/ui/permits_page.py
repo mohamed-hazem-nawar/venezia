@@ -187,7 +187,7 @@ class PermitEditor(Unsaved, QDialog):
         for l in p.lines:
             r = self.add_row(blocked=True); self.rows[r] = dict(item_id=l.item_id, mpb=l.m_per_box)
             for c, v in ((C_CODE, l.code), (C_DESC, l.description), (C_SIZE, l.size), (C_SORT, l.sorting), (C_COLOR, l.color), (C_TONE, l.tone),
-                         (C_MPB, fmt(l.m_per_box, 3)), (C_BOX, fmt(l.boxes, 3)), (C_QTY, fmt(l.qty, 3)), (C_PRICE, price(l.unit_price)),
+                         (C_MPB, fmt(l.m_per_box, 3)), (C_BOX, fmt(l.boxes, 3)), (C_QTY, price(l.qty)), (C_PRICE, price(l.unit_price)),
                          (C_DISC, fmt(l.discount_pct, 3)), (C_TOT, fmt(l.total))):
                 self.put(r, c, v)
         if self.export and getattr(p, "rate", 0):                      # التصريح بيفتح بالسعر اللي اتحفظ بيه
@@ -323,7 +323,7 @@ class PermitEditor(Unsaved, QDialog):
 
     def recalc(self, r):
         qty = cy.m2(num(self.t.item(r, C_BOX).text()), self.rows[r]["mpb"])
-        self.put(r, C_QTY, fmt(qty, 3))
+        self.put(r, C_QTY, price(qty))
         c = sv.calc_line(qty, num(self.t.item(r, C_PRICE).text()), num(self.t.item(r, C_DISC).text()), self.vat_rate)
         self.put(r, C_TOT, fmt(c["total"])); self.totals()
 
@@ -340,7 +340,7 @@ class PermitEditor(Unsaved, QDialog):
     def totals(self):
         self.err.setText(""); ls = self.line_data(); calc = [sv.calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]) for l in ls if l["qty"] > 0]
         t = sv.calc_totals(calc)
-        self.lbl["boxes"].setText(fmt(sum(l["boxes"] for l in ls), 3) or "0"); self.lbl["meters"].setText(fmt(sum(l["qty"] for l in ls), 3) or "0")
+        self.lbl["boxes"].setText(fmt(sum(l["boxes"] for l in ls), 3) or "0"); self.lbl["meters"].setText(price(sum(l["qty"] for l in ls)))
         self.lbl["sub"].setText(fmt(t["subtotal"])); self.lbl["disc"].setText(fmt(t["discount"])); self.lbl["net"].setText(fmt(t["net"]))
         self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " " + self.cur)
         if self.export: self.lbl["egp"].setText(fmt(t["total"] * self.rate) + " ج.م")
@@ -399,12 +399,12 @@ class PermitEditor(Unsaved, QDialog):
 
 def print_permit(parent, pid):
     p = cy.get_permit(pid); c = p.customer
-    rows = [(l.line_no, l.code, l.description, l.size, l.sorting, l.tone, fmt(l.m_per_box, 3), fmt(l.boxes, 3), fmt(l.qty, 3), price(l.unit_price),
+    rows = [(l.line_no, l.code, l.description, l.size, l.sorting, l.tone, fmt(l.m_per_box, 3), fmt(l.boxes, 3), price(l.qty), price(l.unit_price),
              fmt(l.discount_pct, 3), fmt(l.total)) for l in p.lines]
     meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("الرقم الضريبي", c.tax_id), ("التاريخ", f"{p.date:%d/%m/%Y}"),
             ("الدفع", p.payment), ("الحالة", p.status), ("أنشأه", p.created_by),
             ("الاعتماد", f"{p.approved_by}  {p.approved_at:%d/%m/%Y %H:%M}" if p.approved_at else "—"), ("ملاحظات", p.notes)]
-    tots = [("إجمالي الكراتين", fmt(p.boxes, 3)), ("إجمالي الأمتار", fmt(p.meters, 3)), ("قبل الضريبة", fmt(p.subtotal - p.discount)),
+    tots = [("إجمالي الكراتين", fmt(p.boxes, 3)), ("إجمالي الأمتار", price(p.meters)), ("قبل الضريبة", fmt(p.subtotal - p.discount)),
             ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + (" $" if p.channel == "export" else " ج.م"))]
     kind = {"export": "تصريح مبيعات تصدير", "cash": "تصريح مبيعات نقدي"}.get(p.channel, "تصريح بيع")
     h = cw.document_html(kind, p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],

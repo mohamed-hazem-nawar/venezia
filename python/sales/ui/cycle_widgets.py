@@ -805,6 +805,12 @@ def combo(items, first="الكل"):
     return c
 
 
+def live(q, run):
+    """بحث لحظي: بيعرض وانت بتكتب (بعد 250 مللي ثانية من آخر حرف)، وEnter فوري."""
+    from PySide6.QtCore import QTimer
+    t = QTimer(q); t.setSingleShot(True); t.setInterval(250); t.timeout.connect(lambda: run()); q.textChanged.connect(lambda *_: t.start()); q.returnPressed.connect(lambda: (t.stop(), run())); q.setClearButtonEnabled(True)
+
+
 def search_box(placeholder, on_change=None):
     q = QLineEdit(); q.setPlaceholderText(placeholder); q.setClearButtonEnabled(True); q.setMinimumHeight(38)
     if on_change: q.textChanged.connect(on_change)

@@ -913,6 +913,7 @@ ALERTS = [
     ("low_stock", "أصناف رصيدها قل عن حد الطلب", "أرصدة المخزون", "#EA580C", "box"),
     ("checks_due", "شيكات قرّب ميعاد استحقاقها", "الشيكات", "#7C3AED", "wallet"),
     ("eta_late", "فواتير نهائية من أيام فاتت لسه متبعتتش للضرائب", "الفواتير الإلكترونية", "#DC2626", "send"),
+    ("eta_rejected", "فواتير اترفضت من الضرائب", "الفواتير الإلكترونية", "#B91C1C", "send"),
     ("review_export", "فواتير تصدير خرجت ومستنية مراجعة المالية", "مراجعة التصدير (المالية)", "#0E7490", "review"),
 ]
 
@@ -945,6 +946,7 @@ def alert_counts():
             "checks_due": __import__("sales.finance", fromlist=["x"]).checks_due_alert(),
             "eta_late": s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", Invoice.date < dt.date.today(),
                                                                    or_(Invoice.eta_status.in_(("", "Error")), Invoice.eta_status.is_(None)))) or 0,
+            "eta_rejected": s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", Invoice.eta_status.in_(("Invalid", "Rejected")))) or 0,
             "review_export": s.scalar(select(func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id)
                                       .where(Permit.channel == "export", Delivery.status == D_INVOICED,
                                              or_(Delivery.reviewed_by == "", Delivery.reviewed_by.is_(None)))) or 0,

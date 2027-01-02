@@ -166,7 +166,7 @@ class EtaPage(QWidget):
         today = QDate.currentDate()
         from . import cycle_widgets as cw
         # تاريخ من/إلى بالشكل الجديد + أزرار (السابق/أمس/أول أمس/التالي) بدل القديم
-        self.dr = cw.DateRange(days_back=today.day() - 1, on_change=self.reload)
+        self.dr = cw.DateRange(days_back=max(today.day() - 1, 7), on_change=self.reload)          # آخر 7 أيام على الأقل — يوم 1 كانت فواتير امبارح مابتبانش
         self.d1 = self.dr.d1; self.d2 = self.dr.d2        # توافق مع باقي الكود
         bar.addWidget(self.dr)
         self.st = QComboBox(); self.st.addItems(STATUSES); bar.addWidget(self.st)
@@ -369,12 +369,19 @@ class EtaPage(QWidget):
             theme.warn(self, "مالكش صلاحية «إرسال فواتير التصدير للضرائب»."); return False
         return True
 
+    def _old_ok(self, ds):
+        """فواتير تاريخها قديم وهتتبعت بتاريخها: المصلحة ممكن ترفضها — تنبيه قبل الإرسال."""
+        import datetime as _dt
+        if eta_bridge.date_mode() == "today": return True
+        old = [d["number"] for d in ds if d["date"] and d["date"] < _dt.date.today()]
+        return not old or theme.ask(self, f"⚠ {len(old)} فاتورة تاريخها قبل النهارده: {'، '.join(old[:8])}{'…' if len(old) > 8 else ''}\nالمصلحة بترفض التاريخ اللي برّه المدة المسموحة. لو اترفضت شغّل «إرسال بتاريخ اليوم».\nتكمّل الإرسال بتاريخها؟")
+
     def send(self):
         ds = self.selected()
         if not ds: theme.info(self, "علّم ☑ على الفواتير اللي عايز تبعتها (أو «تحديد الكل»)"); return
         if not self._perm_send([d.get("channel") for d in ds]): return
         if not theme.ask(self, f"تبعت {len(ds)} فاتورة للضرائب على «{sv.eta_target()['company']}» — {'فعلي' if sv.eta_target()['env'] == 'prod' else 'تجريبي'}؟"): return
-        if not self.check_gs1([d["id"] for d in ds]): return
+        if not self._old_ok(ds) or not self.check_gs1([d["id"] for d in ds]): return
         r = sv.queue_eta([d["id"] for d in ds])
         msg = f"اتحطّت {r['queued']} في طابور الإرسال — وسيط التوقيع هيبعتها."
         if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
@@ -386,7 +393,7 @@ class EtaPage(QWidget):
         if not rows: theme.info(self, "مفيش فواتير «لم ترسل» في الفترة دي"); return
         if not self._perm_send([d.get("channel") for d in rows]): return
         if not theme.ask(self, f"تبعت {len(rows)} مستند للضرائب؟"): return
-        if not self.check_gs1([d["id"] for d in rows]): return
+        if not self._old_ok(rows) or not self.check_gs1([d["id"] for d in rows]): return
         r = sv.queue_eta([d["id"] for d in rows])
         msg = f"اتحطّت {r['queued']} في طابور الإرسال."
         if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])

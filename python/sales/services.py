@@ -1100,7 +1100,7 @@ def record_eta_sent(items, env, source="app"):
             if not num or status not in ("Submitted", "Valid"): continue
             row = s.scalar(select(EtaSendLog).where(EtaSendLog.number == num, EtaSendLog.env == env))
             if row:
-                row.status = status; row.sent_at = now; row.day = today; row.source = source
+                row.status = status; row.source = source                # يوم الإرسال الأصلي مابيتغيرش مع تحديث الحالة
                 if it.get("kind"): row.kind = it["kind"]
                 if it.get("total") is not None: row.total = float(it["total"] or 0)
             else:
@@ -1115,8 +1115,8 @@ def eta_dashboard(env: str, day=None) -> dict:
     (EtaSendLog) عشان تشتغل سواء الإرسال من البرنامج أو من ملف Excel؛ وحالات المراجعة/الانتظار من الفواتير."""
     day = day or dt.date.today()
     with db.session() as s:
-        lcnt = lambda *w: s.scalar(select(func.count(EtaSendLog.id)).where(EtaSendLog.env == env, *w)) or 0
-        lsum = lambda *w: float(s.scalar(select(func.coalesce(func.sum(EtaSendLog.total), 0)).where(EtaSendLog.env == env, *w)) or 0)
+        lcnt = lambda *w: s.scalar(select(func.count(EtaSendLog.id)).where(EtaSendLog.env == env, EtaSendLog.status.notin_(("Rejected", "Error")), *w)) or 0
+        lsum = lambda *w: float(s.scalar(select(func.coalesce(func.sum(EtaSendLog.total), 0)).where(EtaSendLog.env == env, EtaSendLog.status.notin_(("Rejected", "Error")), *w)) or 0)
         today = (EtaSendLog.day == day)
         cnt = lambda *w: s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", *w)) or 0
         return dict(

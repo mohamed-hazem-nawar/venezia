@@ -118,30 +118,31 @@ def save_photo(src, code):
 
 class EmployeePicker(QWidget):
     """بحث واختيار موظف بالكود أو الاسم (مشترك بين الشاشات)."""
-    def __init__(self, on_pick=None, placeholder="اكتب كود أو اسم الموظف ثم Enter…"):
+    def __init__(self, on_pick=None, placeholder="اكتب كود أو اسم الموظف…"):
         super().__init__()
         self.on_pick = on_pick; self.emp_id = None
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0)
         self.q = QLineEdit(); self.q.setPlaceholderText(placeholder); self.q.setMinimumHeight(40)
-        self.q.returnPressed.connect(self.search)
+        self.q.returnPressed.connect(self.search); self._typing = QTimer(self); self._typing.setSingleShot(True); self._typing.setInterval(250); self._typing.timeout.connect(lambda: self.search(False)); self.q.textEdited.connect(lambda *_: self._typing.start())
         self.box = QComboBox(); self.box.setMinimumWidth(320); self.box.currentIndexChanged.connect(self._pick)
         self.box.hide()
         h.addWidget(self.q, 1); h.addWidget(self.box)
         h.addWidget(theme.btn("🔎 بحث", "primary", self.search))
 
-    def search(self):
-        t = self.q.text().strip()
+    def search(self, enter=True):
+        """enter=False: وانت بتكتب — بيعرض النتايج من غير ما يختار، غير لو الكود اتكتب كامل."""
+        self._typing.stop(); t = self.q.text().strip()
         if not t:
-            return
-        res = hr.find_employees(t, limit=40)
+            self.box.hide(); return
+        res = hr.find_employees(t, limit=40); full = next((i for i, r in enumerate(res) if r[1] == t), None)
         self.box.blockSignals(True); self.box.clear()
         if not res:
-            theme.info(self, "مفيش موظف بالبيانات دي."); self.box.hide(); self.box.blockSignals(False); return
+            if enter: theme.info(self, "مفيش موظف بالبيانات دي.")
+            self.box.hide(); self.box.blockSignals(False); return
         for eid, code, name, dept, sub in res:
             self.box.addItem(f"{code} — {name}", eid)
-        self.box.blockSignals(False); self.box.show()
-        if len(res) == 1:
-            self.box.setCurrentIndex(0); self._pick()
+        self.box.setCurrentIndex(full if full is not None else 0 if len(res) == 1 and enter else -1); self.box.setPlaceholderText(f"{len(res)} نتيجة — اختار")
+        self.box.blockSignals(False); self.box.show(); self._pick()
 
     def _pick(self):
         eid = self.box.currentData()
@@ -182,7 +183,7 @@ class EmployeeDirectoryPage(QWidget):
 
         b = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("ابحث بالاسم، كود الموظف، الرقم القومي، التليفون…")
-        self.q.returnPressed.connect(self.reload)
+        cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"], first=None); self.fac.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1)
         b.addWidget(QLabel("المصنع / الإدارة")); b.addWidget(self.fac)
@@ -1353,7 +1354,7 @@ class DelaysPage(QWidget):
                               "التأخير = البصمة − ساعة «بدء احتساب التأخير» للوردية (مطابق لماكينة بوابة الأمن). يتجاهل الإذن والمأمورية. بالدقايق + عدد المرات", color=COLOR))
         # صف 1: فلترة
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); cw.live(self.q, self.reload)
         self.month = QComboBox(); [self.month.addItem(AR_MONTHS[m], m) for m in range(1, 13)]
         today = dt.date.today(); self.month.setCurrentIndex(today.month - 1)
         self.year = QComboBox(); [self.year.addItem(str(y), y) for y in range(today.year - 1, today.year + 2)]; self.year.setCurrentText(str(today.year))
@@ -1453,7 +1454,7 @@ class ShiftsPage(QWidget):
         # ---- تبويب 1: إدارة الورديات اليومية
         w1 = QWidget(); v1 = QVBoxLayout(w1)
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("بحث بكود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث بكود أو اسم الموظف…"); cw.live(self.q, self.reload)
         self.d1 = QDateEdit(QDate(today.year, today.month, 1)); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("dd/MM/yyyy")
         self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("dd/MM/yyyy")
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
@@ -2262,7 +2263,7 @@ class MonthlyPayrollPage(QWidget):
         self.year = QSpinBox(); self.year.setRange(2020, 2100); self.year.setValue(_dt.date.today().year)
         self.month = cw.combo(self.MONTHS, first=None); self.month.setCurrentIndex(_dt.date.today().month - 1)
         self.year.valueChanged.connect(self.reload); self.month.currentIndexChanged.connect(self.reload)
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم…"); cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
         self.viewc = cw.combo(["النشطين", "المحذوفين احتياطي"], first=None); self.viewc.currentIndexChanged.connect(self.reload)
         b.addWidget(QLabel("السنة:")); b.addWidget(self.year); b.addWidget(QLabel("الشهر:")); b.addWidget(self.month)
@@ -2821,7 +2822,7 @@ class TamayozPage(QWidget):
         self.year = QSpinBox(); self.year.setRange(2020, 2100); self.year.setValue(dt.date.today().year)
         self.month = cw.combo(self.MONTHS, first=None); self.month.setCurrentIndex(dt.date.today().month - 1)
         self.year.valueChanged.connect(self.reload); self.month.currentIndexChanged.connect(self.reload)
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم…"); cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
         self.viewc = cw.combo(["النشطين", "المحذوفين احتياطي"], first=None); self.viewc.currentIndexChanged.connect(self.reload)
         b.addWidget(QLabel("السنة:")); b.addWidget(self.year); b.addWidget(QLabel("الشهر:")); b.addWidget(self.month)
@@ -3164,7 +3165,7 @@ class EntitlementsPage(QWidget):
         # تبويب المرتبات
         w1 = QWidget(); v1 = QVBoxLayout(w1)
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         b.addWidget(self.q, 1); b.addWidget(QLabel("المصنع:")); b.addWidget(self.fac); b.addWidget(theme.btn("🔎 عرض", "primary", self.reload))
         b.addStretch(); b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الاستحقاقات"))); v1.addLayout(b)
@@ -3767,7 +3768,7 @@ class CheckoutPage(QWidget):
         self.k = cw.Kpis(3); v.addWidget(self.k)
         b = QHBoxLayout()
         self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); cw.live(self.q, self.reload)
         b.addWidget(QLabel("التاريخ:")); b.addWidget(self.day); b.addWidget(self.q, 1)
         b.addWidget(theme.btn("🔄 تحديث", "primary", self.reload)); v.addLayout(b)
         b2 = QHBoxLayout()
@@ -5196,7 +5197,7 @@ class IncomeDetailWidget(QWidget):
         self._field_keys = set()
         v = QVBoxLayout(self); v.setContentsMargins(8, 8, 8, 8); v.setSpacing(8)
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1); b.addWidget(QLabel("المصنع:")); b.addWidget(self.fac)
         b.addWidget(theme.btn("🔎 عرض", "primary", self.reload)); b.addStretch()
@@ -5472,7 +5473,7 @@ class TaxComputeWidget(QWidget):
         super().__init__(); self.user = user
         v = QVBoxLayout(self); v.setContentsMargins(8, 8, 8, 8); v.setSpacing(8)
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1); b.addWidget(QLabel("المصنع:")); b.addWidget(self.fac)
         b.addWidget(theme.btn("🔎 عرض", "primary", self.reload)); b.addStretch()
@@ -6005,7 +6006,7 @@ class FormulasWidget(QWidget):
         v.addWidget(cw.banner("المعادلات", "الحقول المحسوبة زي الإكسل — ورديات التكليف/الإضافي من الشامل، والنوع/الميلاد/السن من الرقم القومي", [], color="#7A1026"))
         self.t = cw.table(self.HEADS)
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم…"); cw.live(self.q, self.reload)
         self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1); b.addWidget(QLabel("المصنع:")); b.addWidget(self.fac)
         b.addWidget(theme.btn("🔎 عرض", "primary", self.reload)); b.addStretch()

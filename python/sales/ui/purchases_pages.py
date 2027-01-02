@@ -76,7 +76,7 @@ class SuppliersRegisterPage(QWidget):
         v.addWidget(cw.banner(self.TITLE, self.SUB, [theme.btn("➕ إضافة مورد جديد", "primary", self.add)], color=COLOR))
         self.k = cw.Kpis(6); v.addWidget(self.k)
         b = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("اكتب اسم المورد، الكود أو الرقم الضريبي…"); self.q.returnPressed.connect(self.reload)
+        self.q = QLineEdit(); self.q.setPlaceholderText("اكتب اسم المورد، الكود أو الرقم الضريبي…"); cw.live(self.q, self.reload)
         self.cat = cw.combo(["الكل"] + sup.CATEGORIES, first=None); self.cat.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1); b.addWidget(QLabel("التصنيف")); b.addWidget(self.cat)
         b.addWidget(theme.btn("🔎 تصفية", "primary", self.reload))

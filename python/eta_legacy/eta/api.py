@@ -9,6 +9,11 @@ def _err(e):
             for d in n.get("details") or []: walk(d)
     walk(e); return " | ".join(dict.fromkeys(parts))
 
+def why(code, text):
+    """رسالة مفهومة بدل صفحة HTML لما موقع المصلحة يقع."""
+    if code in (502, 503, 504): return f"موقع المصلحة واقع أو بطيء دلوقتي — جرّب بعد شوية — HTTP {code}"
+    return f"HTTP {code}: {text[:300]}"
+
 class EtaApi:
     def __init__(self, s):
         self.s, self.http, self.token = s, requests.Session(), None
@@ -46,7 +51,7 @@ class EtaApi:
         try: j = r.json()
         except Exception: j = None
         if not j or ("acceptedDocuments" not in j and "rejectedDocuments" not in j):
-            msg = (_err(j.get("error")) if isinstance(j, dict) else "") or r.text
+            msg = (_err(j.get("error")) if isinstance(j, dict) else "") or why(r.status_code, r.text).removeprefix(f"HTTP {r.status_code}: ")
             return [dict(id=d["internalID"], status="Error", uuid="", sub="", err=f"HTTP {r.status_code}: {msg}") for d in docs]
         sub, out = j.get("submissionId", ""), []
         for a in j.get("acceptedDocuments") or []: out.append(dict(id=a["internalId"], status="Submitted", uuid=a["uuid"], sub=sub, err=""))
@@ -59,7 +64,7 @@ class EtaApi:
         r = self._call("GET", f"{self.s.api_url}/api/v1/documents/{uuid}/pdf", timeout=120)
         time.sleep(0.6)
         if r.status_code == 200 and r.content[:4] == b"%PDF": return r.content, ""
-        return None, f"HTTP {r.status_code}: {r.text[:300]}"
+        return None, why(r.status_code, r.text)
 
     def search(self, **params):
         """Search Documents (الجديد). بيرجّع (قايمة, continuationToken). المصلحة بتسمح بطلب واحد كل 2 ثانية"""
@@ -99,7 +104,7 @@ class EtaApi:
         import json as _j
         self.auth()
         r = self._call("GET", f"{self.s.api_url}/api/v1/documents/{uuid}/raw", timeout=60)
-        if r.status_code != 200: return {}, None, f"HTTP {r.status_code}: {r.text[:300]}"
+        if r.status_code != 200: return {}, None, why(r.status_code, r.text)
         j = r.json(); d = j.get("document")
         try: doc = _j.loads(d) if isinstance(d, str) else d
         except Exception: doc = None
@@ -110,7 +115,7 @@ class EtaApi:
         self.auth()
         r = self._call("GET", f"{self.s.api_url}/api/v1/documents/{uuid}/raw", timeout=60)
         time.sleep(0.6)
-        if r.status_code != 200: return "Error", f"HTTP {r.status_code}: {r.text[:300]}"
+        if r.status_code != 200: return "Error", why(r.status_code, r.text)
         j = r.json(); st = j.get("status", ""); errs = []
         if st == "Invalid":
             for step in (j.get("validationResults") or {}).get("validationSteps") or []:

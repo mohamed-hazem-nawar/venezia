@@ -10,12 +10,29 @@ from .services import ETA_QUEUED
 from . import eta_bridge  # noqa: F401  (بيضيف eta_legacy للمسار)
 
 WORKING = "جاري الإرسال"
+_hold = {}          # الفواتير اللي المصلحة قالت «استنى» عليها: بترجع للانتظار وماتتبعتش قبل ميعادها
+_KNOWN = (("Issuance date time value is out of the range", "تاريخ الفاتورة أقدم من المدة المسموح فيها بالإرسال — شغّل «إرسال بتاريخ اليوم» وابعتها تاني"),
+          ("identical to a previous payload", "المصلحة مابتقبلش نفس الفاتورة مرتين في 10 دقايق"),
+          ("TaxpayerProfile", "الرقم الضريبي للعميل مش متسجل عند المصلحة — راجعه في بيانات العميل"))
+
+
+def ar_err(e):
+    """رسايل المصلحة المعروفة: العربي وبعده النص الإنجليزي الأصلي."""
+    h = next((a for k, a in _KNOWN if k.lower() in (e or "").lower()), ""); return e if not h or e.startswith(h) else f"{h} — {e}"
+
+
+def wait_seconds(e):
+    """المصلحة رفضت عشان نفس المحتوى اتبعت من شوية (422): كام ثانية نستنى، أو 0."""
+    import re
+    if "identical to a previous payload" not in (e or "").lower(): return 0
+    m = re.search(r"after\s+(\d+)\s+second", e); return min(int(m.group(1)), 3600) if m else 600
 
 
 def _claim(limit=40):
     """بيحجز الفواتير اللي في الانتظار (عشان لو فيه أكتر من وسيط مايبعتوش نفس الفاتورة مرتين)"""
     with db.session() as s:
-        ids = list(s.scalars(select(Invoice.id).where(Invoice.eta_status == ETA_QUEUED).order_by(Invoice.id).limit(limit)))
+        ids = list(s.scalars(select(Invoice.id).where(Invoice.eta_status == ETA_QUEUED).order_by(Invoice.id).limit(limit * 10)))
+        now = dt.datetime.now(); ids = [i for i in ids if _hold.get(i, now) <= now][:limit]
         got = []
         for i in ids:
             r = s.execute(update(Invoice).where(Invoice.id == i, Invoice.eta_status == ETA_QUEUED).values(eta_status=WORKING))
@@ -28,14 +45,18 @@ def _claim(limit=40):
 
 def _save(results, env, today=False):
     """results: {invoice_id: dict(status, uuid, sub, err)}"""
+    for iid, r in results.items():
+        w = wait_seconds(r.get("err"))
+        if w and r["status"] in ("Error", "Rejected"): _hold[iid] = dt.datetime.now() + dt.timedelta(seconds=w); r["status"] = ETA_QUEUED; r["err"] = f"هتتبعت لوحدها بعد {max(1, round(w / 60))} دقيقة — {r['err']}"
+        r["err"] = ar_err(r.get("err") or "")
     with db.session() as s:
         for iid, r in results.items():
             inv = s.get(Invoice, iid)
             inv.eta_status = r["status"]; inv.eta_error = (r.get("err") or "")[:3900]
             if r.get("uuid"): inv.eta_uuid = r["uuid"]
             if r.get("sub"): inv.eta_submission = r["sub"]
-            if r["status"] in ("Submitted", "Valid"):
-                inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
+            if r["status"] in ("Submitted", "Valid", "Invalid"): inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
+            if r["status"] not in (ETA_QUEUED, WORKING):              # Invalid كمان، عشان السجل مايفضلش Submitted
                 _log_sent(s, inv, env, r["status"])
         s.commit()
 

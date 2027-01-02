@@ -15,11 +15,11 @@ def print_delivery(parent, did, which="تسليم"):
     with_price = which == "تسليم"; disc = any(l.discount_pct for l in d.lines)          # من غير عمود الخصم الإجمالي مابيركبش
     head = ["م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "الكراتين", "الأمتار م2"] + (["السعر"] + (["خصم%"] if disc else []) + ["الإجمالي"] if with_price else [])
     rows = [[l.line_no, l.code, l.description, l.size, l.sorting, " / ".join(x for x in (l.color, l.tone) if x), fmt(l.m_per_box, 3),
-             fmt(l.boxes, 3), fmt(l.qty, 3)] + ([price(l.unit_price)] + ([fmt(l.discount_pct, 3)] if disc else []) + [fmt(l.total)] if with_price else []) for l in d.lines]
+             fmt(l.boxes, 3), price(l.qty)] + ([price(l.unit_price)] + ([fmt(l.discount_pct, 3)] if disc else []) + [fmt(l.total)] if with_price else []) for l in d.lines]
     meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("التصريح", d.permit.number if d.permit else ""),
             ("إذن المخزن", d.cp_number), ("إذن التسليم", d.number), ("التاريخ", f"{d.date:%d/%m/%Y}"),
             ("العربية", d.car), ("السائق", f"{d.driver}  {d.driver_phone}".strip()), ("الحالة", d.status), ("ملاحظات", d.notes)]
-    tots = [("إجمالي الكراتين", fmt(d.boxes, 3)), ("إجمالي الأمتار", fmt(d.meters, 3))]
+    tots = [("إجمالي الكراتين", fmt(d.boxes, 3)), ("إجمالي الأمتار", price(d.meters))]
     if with_price: tots += [("قبل الضريبة", fmt(d.subtotal - d.discount)), ("الضريبة", fmt(d.vat)), ("الإجمالي", fmt(d.total) + " ج.م")]
     title = "إذن تسليم مبيعات" if which == "تسليم" else "إذن صرف مخزن"
     h = cw.document_html(title, d.number if which == "تسليم" else d.cp_number, meta, head, rows, tots, ("أمين المخزن", "السائق", "المستلم", "الأمن"))
@@ -74,7 +74,7 @@ class DeliveryView(QDialog):
                          q=l.qty, p=l.unit_price, tot=l.total) for l in d.lines],
                 [("n", ""), ("code", "b"), ("d", "r"), ("s", ""), ("so", ""), ("c", ""), ("tn", ""), ("m", "n"), ("b", "n"), ("q", "n"), ("p", "m"), ("tot", "m")])
         v.addWidget(t, 1)
-        v.addWidget(QLabel(f"إجمالي الكراتين: {fmt(d.boxes, 3)}    ·    الأمتار: {fmt(d.meters, 3)} م2    ·    قبل الضريبة: {fmt(d.subtotal - d.discount)}"
+        v.addWidget(QLabel(f"إجمالي الكراتين: {fmt(d.boxes, 3)}    ·    الأمتار: {price(d.meters)} م2    ·    قبل الضريبة: {fmt(d.subtotal - d.discount)}"
                            f"    ·    الإجمالي: {fmt(d.total)} ج.م"))
 
 
@@ -101,7 +101,7 @@ class DeliveryDialog(QDialog):
         for r, l in enumerate(self.lines):
             with_bal = sv.item_balance(l["item_id"], wid) if l["item_id"] else None
             vals = [r + 1, l["code"], l["description"], l["size"], l["sorting"], l["color"], l["tone"], fmt(l["m_per_box"], 3), fmt(l["boxes"], 3),
-                    fmt(l["boxes"] - l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(cy.m2(l["rem_boxes"], l["m_per_box"]), 3),
+                    fmt(l["boxes"] - l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), price(cy.m2(l["rem_boxes"], l["m_per_box"])),
                     "" if with_bal is None else fmt(with_bal)]
             for c, val in enumerate(vals):
                 it = cw.cell(val)
@@ -118,12 +118,12 @@ class DeliveryDialog(QDialog):
     def changed(self, it):
         if self._busy or it.column() != 11: return
         r = it.row(); l = self.lines[r]
-        self._busy = True; self.t.item(r, 12).setText(fmt(cy.m2(num(it.text()), l["m_per_box"]), 3)); self._busy = False
+        self._busy = True; self.t.item(r, 12).setText(price(cy.m2(num(it.text()), l["m_per_box"]))); self._busy = False
         self.update_tot()
 
     def update_tot(self):
         b = sum(num(self.t.item(r, 11).text()) for r in range(self.t.rowCount())); m = sum(num(self.t.item(r, 12).text()) for r in range(self.t.rowCount()))
-        self.tot.setText(f"هيتصرف: {fmt(b, 3)} كرتونة  ·  {fmt(m, 3)} م2"); self.err.setText("")
+        self.tot.setText(f"هيتصرف: {fmt(b, 3)} كرتونة  ·  {price(m)} م2"); self.err.setText("")
 
     def save(self):
         from ..table_reader import is_bad_number

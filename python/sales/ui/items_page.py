@@ -83,7 +83,9 @@ def ask_password(parent, user, title="تأكيد بكلمة المرور", pw_ke
     pw_key: 'import_pw_hash' لباسورد الاستيراد، 'item_edit_pw_hash' لباسورد تعديل الصنف."""
     from .. import security
     from ..models import User, Setting
-    pw, ok = QInputDialog.getText(parent, title, "اكتب كلمة المرور للمتابعة:", QLineEdit.Password)
+    with db.session() as s: own = not getattr(s.get(Setting, pw_key), "value", "")
+    name = f"باسورد دخولك إنت («{user.username}»)" if own else {"import_pw_hash": "باسورد الاستيراد", "item_edit_pw_hash": "باسورد تعديل الصنف"}.get(pw_key, "كلمة المرور")
+    pw, ok = QInputDialog.getText(parent, title, f"اكتب {name}:", QLineEdit.Password)
     if not ok:
         return False
     with db.session() as s:
@@ -93,7 +95,7 @@ def ask_password(parent, user, title="تأكيد بكلمة المرور", pw_ke
         else:
             good = bool(u and security.check_password(pw, u.pw_hash))
     if not good:
-        theme.warn(parent, "كلمة المرور غلط.")
+        theme.warn(parent, f"{name} غلط.")
         return False
     return True
 

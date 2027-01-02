@@ -482,7 +482,7 @@ class InvoicesPage(QWidget):
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: رقم الفاتورة / اسم العميل"); bar.addWidget(self.q, 1)
         from . import cycle_widgets as cw
         today = QDate.currentDate()
-        self.dr = cw.DateRange(today.day() - 1); bar.addWidget(self.dr)          # من أول الشهر + أزرار أمس/السابق/التالي
+        self.dr = cw.DateRange(30); bar.addWidget(self.dr)          # من أول الشهر + أزرار أمس/السابق/التالي
         self.d1, self.d2 = self.dr.d1, self.dr.d2
         self.st = QComboBox(); self.st.addItems(["كل الحالات", "مسودة", "نهائية", "ملغاة"]); bar.addWidget(self.st)
         v.addLayout(bar)

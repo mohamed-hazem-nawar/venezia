@@ -619,3 +619,32 @@ def test_editors_guard(fresh, monkeypatch):
     with db.session() as s: p = s.query(Permit).one(); assert p.meters == 8.125 and p.lines[0].qty == 8.125 and p.lines[0].unit_price == 5.125; pid = p.id
     d = PP.PermitEditor(u, pid); assert d.t.item(0, PP.C_PRICE).text() == "5.125"; d.reject(); assert not q
     assert not any("الأرشيف" in str(x) for _, l in MW.NAV for x in l)
+
+
+def test_eta_messages(fresh, monkeypatch):
+    db, _ = fresh
+    from sales import signer_agent as A, services as sv
+    from sales.models import Customer, Invoice, EtaSendLog
+    with db.session() as s: c = Customer(name="ع"); s.add(c); s.flush(); v = [Invoice(number=f"A-{i}", date=dt.date.today(), customer_id=c.id, status="نهائية", kind="sale", total=100, eta_status=A.WORKING) for i in range(3)]; s.add_all(v); s.commit(); a, b, d = (x.id for x in v)
+    A._save({a: dict(status="Submitted", uuid="U"), b: dict(status="Error", err="HTTP 422: This is identical to a previous payload, retry after 540 seconds"), d: dict(status="Rejected", err="Issuance date time value is out of the range of submission")}, "preprod")
+    A._save({a: dict(status="Invalid", err="TaxpayerProfile: not found")}, "preprod")
+    with db.session() as s:
+        x, y, z = (s.get(Invoice, i) for i in (a, b, d)); assert x.eta_status == "Invalid" and x.eta_error.startswith("الرقم الضريبي للعميل") and "TaxpayerProfile" in x.eta_error
+        assert y.eta_status == sv.ETA_QUEUED and "9 دقيقة" in y.eta_error and z.eta_status == "Rejected" and "بتاريخ اليوم" in z.eta_error
+        assert {r.number: r.status for r in s.query(EtaSendLog)} == {"A-0": "Invalid", "A-2": "Rejected"}
+    assert A._claim() == [] and sv.eta_dashboard("preprod")["sent"] == 1; A._hold.clear(); assert [i.id for i in A._claim()] == [b]
+    from eta.api import why
+    assert "واقع" in why(503, "<html>") and why(400, "x") == "HTTP 400: x"
+
+
+def test_live_search(fresh, monkeypatch):
+    db, _ = fresh
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QTimer
+    QApplication.instance() or QApplication([])
+    from sales.ui import hr_pages as H, theme
+    with db.session() as s: _emp(s, "901", "محمد"); _emp(s, "9012", "محمود"); s.commit()
+    monkeypatch.setattr(theme, "info", lambda *a: pytest.fail("رسالة وانت بتكتب")); got = []; fire = lambda w: [x.timeout.emit() for x in w.findChildren(QTimer) if x.isActive()]; p = H.EmployeePicker(on_pick=got.append)
+    ty = lambda q, x: (q.setText(x), q.textEdited.emit(x)); ty(p.q, "مح"); fire(p); assert p.box.count() == 2 and not got
+    ty(p.q, "901"); fire(p); assert got == [1]                 # الكود كامل: بيتختار لوحده
+    d = H.EmployeeDirectoryPage(types.SimpleNamespace(id=1, username="u", is_admin=True, perms="")); d.q.setText("محمود"); fire(d); assert len(d.rows) == 1
