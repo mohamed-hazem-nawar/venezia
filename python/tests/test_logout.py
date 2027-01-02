@@ -39,8 +39,11 @@ def test_login_logout_audited(client):
 def test_idle(client):
     c, web, sv = client
     login(c)
+    with c.session_transaction() as s: uid = s["uid"]
     def back(m):
         with c.session_transaction() as s: s["last"] = time.time() - m * 60
+    back(500); assert "logout" not in (c.get("/").headers.get("Location") or "")          # المدير مايقفلش إلا لو اختار مدة
+    sv.set_settings({f"idle_user_{uid}": "60"})
     back(55); assert "logout" not in (c.get("/").headers.get("Location") or "")
     back(65); assert "logout" in c.get("/").headers["Location"]
-    back(65); sv.set_settings({"idle_logout_min": "0"}); assert "logout" not in (c.get("/").headers.get("Location") or "")
+    back(65); sv.set_settings({f"idle_user_{uid}": "0"}); assert "logout" not in (c.get("/").headers.get("Location") or "")

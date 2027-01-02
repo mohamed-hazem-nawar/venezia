@@ -617,7 +617,11 @@ def check_all(t, state=True):
 
 
 def current_id(t):
-    r = t.currentRow()
+    """الصف اللي هيتنفّذ عليه الأمر: زرار الصف نفسه ← الصف المتعلّم بالمربع (لو واحد) ← الصف الواقف عليه."""
+    rid = getattr(t, "_row_cmd", None)
+    if rid is not None: return rid
+    ck = checked_rows(t)
+    r = ck[0] if len(ck) == 1 else t.currentRow()
     return t.item(r, 0).data(Qt.UserRole) if r >= 0 and t.item(r, 0) else None
 
 
@@ -630,7 +634,11 @@ def select_id(t, rid):
 
 
 def on_row(t, rid, fn):
-    return lambda: (select_id(t, rid), fn())
+    def go():
+        select_id(t, rid); t._row_cmd = rid
+        try: return fn()
+        finally: t._row_cmd = None
+    return go
 
 
 class BarChart(QWidget):

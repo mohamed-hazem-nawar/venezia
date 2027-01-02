@@ -733,3 +733,51 @@ def test_search_ignores_hamza_everywhere():
         for q in ("الايمان", "مؤسسه", "%الإيمان%", "100%"): assert s.scalar(select(Customer.id).where(db.hit(q, Customer.name, Customer.phone))), q
         assert not s.scalar(select(Customer.id).where(db.hit("10_%", Customer.name)))
     hr.save_employee({"code": "HZ9", "name": "أحمد مصطفى"}); assert any("HZ9" in r for r in hr.find_employees("احمد مصطفي"))
+
+
+def test_idle_per_user_and_stopped_account():
+    import pytest
+    from sales import db, services as sv
+    from sales.models import User
+    a = sv.create_user("idle1", "secret9"); b = sv.create_user("idle2", "secret9", is_admin=True)
+    with db.session() as s: ua, ub = s.get(User, a), s.get(User, b)
+    sv.set_settings({"idle_logout_min": ""}); assert sv.idle_minutes() == 120 and sv.idle_minutes(ua) == 120 and sv.idle_minutes(ub) == 0
+    sv.set_my_idle(ua, "30"); assert sv.idle_minutes(ua) == 30
+    with pytest.raises(ValueError): sv.set_my_idle(ua, "0")
+    sv.set_my_idle(ub, "0"); assert sv.idle_minutes(ub) == 0 and sv.still_active(a)
+    sv.update_user(a, active=False); assert not sv.still_active(a) and sv.stopped("IDLE1", "secret9") and not sv.stopped("idle1", "x")
+
+
+def test_checked_row_is_the_target_but_row_button_wins():
+    from sales.ui import cycle_widgets as cw
+    from PySide6.QtCore import Qt
+    t = cw.table(["أ", "ب"], (50, 50), multi=True); cw.fill(t, [dict(id=k, a=k, b=k) for k in (11, 12, 13)], [("a", "b"), ("b", "")])
+    t.setCurrentCell(0, 0); assert cw.current_id(t) == 11
+    t.item(2, 0).setCheckState(Qt.Checked); assert cw.current_id(t) == 13
+    got = []; cw.on_row(t, 12, lambda: got.append(cw.current_id(t)))(); assert got == [12] and t._row_cmd is None
+
+
+def test_exported_dollar_invoice_refused_in_local(tmp_path):
+    from sales import invoice_import as II, services as sv
+    import openpyxl
+    wb = openpyxl.Workbook(); a = wb.active; a.title = "الفواتير"; a.append(sv.INVOICE_HEAD); b = wb.create_sheet("البنود"); b.append(sv.LINE_HEAD)
+    for n, st, cur in (("E-900", "نهائية", "دولار"), ("A-901", "ملغاة", "جنيه")):
+        a.append([n, "01/01/2027", "عميل", "", "", "آجل", st, 1, 0, 0, 1, cur, 50]); b.append([n, 1, "F31", "", "x", "", "", "", 1, 1, 1, 0, 1, 0, 1])
+    p = str(tmp_path / "x.xlsx"); wb.save(p); r = II.import_invoices(p, False, "local"); e = " ".join(r["errors"])
+    assert r["new"] == 0 and "عملتها «دولار»" in e and "حالتها «ملغاة»" in e
+
+
+def test_exported_invoices_come_back_identical(tmp_path):
+    """الملف اللي البرنامج بيصدّره بيتستورد تاني، والإجمالي مطابق (70)"""
+    from sales import db, invoice_import as II, services as sv
+    from sales.models import Customer, Item
+    from sqlalchemy import select
+    import openpyxl
+    with db.session() as s:
+        c = Customer(name="عميل التصدير والرجوع", kind=""); i = Item(code="RT1", name="صنف", sorting="أول", meters_per_box=1.44, price=100, active=True); s.add_all([c, i]); s.commit(); cid, iid, wid = c.id, i.id, sv.default_warehouse_id(s)
+    sv.add_stock_move(iid, wid, 144, 100, kind="وارد")
+    n = sv.save_invoice(dict(customer_id=cid, date=None, payment="آجل"), [dict(item_id=iid, code="RT1", boxes=10, qty=14.4, unit_price=97.5, discount_pct=7)], "x")
+    nid = n if isinstance(n, int) else n[0]; sv.set_status(nid, "نهائية", "x"); h, l = sv.invoices_export_data([nid]); h[0][0] = "RT-1"; [x.__setitem__(0, "RT-1") for x in l]
+    wb = openpyxl.Workbook(); a = wb.active; a.append(sv.INVOICE_HEAD); a.append(h[0]); b = wb.create_sheet("البنود"); b.append(sv.LINE_HEAD); [b.append(x) for x in l]
+    p = str(tmp_path / "x.xlsx"); wb.save(p); r = II.import_invoices(p, False, "local")
+    assert r["new"] == 1 and not r["errors"] and f"{h[0][10]:,.2f}" in r["preview"][0][4], r

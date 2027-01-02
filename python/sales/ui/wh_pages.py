@@ -420,7 +420,7 @@ class WarehouseHub(QWidget):
         pass
 
 
-# ───────────────────────────────── تبويب أذون صرف العهد الشخصية (قطع الغيار)
+# ───────────────────────────────── تبويب إذون صرف العهد الشخصية (قطع الغيار)
 class _CustodyDialog(QDialog):
     def __init__(self, user, parent=None):
         super().__init__(parent); self.user = user; self.setLayoutDirection(Qt.RightToLeft)
@@ -448,7 +448,7 @@ class _CustodyTab(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user
         v = QVBoxLayout(self)
-        v.addWidget(cw.banner("منظومة أذون صرف العهد الشخصية", "إصدار وتوثيق أذون صرف المعدات والأدوات للموظفين والمقاولين",
+        v.addWidget(cw.banner("منظومة إذون صرف العهد الشخصية", "إصدار وتوثيق أذون صرف المعدات والأدوات للموظفين والمقاولين",
                               [theme.btn("➕ إنشاء إذن صرف عهدة", "primary", self.new)], TEAL))
         self.k = cw.Kpis(3); v.addWidget(self.k)
         bar = QHBoxLayout()
@@ -537,7 +537,7 @@ class ExportStoreWarehousePage(WarehouseHub): KIND = "export"
 class SpareWarehousePage(WarehouseHub):
     KIND = "spare"
     def extra_tabs(self):
-        self.tabs.addTab(_CustodyTab(self.user), "أذون صرف العهد الشخصية")
+        self.tabs.addTab(_CustodyTab(self.user), "إذون صرف العهد الشخصية")
         self.tabs.addTab(_RegistryTab(self.user, "equip"), "المعدات والكبّات")
         self.tabs.addTab(_RegistryTab(self.user, "spare_sup"), "موردي قطع الغيار")
         self.tabs.addTab(_RegistryTab(self.user, "contractor"), "دليل غير المعيّنين والمقاولين")

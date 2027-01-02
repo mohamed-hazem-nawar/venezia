@@ -2,7 +2,7 @@
 import base64
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap, QImage
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QLabel, QFrame, QFileDialog
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QLabel, QFrame, QFileDialog, QComboBox
 from .. import services as sv
 from . import theme, cycle_widgets as cw
 
@@ -58,9 +58,18 @@ class ProfilePage(QWidget):
         l2.addLayout(g)
         tip = QLabel("• 4 حروف على الأقل  • متشاركهاش مع حد  • غيّرها كل فترة"); tip.setStyleSheet("color:#94A3B8;font-size:9pt"); l2.addWidget(tip)
         self.msg2 = QLabel(""); l2.addWidget(self.msg2)
+        # ---- القفل التلقائي: كل واحد يختار مدته
+        self.idle = QComboBox(); self.idle.addItem(f"زي إعداد البرنامج ({sv.idle_minutes()} دقيقة)" if sv.idle_minutes() else "زي إعداد البرنامج (مقفول)", "")
+        for t, m in (("15 دقيقة", 15), ("نص ساعة", 30), ("ساعة", 60), ("ساعتين", 120), ("4 ساعات", 240), ("8 ساعات", 480)) + ((("مايقفلش خالص", 0),) if user.is_admin else ()): self.idle.addItem(t, str(m))
+        i = self.idle.findData(sv.get_setting(f"idle_user_{user.id}", "")); self.idle.setCurrentIndex(max(i, 0))
+        self.idle.activated.connect(self.save_idle); l2.addSpacing(8); l2.addWidget(theme.h2("القفل التلقائي لو سبت الجهاز")); l2.addWidget(self.idle)
         b2 = QHBoxLayout(); b2.addStretch(); b2.addWidget(theme.btn("🔑 تحديث كلمة المرور", "", self.change_pw)); l2.addLayout(b2)
         row.addWidget(c2, 1)
         v.addLayout(row); v.addStretch()
+
+    def save_idle(self, *_):
+        try: sv.set_my_idle(self.user, self.idle.currentData()); self.msg2.setText("✓ اتحفظت مدة القفل")
+        except ValueError as e: theme.warn(self, str(e))
 
     def _set_avatar(self, b64):
         self._photo = b64 or ""

@@ -421,7 +421,8 @@ def deliveries_list(d1=None, d2=None, status="", q="", statuses=None, channel="l
         if q:
             like = f"%{q.strip()}%"
             st = st.where(or_(db.hit(like, Delivery.number), db.hit(like, Delivery.cp_number), db.hit(like, Permit.number),
-                              db.hit(like, Customer.name), db.hit(like, Delivery.car), db.hit(like, Delivery.driver)))
+                              db.hit(like, Customer.name), db.hit(like, Delivery.car), db.hit(like, Delivery.driver),
+                              Delivery.invoice_id.in_(select(Invoice.id).where(db.hit(like, Invoice.number)))))
         return [_delivery_row(d) for d in s.scalars(st.order_by(Delivery.id.desc()))]
 
 

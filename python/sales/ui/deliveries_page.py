@@ -76,7 +76,7 @@ class DeliveryView(QDialog):
                 [("n", ""), ("code", "b"), ("d", "r"), ("s", ""), ("so", ""), ("c", ""), ("tn", ""), ("m", "n"), ("b", "n"), ("q", "n"), ("p", "m"), ("tot", "m")])
         v.addWidget(t, 1)
         v.addWidget(QLabel(f"إجمالي الكراتين: {fmt(d.boxes, 3)}    ·    الأمتار: {price(d.meters)} م2    ·    قبل الضريبة: {fmt(d.subtotal - d.discount)}"
-                           f"    ·    الإجمالي: {fmt(d.total)} ج.م"))
+                           f"    ·    الإجمالي: {fmt(d.total)} {'$' if pm and pm.channel == 'export' else 'ج.م'}"))
 
 
 # ====================================================================== المخزن

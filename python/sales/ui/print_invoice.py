@@ -162,7 +162,7 @@ def invoice_html(inv_id, packing=False) -> str:
             cust = (f"<b>المطلوب من:</b> {E(c.name)}<br><b>الدولة:</b> {E(getattr(c, 'country', '') or '')} ({E(getattr(c, 'country_code', '') or '')})"
                     f" &nbsp; <b>كود الوكيل:</b> {E(c.old_code)}<br><b>العنوان / ميناء الاستلام:</b> {E(c.address)}")
         else:
-            cust = (f"<b>المطلوب من:</b> {E(c.name)}<br><b>العنوان:</b> {E(c.address or '')} {('- ' + E(c.governorate)) if c.governorate else ''}"
+            cust = (f"<b>المطلوب من:</b> {E(c.name)}<br><b>العنوان:</b> {E(' - '.join(x for x in (c.address, c.governorate) if x))}"
                     f"<br><b>رقم التسجيل الضريبي:</b> {E(_fmt_tax(c.tax_id))}")
         refs = []
         if d: refs.append(f"إذن مخزن {E(d.cp_number)}")

@@ -24,7 +24,7 @@ def _flat(path):
                                           sheet="الجدول", lines=[]))
         if isinstance(code, float) and code.is_integer(): code = int(code)
         inv["lines"].append(dict(code=str(code).strip(), boxes=F.to_number(g("الكراتين")) or 0, qty=F.to_number(g("الكمية م2")) or 0,
-                                 price=F.to_number(g("سعر المتر $", "سعر المتر")) or 0, disc=F.to_number(g("خصم %")) or 0, row=i))
+                                 price=F.to_number(g("سعر المتر $", "سعر المتر")) or 0, disc=F.to_number(g("خصم %", "الخصم %")) or 0, row=i))
     return list(groups.values())
 
 
@@ -37,10 +37,10 @@ def _s(v):
 # ------- فورمات الملفين الرسمي: «ملخص الفواتير» (فاتورة لكل سطر) + «بنود الأصناف التفصيلية» (صنف لكل سطر) -------
 _HALIAS = {"number": ["رقم الفاتورة"], "de": ["إذن التسليم", "رقم إذن التسليم"], "date": ["تاريخ الإصدار", "التاريخ", "تاريخ الفاتورة"],
            "payment": ["نوع الفاتورة", "طريقة الدفع", "الدفع"], "name": ["اسم العميل", "اسم الوكيل", "العميل"],
-           "tax": ["الرقم الضريبي", "الرقم الضريبي للعميل"], "rate": ["سعر الصرف"]}
+           "tax": ["الرقم الضريبي", "الرقم الضريبي للعميل"], "rate": ["سعر الصرف"], "cur": ["العملة"], "status": ["الحالة"]}
 _LALIAS = {"number": ["رقم الفاتورة"], "code": ["كود الصنف الداخلي", "كود الصنف", "الكود"], "gs1": ["كود GS1 الدولي", "كود GS1", "باركود GS1"],
            "qty": ["الكمية بالمتر (Qty)", "الكمية بالمتر", "الكمية م2", "الامتار", "الكمية"], "boxes": ["الكراتين", "الكمية بالكرتونة"],
-           "price": ["سعر الوحدة (ج.م)", "سعر الوحدة", "سعر المتر $", "سعر المتر", "السعر"], "disc": ["خصم %", "الخصم"]}
+           "price": ["سعر الوحدة (ج.م)", "سعر الوحدة", "سعر المتر $", "سعر المتر", "السعر"], "disc": ["خصم %", "الخصم %", "نسبة الخصم", "الخصم"]}
 
 
 def _master_detail(path):
@@ -60,7 +60,7 @@ def _master_detail(path):
         rows = [list(r) for r in rows]
         if not rows: continue
         if summary is None:
-            hi = hdr_row(rows, ["اسم العميل", "الرقم الضريبي", "اسم الوكيل"], must_none=["كود الصنف الداخلي", "كود الصنف"])
+            hi = hdr_row(rows, ["اسم العميل", "الرقم الضريبي", "اسم الوكيل", "العميل", "الرقم الضريبي للعميل"], must_none=["كود الصنف الداخلي", "كود الصنف"])
             if hi is not None: summary = (hi, rows); continue
         if detail is None:
             hi = hdr_row(rows, ["كود الصنف الداخلي", "كود الصنف", "كود GS1 الدولي"])
@@ -74,7 +74,7 @@ def _master_detail(path):
         num = _s(g("number"))
         if not num: continue
         heads[num] = dict(number=num, de=g("de"), date=g("date"), payment=g("payment"),
-                          name=g("name"), tax=g("tax"), rate=g("rate"), sheet="ملخص الفواتير", lines=[])
+                          name=g("name"), tax=g("tax"), rate=g("rate"), cur=g("cur"), status=g("status"), sheet="ملخص الفواتير", lines=[])
     dhi, drows = detail; dm = cmap(drows[dhi], _LALIAS)
     for i, r in enumerate(drows[dhi + 1:], start=dhi + 2):
         g = lambda k: (r[dm[k]] if dm.get(k) is not None and dm[k] < len(r) else None)
@@ -108,7 +108,9 @@ def import_invoices(path: str, apply: bool = True, kind: str = "export") -> dict
             num = _s(inv.get("number")); where = f"الفاتورة {num} ({inv.get('sheet')})"
             if not num: errors.append(f"{where}: رقم الفاتورة فاضي"); continue
             if num in seen: errors.append(f"{where}: الرقم متكرر في الملف"); continue
-            seen.add(num)
+            seen.add(num); cur, st = _s(inv.get("cur")), _s(inv.get("status"))
+            if cur and ("دولار" in cur or "usd" in cur.lower()) != export: errors.append(f"{where}: عملتها «{cur}» — " + ("دي فاتورة محلي، تتستورد من «فواتير المبيعات المحلية»" if export else "دي فاتورة تصدير، تتستورد من «فواتير التصدير»")); continue
+            if st in ("مسودة", "ملغاة"): errors.append(f"{where}: حالتها «{st}» — النهائي بس اللي بيتستورد"); continue
             if s.scalar(select(func.count(Invoice.id)).where(Invoice.number == num)):
                 errors.append(f"{where}: الرقم ده موجود في البرنامج — مش هيتكرر"); continue
             c = by_code.get(_s(inv.get("code"))) or by_name.get(_s(inv.get("name"))) or by_tax.get(_s(inv.get("tax")))

@@ -74,7 +74,9 @@ def _user():
         return None
     with db.session() as s:
         from sales.models import User
-        return s.get(User, uid)
+        u = s.get(User, uid)
+        if u is not None and not u.active: session.clear(); return None          # المدير وقّف الحساب
+        return u
 
 
 def _require(perm=None):
@@ -86,8 +88,7 @@ def _require(perm=None):
 
 def idle_minutes():
     """دقايق الخمول قبل الخروج الأوتوماتيك — نفس إعداد البرنامج (0 = مقفول)."""
-    try: return int(sv.get_setting("idle_logout_min", "60") or 60)
-    except ValueError: return 60
+    return sv.idle_minutes(_user())
 
 
 def _idle_check():

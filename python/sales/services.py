@@ -131,6 +131,35 @@ def new_pick(grade, v, have):
     return next((x for x in have if fold(x) == fold(v)), v)
 
 
+IDLE_DEFAULT = 120
+
+
+def idle_minutes(user=None):
+    """دقايق الخمول قبل الخروج الأوتوماتيك: اختيار المستخدم من «الملف الشخصي» الأول، وبعده إعداد البرنامج (ساعتين). 0 = مايقفلش (للمدير بس)."""
+    num = lambda v: int(v) if str(v).strip().lstrip("-").isdigit() else None
+    if user is not None:
+        m = num(get_setting(f"idle_user_{user.id}", ""))
+        if m is not None and (m > 0 or user.is_admin): return m
+        if user.is_admin: return 0
+    m = num(get_setting("idle_logout_min", "")); return IDLE_DEFAULT if m is None else m
+
+
+def set_my_idle(user, v):
+    v = str(v).strip()
+    if v and not (v.isdigit() and int(v) <= 720): raise ValueError("اختار مدة من القايمة")
+    if v == "0" and not user.is_admin: raise ValueError("«مايقفلش» للمدير بس")
+    set_settings({f"idle_user_{user.id}": v})
+    from . import audit
+    audit.log(user.username, "مدة القفل التلقائي", user.username, details="زي إعداد البرنامج" if not v else "مايقفلش" if v == "0" else v + " دقيقة")
+
+
+def still_active(uid):
+    """المدير وقّف الحساب والموظف فاتح: بيخرج في خلال نص دقيقة. السيرفر واقف = مانخرّجش حد."""
+    try:
+        with db.session() as s: return bool(s.scalar(select(func.count(User.id)).where(User.id == uid, User.active == True)))  # noqa
+    except Exception: return True
+
+
 def shift_block_msg(user, what="المراجعة") -> str:
     sh = [int(x) for x in (getattr(user, "review_shifts", "") or "").split(",") if x.strip().isdigit()]
     return (f"صلاحية {what} عندك في " + " و".join(shift_label(n) for n in sh) + " بس — دلوقتي " + shift_label(current_shift())) if sh else f"مالكش صلاحية {what}"
@@ -711,7 +740,7 @@ def import_invoices(path, user_name=""):
 
 
 INVOICE_HEAD = ["رقم الفاتورة", "التاريخ", "العميل", "الرقم الضريبي للعميل", "المخزن", "الدفع", "الحالة",
-                "الإجمالي قبل الخصم", "الخصم", "الضريبة", "الإجمالي"]
+                "الإجمالي قبل الخصم", "الخصم", "الضريبة", "الإجمالي", "العملة", "سعر الصرف"]
 LINE_HEAD = ["رقم الفاتورة", "م", "كود الصنف", "GS1", "الصنف", "المقاس", "الفرز", "اللون", "الكراتين", "الكمية م2",
              "السعر", "الخصم %", "الصافي", "الضريبة", "الإجمالي"]
 
@@ -724,7 +753,7 @@ def invoices_export_data(invoice_ids):
                               .options(selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.warehouse))
                               .order_by(Invoice.date, Invoice.id)))
         heads = [[i.number, f"{i.date:%d/%m/%Y}", i.customer.name, i.customer.tax_id, i.warehouse.name if i.warehouse else "",
-                  i.payment, i.status, i.subtotal, i.discount, i.vat, i.total] for i in invs]
+                  i.payment, i.status, i.subtotal, i.discount, i.vat, i.total, "دولار" if i.currency == "USD" else "جنيه", i.rate or 1] for i in invs]
         lines = [[i.number, l.line_no, l.code, l.gs1, l.description, l.size, l.sorting, l.color, l.boxes, l.qty,
                   l.unit_price, l.discount_pct, l.net, l.vat, l.total] for i in invs for l in i.lines]
     return heads, lines
