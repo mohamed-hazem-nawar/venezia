@@ -118,6 +118,19 @@ def grades():
     return SORTINGS + sorted({x for x in l if x and x not in SORTINGS})
 
 
+def item_kinds():
+    with db.session() as s: return sorted({x.strip() for x in s.scalars(select(Item.kind).distinct()) if x and x.strip()})
+
+
+def new_pick(grade, v, have):
+    """قيمة جديدة في قايمة الفرز/النوع: لو هي نفس واحدة موجودة بكتابة مختلفة بيرجّع الموجودة بدل ما تتكرر."""
+    v = " ".join(str(v or "").split())
+    if not v: raise ValueError("اكتب الاسم الأول")
+    if len(v) > 20: raise ValueError("الاسم طويل — 20 حرف بالكتير")
+    if grade: v = canon_sorting(v)
+    return next((x for x in have if fold(x) == fold(v)), v)
+
+
 def shift_block_msg(user, what="المراجعة") -> str:
     sh = [int(x) for x in (getattr(user, "review_shifts", "") or "").split(",") if x.strip().isdigit()]
     return (f"صلاحية {what} عندك في " + " و".join(shift_label(n) for n in sh) + " بس — دلوقتي " + shift_label(current_shift())) if sh else f"مالكش صلاحية {what}"
@@ -929,7 +942,7 @@ def stock_balances(warehouse_id=None, q="", only_nonzero=True):
                .group_by(Item.id, Item.code, Item.name, Item.size, Item.sorting, Warehouse.name)
                .order_by(Item.code, Warehouse.name))
         if warehouse_id: sel = sel.where(StockMove.warehouse_id == warehouse_id)
-        if q: sel = sel.where(Item.code.contains(q) | Item.name.contains(q) | Item.gs1.contains(q))
+        if q: sel = sel.where(db.hit(q, Item.code) | db.hit(q, Item.name) | db.hit(q, Item.gs1))
         rows = [tuple(r) for r in s.execute(sel)]
     if only_nonzero: rows = [r for r in rows if abs(r[6] or 0) > 0.0001 or abs(r[7] or 0) > 0.0001]
     return [r[:6] + (r2(r[6]), r2(r[7])) for r in rows]
@@ -943,7 +956,7 @@ def item_cost_profit(q="") -> list[dict]:
                .group_by(StockMove.item_id).subquery())
         sel = (select(Item.code, Item.name, Item.size, Item.sorting, Item.cost, Item.price, func.coalesce(bal.c.q, 0))
                .outerjoin(bal, bal.c.item_id == Item.id).where(Item.active == True).order_by(Item.code))  # noqa
-        if q: sel = sel.where(Item.code.contains(q) | Item.name.contains(q))
+        if q: sel = sel.where(db.hit(q, Item.code) | db.hit(q, Item.name))
         rows = s.execute(sel).all()
     out = []
     for code, name, size, sorting, cost, price, qty in rows:
@@ -1433,8 +1446,8 @@ def eta_documents(d1, d2, status="", kind="", q="", channel=""):
         elif status == "في الانتظار": sel = sel.where(Invoice.eta_status.in_([ETA_QUEUED, "جاري الإرسال"]))
         elif status: sel = sel.where(Invoice.eta_status == status)
         if q: sel = sel.join(Customer, Invoice.customer_id == Customer.id).where(
-            Invoice.number.contains(q) | Customer.name.contains(q) | Invoice.eta_uuid.contains(q)
-            | Customer.tax_id.contains(q) | Invoice.kind.contains(q))
+            db.hit(q, Invoice.number) | db.hit(q, Customer.name) | db.hit(q, Invoice.eta_uuid)
+            | db.hit(q, Customer.tax_id) | db.hit(q, Invoice.kind))
         return [dict(id=i.id, number=i.number, kind=i.kind, date=i.date, customer=i.customer.name, tax_id=i.customer.tax_id, total=i.total,
                      channel="export" if i.currency == "USD" else "local",
                      eta=i.eta_status, uuid=i.eta_uuid, env=i.eta_env, err=i.eta_error, sent=i.eta_sent_at,
@@ -1611,7 +1624,7 @@ def sales_statement_m2(day=None, cum_from=None, q="", channel="local"):
                .join(Permit, Permit.id == Delivery.permit_id)
                .where(*([Permit.channel == channel] if channel else []), Delivery.status.in_(delivered),
                       Delivery.date >= cum_from, Delivery.date <= day))
-        if q: sel = sel.where(Customer.name.contains(q.strip()))
+        if q: sel = sel.where(db.hit(q.strip(), Customer.name))
         for cid, name, d, sort, qty in s.execute(sel):
             srt = canon_sorting(sort)
             if srt not in SORTS: srt = "رابع"            # أي فرز غير معروف → رابع عشان ما نضيّعش المتر

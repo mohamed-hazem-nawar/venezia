@@ -138,6 +138,6 @@ def rows(d1=None, d2=None, q="", limit=5000) -> list[dict]:
         if q:
             like = f"%{q}%"
             from sqlalchemy import or_
-            st = st.where(or_(AuditLog.username.like(like), AuditLog.ip.like(like)))   # بحث باسم الموظف والـ IP بس
+            st = st.where(or_(db.hit(like, AuditLog.username), db.hit(like, AuditLog.ip)))   # بحث باسم الموظف والـ IP بس
         return [dict(id=r.id, at=r.at, user=r.username, action=r.action, target=r.target, details=r.details, result=r.result,
                      computer=r.computer, ip=r.ip) for r in s.scalars(st.limit(limit))]

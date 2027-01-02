@@ -89,11 +89,18 @@ def set_defs(entity: str, labels: list):
 def add_field(entity: str, label: str, type: str = "text", choices=None):
     defs = field_defs(entity)
     defs.append({"label": label, "type": type, "choices": choices or []})
+    _log("إضافة حقل إضافي", entity, label)
     return set_field_defs(entity, defs)
+
+
+def _log(act, entity, label):
+    from . import audit
+    audit.log(audit.CURRENT, act, label, details=ENTITIES.get(entity, entity))
 
 
 def remove_field(entity: str, label: str):
     defs = [d for d in field_defs(entity) if d["label"] != (label or "").strip()]
+    _log("حذف حقل إضافي", entity, label)
     return set_field_defs(entity, defs)
 
 

@@ -78,7 +78,7 @@ def rows(d1=None, d2=None, status="", q=""):
         if d1: st = st.where(R.date >= d1)
         if d2: st = st.where(R.date <= d2)
         if status: st = st.where(R.status == status)
-        if q: st = st.where(or_(*[c.contains(q) for c in (R.number, R.dept, R.requester, R.notes, R.done_ref)]) | R.id.in_(select(L.request_id).where(L.code.contains(q) | L.name.contains(q))))
+        if q: st = st.where(or_(*[c.contains(q) for c in (R.number, R.dept, R.requester, R.notes, R.done_ref)]) | R.id.in_(select(L.request_id).where(db.hit(q, L.code) | db.hit(q, L.name))))
         out = [_d(r) for r in s.scalars(st.order_by(R.id.desc()).limit(3000))]; by = {}
         if out:
             for x in s.scalars(select(L).where(L.request_id >= out[-1]["id"], L.request_id <= out[0]["id"]).order_by(L.id)): by.setdefault(x.request_id, []).append(_d(x))

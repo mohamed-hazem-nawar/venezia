@@ -180,6 +180,7 @@ def btn(text, kind="", slot=None):
         b.setObjectName(kind)
     # أي زرار له لون معروف ياخده، وأي زرار من غير لون ياخد الستايل الافتراضي الأنيق
     b.setStyleSheet(BTN_STYLES.get(kind, _BTN_DEFAULT))   # inline — يظهر في كل مكان حتى لو QSS مش واصل
+    b.setAutoDefault(False)          # Enter في النوافذ مايدوسش أول زرار يقابله (fit.enter هو اللي بينقل للخانة اللي بعدها وبعدها يحفظ)
     if slot: b.clicked.connect(slot)
     return b
 
@@ -187,7 +188,7 @@ def btn(text, kind="", slot=None):
 def style_button(b, kind=""):
     """يطبّق شكل الأزرار الموحّد على أي زرار اتعمل QPushButton عادي (مش عن طريق btn)."""
     if kind: b.setObjectName(kind)
-    b.setStyleSheet(BTN_STYLES.get(kind, _BTN_DEFAULT))
+    b.setStyleSheet(BTN_STYLES.get(kind, _BTN_DEFAULT)); b.setAutoDefault(False)
     return b
 
 
@@ -211,9 +212,13 @@ def warn(parent, text, ttl="تنبيه"):
     QMessageBox.warning(parent, ttl, text)
 
 
+_RISKY = ("حذف", "تحذف", "مسح", "تمسح", "تلغي", "إلغاء", "هيتلغ", "مايترجع", "مينفعش", "الغاء")
+
+
 def ask(parent, text, ttl="تأكيد") -> bool:
+    """Enter = نعم، ماعدا الحذف والإلغاء (Enter هناك = لا)."""
     m = QMessageBox(QMessageBox.Question, ttl, text, QMessageBox.Yes | QMessageBox.No, parent)
-    m.button(QMessageBox.Yes).setText("نعم"); m.button(QMessageBox.No).setText("لا")
+    m.button(QMessageBox.Yes).setText("نعم"); m.button(QMessageBox.No).setText("لا"); m.setDefaultButton(QMessageBox.No if any(x in text for x in _RISKY) else QMessageBox.Yes); m.setEscapeButton(QMessageBox.No)
     return m.exec() == QMessageBox.Yes
 
 

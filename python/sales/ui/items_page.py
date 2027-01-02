@@ -249,6 +249,13 @@ class ColFilterProxy(QSortFilterProxyModel):
         if m is not None:
             for c in cols:
                 m._filtered.discard(c); m.headerDataChanged.emit(Qt.Horizontal, c, c)
+    def setFilterFixedString(self, text):
+        """نفس البحث النصي بس أ/إ/آ = ا، ى = ي، ة = ه."""
+        import re
+        from PySide6.QtCore import QRegularExpression as X
+        cls = {**{c: "[اأإآ]" for c in "اأإآ"}, **{c: "[يى]" for c in "يى"}, **{c: "[هة]" for c in "هة"}}
+        self.setFilterRegularExpression(X("".join(cls.get(c) or re.escape(c) for c in str(text or "").strip()), X.CaseInsensitiveOption))
+
     def filterAcceptsRow(self, row, parent):
         if not super().filterAcceptsRow(row, parent): return False      # يحترم البحث النصي
         if self.col_allow:
@@ -375,11 +382,15 @@ class ItemDialog(QDialog):
         def _text(key, label):
             self.w[key] = QLineEdit(); f.addRow(label, self.w[key])
         def _num(key, label, dec):
-            sp = QDoubleSpinBox(); sp.setRange(0, 10_000_000); sp.setDecimals(dec); self.w[key] = sp; f.addRow(label, sp)
+            sp = QDoubleSpinBox(); sp.setRange(0, 10_000_000); sp.setDecimals(dec); sp.setButtonSymbols(QDoubleSpinBox.NoButtons); self.w[key] = sp; f.addRow(label, sp)
         # الترتيب زي جدول الأصناف: كود، اسم، مقاس، نوع، فرز، لون، م²/كرتونة، سعر المتر، مواصفات التسعير، GS1
         # مع أيقونة جنب كل حقل
         _text("code", "🏷️  الكود"); _text("name", "📝  الاسم"); _text("size", "📐  المقاس")
-        _text("kind", "🧱  النوع (أرضيات/حوائط/ديكور)"); _text("sorting", "⭐  الفرز (أول/ثاني/تجاري/رابع)"); _text("color", "🎨  اللون")
+        def _pick(key, label, opts, grade):
+            c = QComboBox(); c.setMinimumHeight(38); c.addItem(""); c.addItems(opts); self.w[key] = c; b = theme.btn("＋ جديد", "", lambda: self._new_pick(c, grade)); b.setAutoDefault(False)
+            h = QHBoxLayout(); h.addWidget(c, 1); h.addWidget(b); f.addRow(label, h); self._adds.append(b)
+        self._adds = []
+        _pick("kind", "🧱  النوع", sv.item_kinds(), False); _pick("sorting", "⭐  الفرز", sv.grades(), True); _text("color", "🎨  اللون")
         _num("meters_per_box", "📦  المتر المربع في الكرتونة", 3); _num("price", "💵  سعر المتر (ج.م)", 2)
         _text("pricing_spec", "📋  مواصفات التسعير"); _text("gs1", "🔖  باركود GS1")
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
@@ -396,7 +407,7 @@ class ItemDialog(QDialog):
             with db.session() as s:
                 it = s.get(Item, item_id)
                 for k, w in self.w.items():
-                    v = getattr(it, k); w.setValue(v) if isinstance(w, QDoubleSpinBox) else w.setText(v or "")
+                    v = getattr(it, k); w.setValue(v) if isinstance(w, QDoubleSpinBox) else self._set_pick(w, sv.canon_sorting(v) if k == "sorting" else v) if isinstance(w, QComboBox) else w.setText(v or "")
                 self.active.setChecked(it.active)
                 _cfw.load(self._cf, it)
         if gs1_only:                      # صفحة GS1: الـ GS1 بس اللي يتعدّل، باقي الحقول مقفولة
@@ -407,12 +418,25 @@ class ItemDialog(QDialog):
                 try: _w.setEnabled(False)
                 except Exception: pass
             self.w["gs1"].setFocus()
+        for b in self._adds: b.setVisible(not (preview or gs1_only))
         if preview:                       # معاينة: كل الحقول مقفولة للقراءة بس
             for _w in self.w.values(): _w.setEnabled(False)
             self.active.setEnabled(False)
             for _l, _w in (self._cf or {}).items():
                 try: _w.setEnabled(False)
                 except Exception: pass
+
+    def _set_pick(self, c, v):
+        v = str(v or "").strip(); i = next((i for i in range(c.count()) if sv.fold(c.itemText(i)) == sv.fold(v)), -1)
+        if i < 0: c.addItem(v); i = c.count() - 1
+        c.setCurrentIndex(i)
+
+    def _new_pick(self, c, grade):
+        from PySide6.QtWidgets import QInputDialog
+        v, ok = QInputDialog.getText(self, "إضافة فرز جديد" if grade else "إضافة نوع جديد", "الاسم (مثلاً: خامس):" if grade else "الاسم (مثلاً: سلالم):")
+        if not ok: return
+        try: self._set_pick(c, sv.new_pick(grade, v, [c.itemText(i) for i in range(c.count()) if c.itemText(i)]))
+        except ValueError as e: theme.warn(self, str(e))
 
     def save(self):
         code = self.w["code"].text().strip()
@@ -429,7 +453,7 @@ class ItemDialog(QDialog):
             it = s.get(Item, self.item_id) if self.item_id else Item(code=code)
             if not self.item_id: s.add(it)
             for k, w in self.w.items():
-                setattr(it, k, w.value() if isinstance(w, QDoubleSpinBox) else w.text().strip())
+                setattr(it, k, w.value() if isinstance(w, QDoubleSpinBox) else w.currentText().strip() if isinstance(w, QComboBox) else w.text().strip())
             it.sorting = sv.canon_sorting(it.sorting)
             it.active = self.active.isChecked()
             from . import cf_widgets as _cfw
@@ -736,17 +760,17 @@ class ItemsPage(QWidget):
             "لو سبت خانة السعر فاضية، السعر القديم بيفضل زي ما هو (مش بيتمسح).",
             "المتر = السعة المترية للكرتونة (م2).",
             "«حد الطلب (م2)»: لو رصيد الصنف قل عنه بيظهر تنبيه في الجرس (فاضي = من غير تنبيه).",
-            "الحالة: نشط أو معطل."), choices={"الحالة": ["نشط", "معطل"], "الفرز": ["أول", "ثاني", "تجاري", "رابع"]})
+            "الحالة: نشط أو معطل."), choices={"الحالة": ["نشط", "معطل"], "الفرز": sv.grades()})
 
 class ItemPicker(QDialog):
     """نافذة بحث عن صنف (تتفتح من الفاتورة). تعدد اختيار: علّم كذا صنف بالتشيك بوكس + Enter → بترجّع picked_ids.
-    وبترجّع picked (أول واحد) للتوافق مع الكود القديم. المحلي بيعرض كل الفرزات؛ التصدير أول وتاني بس + زرار لإظهار التجاري/الرابع."""
-    def __init__(self, parent=None, text="", export=False):
-        super().__init__(parent); self.setWindowTitle("اختار صنف (تقدر تعلّم كذا صنف)"); self.resize(960, 600)
+    وبترجّع picked (أول واحد) للتوافق مع الكود القديم. المحلي بيعرض كل الفرزات؛ التصدير أول وتاني بس، وlow=True = الفرز التالت والرابع والخامس لوحدهم."""
+    def __init__(self, parent=None, text="", export=False, low=False):
+        super().__init__(parent); self.low = low; self.setWindowTitle("فرز تالت ورابع وخامس (تقدر تعلّم كذا صنف)" if low else "اختار صنف (تقدر تعلّم كذا صنف)"); self.resize(960, 600)
         self.picked = None; self.picked_ids = []; self.export = export
         v = QVBoxLayout(self)
         self.q = QLineEdit(text); self.q.setPlaceholderText("اكتب جزء من الكود أو الاسم أو اللون أو المقاس..."); v.addWidget(self.q)
-        self.model = ItemsModel(load_items(True)); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        cs = EXPORT_COLS if export else COLS; self.model = ItemsModel(load_items(True, cs), cs); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         for i, w in enumerate((150, 130, 120, 80, 70, 70, 100, 80, 80, 60)): self.table.setColumnWidth(i, w)
         self.proxy.setDynamicSortFilter(False)      # مايعيدش الفلترة/الترتيب وقت التعليم بالتشيك بوكس (أسرع بكتير على آلاف الأصناف)
         # تأخير بسيط للبحث: مايفلترش إلا لما تبطّل كتابة (عشان مايهنجش)
@@ -755,12 +779,7 @@ class ItemPicker(QDialog):
         self.q.textChanged.connect(lambda *_: self._ptimer.start()); self.proxy.setFilterFixedString(text)
         self.table.doubleClicked.connect(lambda *_: self.pick())
         self.q.returnPressed.connect(self.pick)
-        # التصدير: أول وتاني بس افتراضيًا + زرار لإظهار التجاري/الرابع. المحلي: كل الفرزات
         bar = QHBoxLayout()
-        self.show_all = QCheckBox("إظهار الفرز التجاري والرابع")
-        self.show_all.setChecked(not export)                       # المحلي = كل الفرزات، التصدير = أول/تاني بس
-        self.show_all.toggled.connect(self._apply_sort_filter)
-        if export: bar.addWidget(self.show_all)                    # الزرار يبان في التصدير بس
         bar.addWidget(theme.hint("علّم الأصناف بالمربعات ودوس «إضافة المحدّدة» أو Enter — أو دوس مرتين على صنف واحد."))
         bar.addStretch()
         bar.addWidget(theme.btn("✓ إضافة المحدّدة (Enter)", "primary", self.pick))
@@ -771,14 +790,9 @@ class ItemPicker(QDialog):
         return next((i for i, (k, _) in enumerate(COLS) if k == "sorting"), 4)
 
     def _apply_sort_filter(self, *_):
-        col = self._sort_col()
-        if self.show_all.isChecked():
-            self.proxy.set_col(col, None)
-        else:                                       # أول وتاني بس
-            from .. import services as sv
-            vals = {str(r[col + 1]) for r in self.model.rows if r[col + 1]}
-            allowed = {v for v in vals if sv.canon_sorting(v) in ("أول", "ثاني")}
-            self.proxy.set_col(col, allowed)
+        if not self.export: return                  # المحلي: كل الفرزات
+        col = self._sort_col(); vals = {str(r[col + 1]) for r in self.model.rows if r[col + 1]}
+        self.proxy.set_col(col, {v for v in vals if (sv.canon_sorting(v) in ("أول", "ثاني")) != self.low})
 
     def pick(self):
         ids = list(self.model.checked_ids())          # المعلَّم بالتشيك بوكس الأول

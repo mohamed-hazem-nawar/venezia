@@ -53,8 +53,8 @@ def payments_list(d1=None, d2=None, q="", include_canceled=True) -> list[dict]:
         if not include_canceled: st = st.where(Payment.status == "مسجل")
         if q:
             like = f"%{q}%"
-            st = st.join(Customer, Payment.customer_id == Customer.id).where(or_(Payment.number.like(like), Payment.ref.like(like), Customer.name.like(like),
-                                                                                  Customer.old_code.like(like)))
+            st = st.join(Customer, Payment.customer_id == Customer.id).where(or_(db.hit(like, Payment.number), db.hit(like, Payment.ref), db.hit(like, Customer.name),
+                                                                                  db.hit(like, Customer.old_code)))
         return [dict(id=p.id, number=p.number, date=p.date, customer=p.customer.name, customer_id=p.customer_id, amount=p.amount, currency=p.currency,
                      method=p.method, ref=p.ref, bank=p.bank, due=p.due_date, notes=p.notes, status=p.status, cancel=p.cancel_reason,
                      by=p.created_by, at=p.created_at) for p in s.scalars(st.limit(5000))]

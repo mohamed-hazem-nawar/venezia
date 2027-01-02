@@ -71,7 +71,7 @@ def set_balance(eid, a=None, c=None, **k):
 
 
 def _hit(q):
-    q = (q or "").strip(); return or_(Employee.name.contains(q), Employee.code.contains(q)) if q else Employee.id > 0
+    q = (q or "").strip(); return or_(db.hit(q, Employee.name), db.hit(q, Employee.code)) if q else Employee.id > 0
 
 
 def balances(q="", year=0, limit=20000):

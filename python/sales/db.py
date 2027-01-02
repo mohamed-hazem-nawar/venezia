@@ -1,4 +1,4 @@
-import os, sys, shutil, datetime as dt
+import os, re, sys, shutil, datetime as dt
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 from .models import Base, Setting, Warehouse
@@ -166,6 +166,22 @@ def backup(dest_dir=None):
         _engine.dispose()
     shutil.copy2(db_path(), out)
     return out
+
+
+_FOLD = (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه"), ("ؤ", "و"), ("ئ", "ي"))
+
+
+def hit(q, *cols):
+    """بحث نص جوه عمود (أو أكتر) من غير ما يفرّق بين أ/إ/آ/ا وى/ي وة/ه."""
+    from sqlalchemy import func, or_
+    q = str(q or "").strip()
+    if len(q) > 1 and q[0] == q[-1] == "%": q = q[1:-1].strip()
+    for a, b in _FOLD: q = q.replace(a, b)
+    def f(c):
+        for a, b in _FOLD: c = func.replace(c, a, b)
+        return c
+    l = [(f(c) if re.search("[\u0600-\u06ff]", q) else c).contains(q, autoescape=True) for c in cols]
+    return or_(*l) if len(l) > 1 else l[0]
 
 
 def many(col, ids):

@@ -54,7 +54,7 @@ def internal_moves(wid, kind="", d1=None, d2=None, q=""):
         st = select(M, Item).join(Item, Item.id == M.item_id).where(M.warehouse_id == wid, M.kind.in_([kind] if kind else INTERNAL))
         if d1: st = st.where(M.date >= d1)
         if d2: st = st.where(M.date <= d2)
-        if q: st = st.where(Item.code.contains(q) | Item.name.contains(q) | M.ref_no.contains(q) | M.notes.contains(q))
+        if q: st = st.where(db.hit(q, Item.code) | db.hit(q, Item.name) | db.hit(q, M.ref_no) | db.hit(q, M.notes))
         return [dict(id=m.id, number=m.ref_no, date=m.date, kind=m.kind, code=i.code, name=i.name, size=i.size, sorting=i.sorting, boxes=abs(m.boxes or 0), qty=abs(m.qty or 0), notes=m.notes, user=m.created_by, out=m.kind in (OUT_CH, OUT_IN))
                 for m, i in s.execute(st.order_by(M.date.desc(), M.id.desc()).limit(3000))]
 

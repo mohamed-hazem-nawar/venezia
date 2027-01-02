@@ -203,7 +203,7 @@ def rows(section="", mode="", q="", d1=None, d2=None, restored=False, limit=5000
         if d1: st = st.where(Trash.at >= dt.datetime.combine(d1, dt.time()))
         if d2: st = st.where(Trash.at < dt.datetime.combine(d2, dt.time()) + dt.timedelta(days=1))
         if q:
-            k = f"%{q.strip()}%"; st = st.where(Trash.title.like(k) | Trash.kind.like(k) | Trash.username.like(k) | Trash.reason.like(k))
+            k = f"%{q.strip()}%"; st = st.where(db.hit(q, Trash.title) | db.hit(q, Trash.kind) | db.hit(q, Trash.username) | db.hit(q, Trash.reason))
         return [dict(id=t.id, at=t.at, at_s="قبل السلة" if t.old else f"{t.at:%Y-%m-%d %H:%M}", user=t.username, mode=t.mode, section=t.section, kind=t.kind, title=t.title,
                      reason=t.reason, note=_locked(t), can=not _locked(t), back=f"{t.restored_at:%Y-%m-%d %H:%M} — {t.restored_by}" if t.restored_at else "") for t in s.scalars(st.limit(limit))]
 

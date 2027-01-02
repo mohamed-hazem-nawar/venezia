@@ -525,7 +525,7 @@ class InvoicesPage(QWidget):
             if my is not None: sel = sel.where(Invoice.channel.in_(my))
             if a: sel = sel.where(Invoice.date >= a, Invoice.date <= b)
             if self.st.currentIndex() > 0: sel = sel.where(Invoice.status == self.st.currentText())
-            if q: sel = sel.join(Customer).where((Invoice.number.contains(q)) | (Customer.name.contains(q)))
+            if q: sel = sel.join(Customer).where((db.hit(q, Invoice.number)) | (db.hit(q, Customer.name)))
             rows = list(s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(3000)))
             data = [dict(id=i.id, number=i.number, date=i.date, customer=i.customer.name, payment=i.payment,
                          status=i.status, before=i.subtotal - i.discount, total=i.total,

@@ -28,7 +28,7 @@ def checks(state="", d1=None, d2=None, q="") -> list[dict]:
         if d1: st = st.where(Payment.due_date >= d1)
         if d2: st = st.where(Payment.due_date <= d2)
         if q:
-            like = f"%{q}%"; st = st.join(Customer).where(or_(Payment.ref.like(like), Customer.name.like(like), Payment.bank.like(like)))
+            like = f"%{q}%"; st = st.join(Customer).where(or_(db.hit(like, Payment.ref), db.hit(like, Customer.name), db.hit(like, Payment.bank)))
         out = []
         for p in s.scalars(st):
             cs = p.check_state or ("مرتد" if p.status == "ملغي" else "تحت التحصيل")
@@ -119,7 +119,7 @@ def bank_moves_list(d1=None, d2=None, bank="", q=""):
         if d1: st = st.where(BankMove.date >= d1)
         if d2: st = st.where(BankMove.date <= d2)
         if bank: st = st.where(BankMove.bank == bank)
-        if q: st = st.where(BankMove.bank.contains(q) | BankMove.ref.contains(q) | BankMove.number.contains(q))
+        if q: st = st.where(db.hit(q, BankMove.bank) | db.hit(q, BankMove.ref) | db.hit(q, BankMove.number))
         return [dict(id=m.id, number=m.number, date=f"{m.date:%d/%m/%Y}" if m.date else "", bank=m.bank, direction=m.direction, amount=_r2(m.amount),
                      account_no=m.account_no, ref=m.ref, cash=m.cash_move_number, notes=m.notes, by=m.created_by)
                 for m in s.scalars(st.limit(3000))]
@@ -262,7 +262,7 @@ def expenses_list(d1=None, d2=None, q="", category="", include_deleted=False) ->
         if category: st = st.where(Expense.category == category)
         if not include_deleted: st = st.where(Expense.deleted == False)  # noqa: E712
         if q:
-            like = f"%{q}%"; st = st.where(or_(Expense.number.like(like), Expense.category.like(like), Expense.notes.like(like), Expense.ref.like(like)))
+            like = f"%{q}%"; st = st.where(or_(db.hit(like, Expense.number), db.hit(like, Expense.category), db.hit(like, Expense.notes), db.hit(like, Expense.ref)))
         return [dict(id=e.id, number=e.number, date=e.date, category=e.category, amount=e.amount, method=e.method, ref=e.ref,
                      account=e.account, notes=e.notes, status=e.status, cancel=e.cancel_reason, by=e.created_by,
                      approved=bool(getattr(e, "approved", False)), approved_by=getattr(e, "approved_by", "") or "",
@@ -350,7 +350,7 @@ def _pay_rows(methods, d1, d2, q):
         if d1: st = st.where(Payment.date >= d1)
         if d2: st = st.where(Payment.date <= d2)
         if q:
-            like = f"%{q}%"; st = st.join(Customer).where(or_(Payment.number.like(like), Payment.ref.like(like), Customer.name.like(like)))
+            like = f"%{q}%"; st = st.join(Customer).where(or_(db.hit(like, Payment.number), db.hit(like, Payment.ref), db.hit(like, Customer.name)))
         return [dict(id=p.id, number=p.number, date=p.date, party=p.customer.name, amount=p.amount, method=p.method, ref=p.ref, bank=p.bank, notes=p.notes) for p in s.scalars(st.limit(5000))]
 
 
@@ -361,7 +361,7 @@ def cash_receipts(d1=None, d2=None, q=""):
         st = select(CashMove).where(CashMove.status == "مسجل", CashMove.direction == "وارد").order_by(CashMove.date.desc(), CashMove.id.desc())
         if d1: st = st.where(CashMove.date >= d1)
         if d2: st = st.where(CashMove.date <= d2)
-        if q: st = st.where(or_(CashMove.number.like(f"%{q}%"), CashMove.reason.like(f"%{q}%")))
+        if q: st = st.where(or_(db.hit(q, CashMove.number), db.hit(q, CashMove.reason)))
         rows += [dict(id="C" + str(m.id), number=m.number, date=m.date, party=m.reason, amount=m.amount, method="كاش", ref=m.ref, source="إضافة كاش", notes="") for m in s.scalars(st)]
     return sorted(rows, key=lambda r: r["date"], reverse=True)
 
@@ -376,13 +376,13 @@ def cash_payments(d1=None, d2=None, q=""):
         st = select(CashMove).where(CashMove.status == "مسجل", CashMove.direction == "منصرف").order_by(CashMove.date.desc())
         if d1: st = st.where(CashMove.date >= d1)
         if d2: st = st.where(CashMove.date <= d2)
-        if q: st = st.where(or_(CashMove.number.like(f"%{q}%"), CashMove.reason.like(f"%{q}%")))
+        if q: st = st.where(or_(db.hit(q, CashMove.number), db.hit(q, CashMove.reason)))
         rows += [dict(id="C" + str(m.id), number=m.number, date=m.date, party=m.reason, amount=m.amount, source="سحب/إيداع بنك", ref=m.ref, notes="") for m in s.scalars(st)]
         from .models import SupplierPayment, Supplier
         sy = select(SupplierPayment, Supplier.name).join(Supplier, SupplierPayment.supplier_id == Supplier.id).where(SupplierPayment.status == "مسجل", SupplierPayment.method == "نقدي")
         if d1: sy = sy.where(SupplierPayment.date >= d1)
         if d2: sy = sy.where(SupplierPayment.date <= d2)
-        if q: sy = sy.where(or_(SupplierPayment.number.like(f"%{q}%"), Supplier.name.like(f"%{q}%")))
+        if q: sy = sy.where(or_(db.hit(q, SupplierPayment.number), db.hit(q, Supplier.name)))
         rows += [dict(id="S" + str(y.id), number=y.number, date=y.date, party=nm, amount=y.amount, source="دفعة لمورد", ref=y.ref, notes=y.notes) for y, nm in s.execute(sy)]
     return sorted(rows, key=lambda r: r["date"], reverse=True)
 
@@ -521,8 +521,8 @@ def customer_invoice_items(d1=None, d2=None, q="", only_credit=True) -> list[dic
         if d2: st = st.where(Invoice.date <= d2)
         if q:
             like = f"%{q}%"
-            st = st.where(or_(Customer.name.like(like), InvoiceLine.code.like(like),
-                              InvoiceLine.description.like(like), Invoice.number.like(like)))
+            st = st.where(or_(db.hit(like, Customer.name), db.hit(like, InvoiceLine.code),
+                              db.hit(like, InvoiceLine.description), db.hit(like, Invoice.number)))
         out = []
         for r in s.execute(st.limit(10000)):
             cust = (r[2] or "") + (f" — {r[3]}" if r[3] else "")
@@ -547,7 +547,7 @@ def customer_withdrawals(d1=None, d2=None, q="", only_credit=True):
         if q:
             like = f"%{q.strip()}%"
             st = st.join(Customer, Invoice.customer_id == Customer.id).where(
-                or_(Invoice.number.like(like), Customer.name.like(like), Customer.tax_id.like(like)))
+                or_(db.hit(like, Invoice.number), db.hit(like, Customer.name), db.hit(like, Customer.tax_id)))
         for inv in s.scalars(st.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(5000)):
             boxes = round(sum(l.boxes or 0 for l in inv.lines), 2)
             meters = round(sum(l.qty or 0 for l in inv.lines), 2)
@@ -575,7 +575,7 @@ def sales_account_ledger(d1=None, d2=None, q="", channel=""):
         if d2: st = st.where(Invoice.date <= d2)
         if q:
             like = f"%{q}%"
-            st = st.join(Customer, Invoice.customer_id == Customer.id).where(or_(Invoice.number.like(like), Customer.name.like(like)))
+            st = st.join(Customer, Invoice.customer_id == Customer.id).where(or_(db.hit(like, Invoice.number), db.hit(like, Customer.name)))
         for inv in s.scalars(st.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(5000)):
             fx = invoice_fx(inv, rate); total = round(round(inv.total or 0, 2) * fx, 2); vat = round(round(inv.vat or 0, 2) * fx, 2)      # الدولار بيتحوّل للجنيه
             before = round((inv.subtotal or 0) - (inv.discount or 0), 2) if fx == 1 else round(total - vat, 2)
@@ -944,7 +944,7 @@ def journal_list(d1=None, d2=None, q="") -> list[dict]:
         st = select(JournalEntry).where(JournalEntry.status == "مسجل").order_by(JournalEntry.date.desc(), JournalEntry.id.desc())
         if d1: st = st.where(JournalEntry.date >= d1)
         if d2: st = st.where(JournalEntry.date <= d2)
-        if q: st = st.where(or_(JournalEntry.number.like(f"%{q}%"), JournalEntry.description.like(f"%{q}%")))
+        if q: st = st.where(or_(db.hit(q, JournalEntry.number), db.hit(q, JournalEntry.description)))
         out = []
         for je in s.scalars(st.limit(3000)):
             lines = [dict(account=l.account, sub=l.sub, debit=l.debit, credit=l.credit, notes=l.notes)
@@ -1145,7 +1145,7 @@ def assets_list(until=None, q="", category=""):
     until = until or dt.date.today()
     with db.session() as s:
         st = select(FixedAsset).where(FixedAsset.status == "مسجل").order_by(FixedAsset.purchase_date.desc(), FixedAsset.id.desc())
-        if q: st = st.where(or_(FixedAsset.number.like(f"%{q}%"), FixedAsset.name.like(f"%{q}%")))
+        if q: st = st.where(or_(db.hit(q, FixedAsset.number), db.hit(q, FixedAsset.name)))
         if category: st = st.where(FixedAsset.category == category)
         out = []
         for a in s.scalars(st.limit(5000)):
@@ -1191,7 +1191,7 @@ def audit_rows(d1=None, d2=None, action="", q="", fin_only=True, limit=1500):
         if d2: st = st.where(AuditLog.at <= dt.datetime.combine(d2, dt.time.max))
         if action: st = st.where(AuditLog.action == action)
         if q:
-            like = f"%{q}%"; st = st.where(or_(AuditLog.target.like(like), AuditLog.details.like(like), AuditLog.username.like(like)))
+            like = f"%{q}%"; st = st.where(or_(db.hit(like, AuditLog.target), db.hit(like, AuditLog.details), db.hit(like, AuditLog.username)))
         return [dict(id=a.id, at=a.at, user=a.username, action=a.action, target=a.target, details=a.details, computer=a.computer)
                 for a in s.scalars(st.limit(limit))]
 

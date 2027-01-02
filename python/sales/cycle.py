@@ -5,7 +5,7 @@ import datetime as dt
 import uuid
 from sqlalchemy import select, func, or_, update
 from sqlalchemy.orm import selectinload
-from . import db
+from . import db, services as sv
 from .models import (Setting, Customer, Item, Invoice, InvoiceLine, StockMove, Permit, PermitLine, Delivery,
                      DeliveryLine, PriceLog, ArchiveDelivery)
 from .services import r2, r3, _f, _t, calc_line, calc_totals, next_number, channel_warehouse_id, _rows, _date
@@ -217,7 +217,7 @@ def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=Non
         if released is not None: st = st.where(Permit.wh_released == released)
         if q:
             like = f"%{q.strip()}%"
-            st = st.where(or_(Permit.number.like(like), Customer.name.like(like), Customer.nickname.like(like)))
+            st = st.where(or_(db.hit(like, Permit.number), db.hit(like, Customer.name), db.hit(like, Customer.nickname)))
         rows = [_permit_row(p) for p in s.scalars(st.order_by(Permit.id.desc()))]
     if evening is not None:
         def ev(r):
@@ -420,8 +420,8 @@ def deliveries_list(d1=None, d2=None, status="", q="", statuses=None, channel="l
         if statuses: st = st.where(Delivery.status.in_(statuses))
         if q:
             like = f"%{q.strip()}%"
-            st = st.where(or_(Delivery.number.like(like), Delivery.cp_number.like(like), Permit.number.like(like),
-                              Customer.name.like(like), Delivery.car.like(like), Delivery.driver.like(like)))
+            st = st.where(or_(db.hit(like, Delivery.number), db.hit(like, Delivery.cp_number), db.hit(like, Permit.number),
+                              db.hit(like, Customer.name), db.hit(like, Delivery.car), db.hit(like, Delivery.driver)))
         return [_delivery_row(d) for d in s.scalars(st.order_by(Delivery.id.desc()))]
 
 
@@ -583,15 +583,15 @@ def items_inquiry(item_q="", d1=None, d2=None, q="", sorting="", status="", chan
               .where(Delivery.status != D_CANCEL, *([Permit.channel == channel] if channel else [])))
         if item_q:
             like = f"%{item_q.strip()}%"
-            st = st.where(or_(DeliveryLine.code.like(like), DeliveryLine.description.like(like)))
+            st = st.where(or_(db.hit(like, DeliveryLine.code), db.hit(like, DeliveryLine.description)))
         if d1: st = st.where(Delivery.date >= d1)
         if d2: st = st.where(Delivery.date <= d2)
         if sorting: st = st.where(DeliveryLine.sorting == sorting)
         if status: st = st.where(Delivery.status == status)
         if q:
             like = f"%{q.strip()}%"
-            st = st.where(or_(Customer.name.like(like), Delivery.number.like(like), Delivery.car.like(like),
-                              Delivery.cp_number.like(like), Permit.number.like(like)))
+            st = st.where(or_(db.hit(like, Customer.name), db.hit(like, Delivery.number), db.hit(like, Delivery.car),
+                              db.hit(like, Delivery.cp_number), db.hit(like, Permit.number)))
         rows = []
         for l, d, cname, pnum in s.execute(st.order_by(Delivery.id.desc(), DeliveryLine.line_no)):
             rows.append(dict(de=d.number, cp=d.cp_number, pe=pnum, customer=cname, code=l.code, name=l.description,
@@ -617,8 +617,9 @@ def item_stats():
 
 def item_filter_values():
     with db.session() as s:
-        col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
-        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting), colors=col(Item.color),
+        col = lambda c: [v for v in s.scalars(select(c).where(Item.active == True).distinct().order_by(c)) if v]          # النشط بس: الموقوف نتيجته صفر
+        raw, gr = col(Item.sorting), sv.grades()              # أول ← ثاني ← تجاري ← رابع ← خامس، مش أبجدي
+        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=[v for g in gr for v in raw if sv.canon_sorting(v) == g], colors=col(Item.color),
                     specs=col(Item.pricing_spec))
 
 
@@ -633,7 +634,7 @@ def _item_query(kind="", size="", sorting="", q="", color="", spec="", active_on
     if q:
         like = f"%{q.strip()}%"
         # بحث بالكود/الاسم/GS1/اللون/مواصفات التسعير + سعر المتر لو كتبت رقم
-        conds = [Item.code.like(like), Item.name.like(like), Item.gs1.like(like), Item.color.like(like), Item.pricing_spec.like(like)]
+        conds = [db.hit(like, Item.code), db.hit(like, Item.name), db.hit(like, Item.gs1), db.hit(like, Item.color), db.hit(like, Item.pricing_spec)]
         qq = q.strip().replace(",", "")
         try:
             pv = float(qq)
@@ -710,7 +711,7 @@ def price_log(q="", d1=None, d2=None, limit=3000):
         st = select(PriceLog)
         if q:
             like = f"%{q.strip()}%"
-            st = st.where(or_(PriceLog.code.like(like), PriceLog.name.like(like), PriceLog.user.like(like)))
+            st = st.where(or_(db.hit(like, PriceLog.code), db.hit(like, PriceLog.name), db.hit(like, PriceLog.user)))
         if d1: st = st.where(PriceLog.at >= dt.datetime.combine(d1, dt.time.min))
         if d2: st = st.where(PriceLog.at <= dt.datetime.combine(d2, dt.time.max))
         return [dict(at=l.at, code=l.code, name=l.name, old=l.old_price, new=l.new_price, diff=r2(l.new_price - l.old_price),
@@ -818,8 +819,8 @@ def archive_list(q="", d1=None, d2=None, customer="", governorate="", limit=2000
         st = select(ArchiveDelivery)
         if q:
             like = f"%{q.strip()}%"
-            st = st.where(or_(ArchiveDelivery.number.like(like), ArchiveDelivery.ref.like(like),
-                              ArchiveDelivery.customer.like(like)))
+            st = st.where(or_(db.hit(like, ArchiveDelivery.number), db.hit(like, ArchiveDelivery.ref),
+                              db.hit(like, ArchiveDelivery.customer)))
         if d1: st = st.where(ArchiveDelivery.date >= d1)
         if d2: st = st.where(ArchiveDelivery.date <= d2)
         if customer: st = st.where(ArchiveDelivery.customer == customer)
@@ -837,24 +838,25 @@ def archive_list(q="", d1=None, d2=None, customer="", governorate="", limit=2000
 
 def archive_filter_values():
     with db.session() as s:
-        col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
+        col = lambda c: [v for v in s.scalars(select(c).where(Item.active == True).distinct().order_by(c)) if v]          # النشط بس: الموقوف نتيجته صفر
         return dict(customers=col(ArchiveDelivery.customer), governorates=col(ArchiveDelivery.governorate))
 
 
 
 # ====================================================================== مكتب الأمن: بيان المنصرف اليومي
-SORT_COLS = ["أول", "ثاني", "تجاري", "رابع"]
+def sort_cols():
+    """عمود لكل فرز — وأي فرز جديد (خامس) بعموده، مش بيتجمع على «أول»."""
+    return sv.grades()
 
 
-def _sort_key(sorting: str) -> str:
-    from .services import canon_sorting
-    k = canon_sorting(sorting)
-    return k if k in SORT_COLS else "أول"
+def _sort_key(sorting: str, cols=None) -> str:
+    k = sv.canon_sorting(sorting); cols = cols or sort_cols()
+    return k if k in cols else "أول"
 
 
 def daily_dispatch(day=None, channel=None):
     """بيان المنصرف اليومي (اللي خرج من البوابة في اليوم ده) مجمّع بالمقاس والسعة (متر الكرتونة) × الفرز بالمتر"""
-    day = day or dt.date.today()
+    day = day or dt.date.today(); SORT_COLS = sort_cols()
     start = dt.datetime.combine(day, dt.time()); end = start + dt.timedelta(days=1)
     with db.session() as s:
         st = (select(DeliveryLine, Delivery).join(Delivery, DeliveryLine.delivery_id == Delivery.id).join(Permit, Delivery.permit_id == Permit.id)
@@ -864,7 +866,7 @@ def daily_dispatch(day=None, channel=None):
         for l, d in s.execute(st):
             k = (l.size or "—", round(l.m_per_box or 0, 3))
             g = groups.setdefault(k, dict(size=k[0], mpb=k[1], boxes=0, **{c: 0.0 for c in SORT_COLS}))
-            g[_sort_key(l.sorting)] += l.qty or 0; g["boxes"] += l.boxes or 0; cars.add(d.id)
+            g[_sort_key(l.sorting, SORT_COLS)] += l.qty or 0; g["boxes"] += l.boxes or 0; cars.add(d.id)
     rows = []
     for g in sorted(groups.values(), key=lambda x: (x["size"], x["mpb"])):
         g["total"] = r2(sum(g[c] for c in SORT_COLS))
@@ -872,7 +874,7 @@ def daily_dispatch(day=None, channel=None):
         g["boxes"] = r2(g["boxes"]); rows.append(g)
     tot = dict(size="الإجمالي", mpb="", boxes=r2(sum(r["boxes"] for r in rows)), total=r2(sum(r["total"] for r in rows)),
                **{c: r2(sum(r[c] for r in rows)) for c in SORT_COLS})
-    return dict(day=day, rows=rows, total=tot, deliveries=len(cars))
+    return dict(day=day, rows=rows, total=tot, deliveries=len(cars), sorts=SORT_COLS)
 
 
 # ====================================================================== واتساب للعميل عند الخروج

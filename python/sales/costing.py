@@ -354,7 +354,7 @@ def production_census(d1=None, d2=None, line="", design="") -> list[dict]:
         if d1: st = st.where(ProductionRun.date >= d1)
         if d2: st = st.where(ProductionRun.date <= d2)
         if line: st = st.where(ProductionRun.line == line)
-        if design: st = st.where(ProductionRun.design.contains(design))
+        if design: st = st.where(db.hit(design, ProductionRun.design))
         rows = []
         for p in s.scalars(st.limit(5000)):
             tot = r2(p.first + p.second + p.commercial + p.fourth)

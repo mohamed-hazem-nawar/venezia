@@ -105,7 +105,7 @@ class CustomersPage(QWidget):
             base = select(Customer).where(Customer.kind != "export")
             sel = base.order_by(Customer.name)
             if self.only.isChecked(): sel = sel.where(Customer.active == True)  # noqa
-            if q: sel = sel.where((Customer.name.contains(q)) | (Customer.tax_id.contains(q)) | (Customer.governorate.contains(q)) | (Customer.nickname.contains(q)) | (Customer.old_code == q))
+            if q: sel = sel.where((db.hit(q, Customer.name)) | (db.hit(q, Customer.tax_id)) | (db.hit(q, Customer.governorate)) | (db.hit(q, Customer.nickname)) | (Customer.old_code == q))
             objs = list(s.scalars(sel.limit(2000)))
             total = s.query(Customer).filter(Customer.kind != "export").count()
             active = s.query(Customer).filter(Customer.kind != "export", Customer.active == True).count()  # noqa

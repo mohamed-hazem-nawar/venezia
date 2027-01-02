@@ -678,3 +678,58 @@ def test_printed_tables_start_from_the_right():
     from sales.ui.print_invoice import _mirror_rows
     h = _mirror_rows(cw.document_html("تصريح", "1", [("العميل", "س"), ("فاضي", "")], ["م", "الكود"], [[1, None]]))
     assert h.index(">الكود<") < h.index(">م<") and "فاضي" not in h and "&nbsp;" in h and _mirror_rows(h) == h
+
+
+def test_enter_moves_then_saves_in_dialogs():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDoubleSpinBox, QLineEdit, QVBoxLayout
+    from sales.ui import fit, theme
+    app = QApplication.instance()
+    fl = fit._Watcher(); app.installEventFilter(fl)
+    hit = []; d = QDialog(); v = QVBoxLayout(d); a, b, c, s = QLineEdit(), QDoubleSpinBox(), QComboBox(), QLineEdit(); s.returnPressed.connect(lambda: hit.append("search"))
+    dele = theme.btn("حذف", "danger", lambda: hit.append("del")); ok = theme.btn("💾 حفظ", "primary", lambda: hit.append("save"))
+    for w in (dele, a, b, c, ok): v.addWidget(w)
+    d.show(); app.processEvents(); a.setFocus(); QTest.keyClick(a, Qt.Key_Return); assert d.focusWidget() is b and not hit
+    QTest.keyClick(b, Qt.Key_Return); assert d.focusWidget() is c; QTest.keyClick(c, Qt.Key_Return); app.processEvents(); assert hit == ["save"]
+    v.addWidget(s); s.setFocus(); QTest.keyClick(s, Qt.Key_Return); assert hit == ["save", "search"]; d.close(); app.removeEventFilter(fl)
+
+
+def test_column_filter_like_excel():
+    from sales.ui.cycle_widgets import _FilterDialog
+    d = _FilterDialog(None, "الفرز", ["رابع", "تجاري", "أول", "خامس", "ثاني", ""], None)
+    assert d._visible_values() == ["أول", "ثاني", "تجاري", "رابع", "خامس", ""] and d.result() is None
+    d.search.setText("اول"); assert d._visible_values() == ["أول"] and d.result() == {"أول"}            # بحث + موافق = الظاهر بس، والهمزة مش فارقة
+
+
+def test_new_grade_and_stock_totals():
+    from sales import cycle as cy, db, services as sv, warehouses as wh
+    from sales.models import Item
+    import datetime as dt
+    with db.session() as s: i = Item(code="GR5", name="صنف", sorting="خامس", kind="سلالم", meters_per_box=1, active=True); s.add(i); s.commit(); iid = i.id
+    assert sv.grades()[:5] == ["أول", "ثاني", "تجاري", "رابع", "خامس"] and "سلالم" in sv.item_kinds() and "خامس" in cy.daily_dispatch()["sorts"]
+    assert sv.new_pick(True, " اول ", sv.grades()) == "أول" and sv.new_pick(False, "سلالم ", sv.item_kinds()) == "سلالم"
+    with db.session() as s: from sales.models import Warehouse; w = Warehouse(name="مخزن إجماليات"); s.add(w); s.commit(); wid = w.id
+    for k in range(7): sv.add_stock_move(iid, wid, 2, 2, kind="وارد")
+    sv.add_stock_move(iid, wid, -5, -5, kind="منصرف"); t = wh.move_totals(wid)
+    assert (t["count"], t["tin"], t["tout"]) == (8, 14, 5) and len(wh.moves(wid, limit=3)) == 3 and wh.move_totals(wid, "out")["count"] == 1
+
+
+def test_leave_date_saved():
+    from sales import hr
+    import pytest
+    e = hr.save_employee({"code": "LV1", "name": "موظف", "hire_date": "2020-01-01", "leave_date": "2026-05-06"}); assert str(hr.get_employee(e)["leave_date"]) == "2026-05-06"
+    with pytest.raises(ValueError): hr.save_employee({"leave_date": "2019-01-01"}, e)
+    hr.save_employee({"leave_date": ""}, e); assert hr.get_employee(e)["leave_date"] is None
+
+
+def test_search_ignores_hamza_everywhere():
+    from sales import db, hr
+    from sales.models import Customer
+    from sales import finance as fin, services as sv
+    with db.session() as s: s.add(Customer(name="مؤسسة الإيمان للتجارة 100%", kind="")); s.commit()
+    from sqlalchemy import select
+    with db.session() as s:
+        for q in ("الايمان", "مؤسسه", "%الإيمان%", "100%"): assert s.scalar(select(Customer.id).where(db.hit(q, Customer.name, Customer.phone))), q
+        assert not s.scalar(select(Customer.id).where(db.hit("10_%", Customer.name)))
+    hr.save_employee({"code": "HZ9", "name": "أحمد مصطفى"}); assert any("HZ9" in r for r in hr.find_employees("احمد مصطفي"))

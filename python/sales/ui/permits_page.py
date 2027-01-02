@@ -100,7 +100,7 @@ class PermitEditor(Unsaved, QDialog):
         self.b_edit = theme.btn("✎ تعديل السطر", "", self.edit_row); self.b_del = theme.btn("حذف السطر", "danger", self.del_row)
         for b in (self.b_add, self.b_find, self.b_edit, self.b_del): bar.addWidget(b)
         if self.export:        # زرار مخصّص لأصناف التصدير (أول وتاني بالدولار) في تصريح التصدير
-            self.b_export_items = theme.btn("📦 أصناف التصدير (F2)", "blue", self.find_item); bar.addWidget(self.b_export_items)
+            self.b_export_items = theme.btn("📦 أصناف التصدير (F2)", "blue", self.find_item); bar.addWidget(self.b_export_items); self.b_low = theme.btn("🔍 فرز تالت ورابع وخامس", "", self.find_low); bar.addWidget(self.b_low)
         bar.addStretch(); bar.addWidget(theme.hint("اكتب عدد الكراتين والأمتار بتتحسب لوحدها (الكراتين × متر الكرتونة).")); il.addLayout(bar)
         self.t = QTableWidget(0, len(H)); self.t.setHorizontalHeaderLabels(H); self.t.setAlternatingRowColors(True)
         self.t.verticalHeader().setVisible(False); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.verticalHeader().setDefaultSectionSize(38)
@@ -283,8 +283,10 @@ class PermitEditor(Unsaved, QDialog):
         if self.cust.hasFocus() or self.cust.lineEdit().hasFocus(): self.choose_customer()
         else: self.find_item()
 
-    def find_item(self, text=""):
-        d = ItemPicker(self, text if isinstance(text, str) else "", export=self.export)
+    def find_low(self): self.find_item(low=True)
+
+    def find_item(self, text="", low=False):
+        d = ItemPicker(self, text if isinstance(text, str) else "", export=self.export, low=low)
         if not d.exec(): return
         ids = d.picked_ids or ([d.picked] if d.picked else [])
         for iid in ids:                               # ينزّل كل الأصناف المحدّدة في أسطر فاضية

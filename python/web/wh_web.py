@@ -66,10 +66,10 @@ def page(a, u):
         return C("لوحة المخزن — نظرة سريعة على الأصناف والكميات وحركة اليوم", BLUE, k, banner=[REFRESH])
     if tab in ("in", "out", "log"):
         d1, d2, dr = rng(a, 30); dirn = tab if tab != "log" else None; rows = wh.moves(w["id"], direction=dirn, d1=d1, d2=d2, q=q); sup = tab == "in" and not fin
-        tin = sum(r["boxes"] for r in rows if r["boxes"] > 0); tout = sum(-r["boxes"] for r in rows if r["boxes"] < 0)
+        T = wh.move_totals(w["id"], direction=dirn, d1=d1, d2=d2, q=q); tin, tout = T["tin"], T["tout"]
         cols = [("رقم الفاتورة", "ref_no", "b"), ("التاريخ", "date", "d"), ("المورد", "supplier", "r"), ("كود الصنف", "code", "b"), ("بيان الصنف", "name", "r"), (un, "boxes", "m"), ("سعر الوحدة", "unit_cost", "m"), ("القيمة", "value", "m"), ("المستخدم", "user", "")] if sup else \
                [("المستند", "number", "b"), ("التاريخ", "date", "d"), ("نوع الحركة", "kind", ""), ("كود الصنف", "code", "b"), ("بيان الصنف", "name", "r"), (un, "boxes", "m"), ("م²", "qty", "m"), ("البيان", "notes", "r"), ("المستخدم", "user", "")]
-        k = [("عدد الإذون", f"{len(rows):,}", INK), (f"إجمالي الوارد ({un})", m(tin), GREEN), ("إجمالي القيمة", m(sum(r["value"] for r in rows)), BLUE) if sup else (f"إجمالي المنصرف ({un})", m(tout), RED)]
+        k = [("عدد الإذون", f"{T['count']:,}", INK), (f"إجمالي الوارد ({un})", m(tin), GREEN), ("إجمالي القيمة", m(T["value"]), BLUE) if sup else (f"إجمالي المنصرف ({un})", m(tout), RED)]
         add = ed and tab != "log"; lab = "استلام إذن إضافة جديد" if tab == "in" else "إذن صرف جديد"
         f = [dict(name="item", label="الصنف", type="combo", list="items", required=True, pick=True), dict(name="boxes", label=f"الكمية ({un})", type="money"), dict(name="qty", label="المتر المربع م² (اختياري)", type="money"), dict(name="date", label="التاريخ", type="date", value=str(dt.date.today()))]
         if sup: f += [dict(name="supplier", label="المورد", ph="اسم المورد / الجهة الموردة"), dict(name="ref", label="رقم الفاتورة", ph="رقم فاتورة التوريد / إذن الإضافة"), dict(name="cost", label="سعر الوحدة (لحساب القيمة)", type="money")]

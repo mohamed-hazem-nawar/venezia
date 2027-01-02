@@ -34,7 +34,7 @@ def suppliers_list(q="", active_only=False, category=""):
         st = select(Supplier).order_by(Supplier.name)
         if active_only: st = st.where(Supplier.active == True)   # noqa
         if category: st = st.where(Supplier.category == category)
-        if q: st = st.where(or_(Supplier.name.contains(q), Supplier.phone.contains(q), Supplier.code.contains(q), Supplier.tax_id.contains(q)))
+        if q: st = st.where(or_(db.hit(q, Supplier.name), db.hit(q, Supplier.phone), db.hit(q, Supplier.code), db.hit(q, Supplier.tax_id)))
         out = []
         for sup in s.scalars(st):
             out.append(dict(id=sup.id, code=sup.code, name=sup.name, phone=sup.phone, contact=sup.contact, tax_id=sup.tax_id,
@@ -159,7 +159,7 @@ def purchases_list(d1=None, d2=None, q="", supplier_id=None, kind=""):
         if supplier_id: st = st.where(Purchase.supplier_id == supplier_id)
         if kind: st = st.where(Purchase.kind == kind)
         if q:
-            like = f"%{q}%"; st = st.join(Supplier).where(or_(Purchase.number.like(like), Purchase.ref.like(like), Supplier.name.like(like)))
+            like = f"%{q}%"; st = st.join(Supplier).where(or_(db.hit(like, Purchase.number), db.hit(like, Purchase.ref), db.hit(like, Supplier.name)))
         return [dict(id=p.id, number=p.number, date=p.date, supplier=p.supplier.name, supplier_id=p.supplier_id, ref=p.ref,
                      kind=p.kind, deal_type=p.deal_type, supplier_tax=p.supplier_tax, before_tax=p.before_tax, vat=p.vat,
                      vat_rate=p.vat_rate, wht=p.wht, wht_rate=p.wht_rate, total=p.total, items=len(p.lines), status=p.status,
@@ -207,7 +207,7 @@ def supplier_payments_list(d1=None, d2=None, q="", supplier_id=None):
         if d2: st = st.where(SupplierPayment.date <= d2)
         if supplier_id: st = st.where(SupplierPayment.supplier_id == supplier_id)
         if q:
-            like = f"%{q}%"; st = st.join(Supplier).where(or_(SupplierPayment.number.like(like), Supplier.name.like(like)))
+            like = f"%{q}%"; st = st.join(Supplier).where(or_(db.hit(like, SupplierPayment.number), db.hit(like, Supplier.name)))
         return [dict(id=y.id, number=y.number, date=y.date, supplier=y.supplier.name, supplier_id=y.supplier_id, amount=y.amount,
                      method=y.method, ref=y.ref, notes=y.notes, status=y.status, cancel=y.cancel_reason, by=y.created_by) for y in s.scalars(st.limit(5000))]
 

@@ -90,7 +90,7 @@ def run(name, d1, d2, warehouse_id=None, code=""):
             if not q: raise ValueError("اكتب كود العميل أو اسمه أو رقمه الضريبي في الخانة اللي جنب «عرض التقرير»")
             c = s.scalar(select(Customer).where(or_(Customer.old_code == q, Customer.tax_id == q, Customer.name == q)))
             if not c:
-                cs = list(s.scalars(select(Customer).where(Customer.name.contains(q)).limit(5)))
+                cs = list(s.scalars(select(Customer).where(db.hit(q, Customer.name)).limit(5)))
                 if len(cs) != 1: raise ValueError("مالقيتش العميل" if not cs else "فيه أكتر من عميل بالاسم ده: " + "، ".join(x.name for x in cs))
                 c = cs[0]
             usd = c.kind == "export"; cur = "$" if usd else "ج.م"

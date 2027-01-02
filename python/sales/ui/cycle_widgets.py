@@ -28,6 +28,18 @@ def dkey(x):
     m = re.match(r"\s*(\d{2})/(\d{2})/(\d{4})(.*)$", x or ""); return f"{m[3]}{m[2]}{m[1]}{m[4]}" if m else x
 
 
+_GRADES = {"أول": 1, "ثاني": 2, "تجاري": 3, "رابع": 4, "خامس": 5, "سادس": 6}
+
+
+def fkey(x):
+    """ترتيب قيم الفلتر: الفاضي آخر حاجة، والفرز أول ← ثاني ← تجاري ← رابع ← خامس (مش أبجدي)، والأرقام بقيمتها."""
+    t = str(x or "").strip()
+    if not t: return (9, 0, "")
+    if t in _GRADES: return (0, _GRADES[t], "")
+    try: return (1, float(t.replace(",", "")), "")
+    except ValueError: return (2, 0, dkey(t))
+
+
 def banner(title, subtitle="", buttons=(), color=None):
     f = QFrame(); f.setObjectName("banner")
     # نحط الخلفية مباشرة (مش بالاعتماد على الإعداد العام) — عشان على بعض الأجهزة الإعداد العام مابيوصلش
@@ -333,7 +345,7 @@ class _FilterDialog(QDialog):
     def __init__(self, parent, colname, values, allowed):
         super().__init__(parent)
         self.setWindowTitle("تصفية: " + colname); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(320); self.setMinimumHeight(440)
-        self._all = sorted(set(values), key=lambda x: (x == "", dkey(x))); self._desc = False
+        self._all = sorted(set(values), key=fkey); self._desc = False
         allow = set(allowed) if allowed is not None else None
         self._checked = {v: (allow is None or v in allow) for v in self._all}
         v = QVBoxLayout(self)
@@ -353,7 +365,7 @@ class _FilterDialog(QDialog):
         # زرار يمسح كل فلاتر الجدول مرة واحدة (مش العمود ده بس)
         b_clear = bb.addButton("🧹 إلغاء كل التصفية", QDialogButtonBox.ResetRole)
         theme.style_button(b_clear); b_clear.clicked.connect(self._clear_all)
-        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb); bb.button(QDialogButtonBox.Ok).setDefault(True); self.search.setFocus()          # Enter = موافق
 
     def _clear_all(self):
         t = self.parent()
@@ -361,9 +373,9 @@ class _FilterDialog(QDialog):
         self.reject()
 
     def _visible_values(self):
-        txt = self.search.text().strip()
-        vals = [v for v in self._all if (not txt or txt in (v if v != "" else "(فارغ)"))]
-        vals.sort(key=lambda x: (x == "", dkey(x)), reverse=self._desc)
+        txt = sv.fold(self.search.text())
+        vals = [v for v in self._all if (not txt or txt in sv.fold(v if v != "" else "(فارغ)"))]
+        vals.sort(key=fkey, reverse=self._desc)
         return vals
 
     def _rebuild(self, *_):
@@ -398,7 +410,8 @@ class _FilterDialog(QDialog):
 
     def result(self):
         """set القيم المسموحة، أو None لو الكل متحدد (مفيش فلتر)"""
-        chosen = {v for v in self._all if self._checked.get(v)}
+        pool = self._visible_values() if self.search.text().strip() else self._all      # زي الإكسل: بحث + موافق = الظاهر المتعلّم بس
+        chosen = {v for v in pool if self._checked.get(v)}
         return None if len(chosen) == len(self._all) else chosen
 
 

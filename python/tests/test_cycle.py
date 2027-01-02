@@ -109,7 +109,7 @@ def test_daily_dispatch_and_whatsapp(env):
     cy.sales_issue([did], "s"); cy.gate_exit([did], "gate")
     d = cy.daily_dispatch()
     assert d["deliveries"] == 1 and d["total"]["boxes"] == 10 and d["total"]["total"] > 0
-    assert sum(d["total"][k] for k in cy.SORT_COLS) == d["total"]["total"]
+    assert sum(d["total"][k] for k in cy.sort_cols()) == d["total"]["total"]
     url, phone = cy.whatsapp_link(did)
     assert phone == "201001234567" and url.startswith("https://wa.me/201001234567?text=")
     assert cy._sort_key("ثانى") == "ثاني" and cy._sort_key("تجاري") == "تجاري" and cy._sort_key("") == "أول"

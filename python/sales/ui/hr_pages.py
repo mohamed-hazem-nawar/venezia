@@ -430,6 +430,7 @@ class EmployeeDialog(QDialog):
         self.contract_end = QDateEdit(); self.contract_end.setCalendarPopup(True); self.contract_end.setDisplayFormat("dd/MM/yyyy")
         self.contract_end.setMinimumDate(QDate(2000, 1, 1)); self.contract_end.setSpecialValueText("— بدون تاريخ —")
         self.contract_end.setDate(self.contract_end.minimumDate()); f.addRow("تاريخ انتهاء العقد", self.contract_end)
+        self.leave = _opt_date(); self.leave.setSpecialValueText("— لسه في الشغل —"); f.addRow("تاريخ ترك الخدمة", self.leave)
         self.nat = QLineEdit(); f.addRow("الرقم القومي", self.nat)
         self.ins = QLineEdit(); f.addRow("الرقم التأميني", self.ins)
         self.insjob = QLineEdit(); f.addRow("الوظيفة بالتأمينات", self.insjob)
@@ -519,7 +520,7 @@ class EmployeeDialog(QDialog):
         self.code.setText(e["code"]); self.code.setReadOnly(True)
         self.name.setText(e["name"]); self.factory.setCurrentText(e["factory"] or "")
         self.form.setText(e["form_emp"]); self.sub.setText(e["sub_form_emp"]); self.job.setText(e["job"])
-        for w, k in ((self.hire, "hire_date"), (self.hire_old, "hire_date_old"), (self.insdate, "insurance_date")):
+        for w, k in ((self.hire, "hire_date"), (self.hire_old, "hire_date_old"), (self.insdate, "insurance_date"), (self.leave, "leave_date")):
             x = e.get(k); w.setDate(QDate(x.year, x.month, x.day) if x else w.minimumDate())      # الفاضي يفضل فاضي (كان بياخد النهارده في صمت)
         self.shift.setCurrentText(e["shift"] or "الوردية الأولى")
         self.contract.setCurrentText(e["contract"] or "عقد")
@@ -563,7 +564,7 @@ class EmployeeDialog(QDialog):
             data = dict(code=self.code.text().strip(), name=self.name.text().strip(),
                         factory=self.factory.currentText().strip(), form_emp=self.form.text().strip(),
                         sub_form_emp=self.sub.text().strip(), job=self.job.text().strip(),
-                        hire_date=_opt_val(self.hire), hire_date_old=_opt_val(self.hire_old), insurance_date=_opt_val(self.insdate), shift=self.shift.currentText(),
+                        hire_date=_opt_val(self.hire), hire_date_old=_opt_val(self.hire_old), insurance_date=_opt_val(self.insdate), leave_date=_opt_val(self.leave), shift=self.shift.currentText(),
                         contract=self.contract.currentText(),
                         contract_end=("" if self.contract_end.date() == self.contract_end.minimumDate()
                                       else self.contract_end.date().toString("yyyy-MM-dd")),
@@ -584,6 +585,8 @@ class EmployeeDialog(QDialog):
             if mob and (len(mob) != 11 or not mob.isdigit()):
                 self.err.setText(f"رقم الموبايل لازم يكون 11 رقم بالظبط (دخلت {len(mob)})."); return
             data["mobile"] = mob
+            gv = self.gov.currentText().strip()                 # مالهاش خانة في القاعدة — كانت بتضيع: بتتكتب في أول العنوان
+            if gv and gv not in data["address"]: data["address"] = " - ".join(x for x in (gv, data["address"]) if x)
             if self.photo_path:
                 data["photo"] = save_photo(self.photo_path, data["code"])
             self.emp_id = hr.save_employee(data, self.emp_id, getattr(self, "_seen", ""))

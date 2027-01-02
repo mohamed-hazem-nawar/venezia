@@ -2,7 +2,7 @@
 كل الحركات على StockMove (qty = متر مربع للمنتجات أو كمية عامة، boxes = كراتين/عدد). الرصيد = مجموع الكميات.
 الوارد موجب والمنصرف سالب. بيعتمد على نفس جدول الحركات اللي المبيعات بتخصم منه، فمفيش ازدواج."""
 import datetime as dt
-from sqlalchemy import select, func, or_
+from sqlalchemy import case, func, or_, select
 from . import db
 from .models import StockMove, Item, Warehouse
 
@@ -47,6 +47,26 @@ def summary(wid, low_level=10):
                 today_in=_r2(tin), today_out=_r2(abs(tout or 0)))
 
 
+def _moves_where(sel, wid, direction, d1, d2, q):
+    sel = sel.where(StockMove.warehouse_id == wid)
+    if direction == "in": sel = sel.where(or_(StockMove.qty > 0, StockMove.boxes > 0))
+    elif direction == "out": sel = sel.where(or_(StockMove.qty < 0, StockMove.boxes < 0))
+    if d1: sel = sel.where(StockMove.date >= d1)
+    if d2: sel = sel.where(StockMove.date <= d2)
+    if q: sel = sel.where(or_(db.hit(q, Item.code), db.hit(q, Item.name), db.hit(q, StockMove.notes),
+                              db.hit(q, StockMove.kind), db.hit(q, StockMove.supplier), db.hit(q, StockMove.ref_no)))
+    return sel
+
+
+def move_totals(wid, direction=None, d1=None, d2=None, q=""):
+    """إجماليات كل الحركات (مش المعروض بس — الجدول آخره 1000 سطر): count, in, out, value"""
+    b, c = func.coalesce(StockMove.boxes, 0), func.coalesce(StockMove.unit_cost, 0)
+    with db.session() as s:
+        n, i, o, v = s.execute(_moves_where(select(func.count(StockMove.id), func.sum(case((b > 0, b), else_=0)), func.sum(case((b < 0, -b), else_=0)),
+                                                   func.sum(func.abs(case((b != 0, b), else_=func.coalesce(StockMove.qty, 0))) * c)).join(Item, StockMove.item_id == Item.id), wid, direction, d1, d2, q)).one()
+    return dict(count=n or 0, tin=_r2(i), tout=_r2(o), value=_r2(v))
+
+
 def moves(wid, direction=None, d1=None, d2=None, q="", limit=1000):
     """حركات المخزن للعرض (إذون إضافة / صرف / سجل تدقيق).
     direction: 'in' وارد موجب / 'out' منصرف سالب / None الكل."""
@@ -54,15 +74,8 @@ def moves(wid, direction=None, d1=None, d2=None, q="", limit=1000):
         sel = (select(StockMove.id, StockMove.date, StockMove.kind, StockMove.qty, StockMove.boxes,
                       StockMove.notes, StockMove.created_by, StockMove.created_at,
                       Item.code, Item.name, Item.size, StockMove.supplier, StockMove.ref_no, StockMove.unit_cost)
-               .join(Item, StockMove.item_id == Item.id)
-               .where(StockMove.warehouse_id == wid)
-               .order_by(StockMove.date.desc(), StockMove.id.desc()).limit(limit))
-        if direction == "in": sel = sel.where(or_(StockMove.qty > 0, StockMove.boxes > 0))
-        elif direction == "out": sel = sel.where(or_(StockMove.qty < 0, StockMove.boxes < 0))
-        if d1: sel = sel.where(StockMove.date >= d1)
-        if d2: sel = sel.where(StockMove.date <= d2)
-        if q: sel = sel.where(or_(Item.code.contains(q), Item.name.contains(q), StockMove.notes.contains(q),
-                                  StockMove.kind.contains(q), StockMove.supplier.contains(q), StockMove.ref_no.contains(q)))
+               .join(Item, StockMove.item_id == Item.id).order_by(StockMove.date.desc(), StockMove.id.desc()).limit(limit))
+        sel = _moves_where(sel, wid, direction, d1, d2, q)
         out = []
         for r in s.execute(sel):
             boxes = _r2(r[4]); cost = _r2(r[13])
@@ -83,7 +96,7 @@ def balances(wid, q="", status=""):
                .where(StockMove.warehouse_id == wid)
                .group_by(Item.id, Item.code, Item.name, Item.size, Item.kind)
                .order_by(Item.code))
-        if q: sel = sel.where(or_(Item.code.contains(q), Item.name.contains(q)))
+        if q: sel = sel.where(or_(db.hit(q, Item.code), db.hit(q, Item.name)))
         rows = []
         for r in s.execute(sel):
             qty = _r2(r[5]); boxes = _r2(r[6])
@@ -168,7 +181,7 @@ def custody_list(q="", status=""):
     with db.session() as s:
         sel = select(Custody).order_by(Custody.date.desc(), Custody.id.desc())
         if status: sel = sel.where(Custody.status == status)
-        if q: sel = sel.where(or_(Custody.number.contains(q), Custody.recipient.contains(q), Custody.item_desc.contains(q), Custody.serial.contains(q)))
+        if q: sel = sel.where(or_(db.hit(q, Custody.number), db.hit(q, Custody.recipient), db.hit(q, Custody.item_desc), db.hit(q, Custody.serial)))
         return [dict(id=c.id, number=c.number, date=c.date, recipient=c.recipient, recipient_type=c.recipient_type,
                      role=c.role, item_desc=c.item_desc, count=c.count, status=c.status, serial=c.serial,
                      notes=c.notes, user=c.created_by) for c in s.scalars(sel)]
@@ -198,7 +211,7 @@ def equip_add(name, code="", etype="", factory="", user_name=""):
 def equip_list(q=""):
     with db.session() as s:
         sel = select(Equipment).order_by(Equipment.id.desc())
-        if q: sel = sel.where(or_(Equipment.name.contains(q), Equipment.code.contains(q), Equipment.factory.contains(q)))
+        if q: sel = sel.where(or_(db.hit(q, Equipment.name), db.hit(q, Equipment.code), db.hit(q, Equipment.factory)))
         return [dict(id=e.id, code=e.code, name=e.name, etype=e.etype, factory=e.factory,
                      state="مفعّل" if e.active else "موقوف") for e in s.scalars(sel)]
 
@@ -213,7 +226,7 @@ def spare_supplier_add(name, code="", phone="", note="", user_name=""):
 def spare_supplier_list(q=""):
     with db.session() as s:
         sel = select(SpareSupplier).order_by(SpareSupplier.id.desc())
-        if q: sel = sel.where(or_(SpareSupplier.name.contains(q), SpareSupplier.code.contains(q)))
+        if q: sel = sel.where(or_(db.hit(q, SpareSupplier.name), db.hit(q, SpareSupplier.code)))
         return [dict(id=x.id, code=x.code, name=x.name, phone=x.phone, note=x.note,
                      state="مفعّل" if x.active else "موقوف") for x in s.scalars(sel)]
 
@@ -228,7 +241,7 @@ def contractor_add(name, national_id="", phone="", job="", party="", user_name="
 def contractor_list(q=""):
     with db.session() as s:
         sel = select(Contractor).order_by(Contractor.id.desc())
-        if q: sel = sel.where(or_(Contractor.name.contains(q), Contractor.national_id.contains(q), Contractor.party.contains(q)))
+        if q: sel = sel.where(or_(db.hit(q, Contractor.name), db.hit(q, Contractor.national_id), db.hit(q, Contractor.party)))
         return [dict(id=c.id, name=c.name, national_id=c.national_id, phone=c.phone, job=c.job, party=c.party,
                      state="نشط" if c.active else "موقوف") for c in s.scalars(sel)]
 

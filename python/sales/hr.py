@@ -203,7 +203,7 @@ def directory(status=None, factory=None, search=None, limit=400):
         if search:
             x = search.strip(); like = f"%{x}%"          # رقم قصير = كود بس، عشان كود 103193 مايجيبش موظف رقمه القومي فيه نفس الأرقام
             more = ([Employee.national_id, Employee.insurance_no, Employee.phone, Employee.mobile, Employee.card_code] if len(x) >= 7 else [Employee.card_code]) if x.isdigit() else [Employee.sub_form_emp, Employee.form_emp, Employee.job]
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like), *(c.like(like) for c in more)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code), *(c.like(like) for c in more)))
         q = q.order_by(Employee.code).limit(limit)
         return s.scalars(q).all()
 
@@ -406,7 +406,7 @@ def find_employees(q, limit=30):
         like = f"%{q.strip()}%"
         return [(e.id, e.code, e.name, e.form_emp, e.sub_form_emp)
                 for e in s.scalars(select(Employee).where(
-                    or_(Employee.name.like(like), Employee.code.like(like))).order_by(Employee.code).limit(limit)).all()]
+                    or_(db.hit(like, Employee.name), db.hit(like, Employee.code))).order_by(Employee.code).limit(limit)).all()]
 
 
 # ====== المرتب والاستحقاقات (سرّي — الاستحقاقات فقط) ======
@@ -545,7 +545,7 @@ def entitlements(search=None, factory=None, limit=6000):
             q = q.where(Employee.factory == factory)
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         rows = []
         for e, sal in s.execute(q.order_by(Employee.code).limit(limit)).all():
             try:
@@ -924,7 +924,7 @@ def shifts_list(factory=None, shift=None, search=None, limit=500):
             q = q.where(Employee.shift == shift)
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         return [{"id": e.id, "code": e.code, "name": e.name, "factory": e.factory,
                  "dept": e.form_emp, "sub": e.sub_form_emp, "shift": e.shift}
                 for e in s.scalars(q.order_by(Employee.code).limit(limit)).all()]
@@ -991,7 +991,7 @@ def delays(year=None, month=None, factory=None, search=None):
             q = q.where(Employee.factory == factory)
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         rows = []
         for l, e in s.execute(q.order_by(EmployeeEffect.date.desc()).limit(500)).all():
             rows.append({"id": e.id, "effect_id": l.id, "code": e.code, "name": e.name, "dept": e.form_emp, "date": l.date,
@@ -1061,7 +1061,7 @@ def clinic_list(search=None, limit=300):
         q = select(ClinicVisit, Employee).join(Employee, Employee.id == ClinicVisit.employee_id)
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         return [{"id": v.id, "code": e.code, "name": e.name, "date": v.date, "complaint": v.complaint,
                  "diagnosis": v.diagnosis, "treatment": v.treatment, "rest": v.rest_days}
                 for v, e in s.execute(q.order_by(ClinicVisit.date.desc()).limit(limit)).all()]
@@ -1105,7 +1105,7 @@ def get_employee(emp_id):
             return None
         return {c: getattr(e, c) for c in ("id", "code", "name", "factory", "form_emp", "sub_form_emp", "job",
                 "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "insurance_date", "education", "specialty",
-                "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "contract_end", "shift", "status", "status_note", "photo", "managers_gate")}
+                "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "contract_end", "leave_date", "shift", "status", "status_note", "photo", "managers_gate")}
 
 
 def save_employee(data, emp_id=None, seen=""):
@@ -1130,8 +1130,9 @@ def save_employee(data, emp_id=None, seen=""):
             pass  # الكود اتحط فوق
         elif "code" in data:
             e.code = _s(data["code"])
-        for k in ("hire_date", "hire_date_old", "insurance_date"):
+        for k in ("hire_date", "hire_date_old", "insurance_date", "leave_date"):
             if k in data: setattr(e, k, _d(data[k]))
+        if e.leave_date and e.hire_date and e.leave_date < e.hire_date: raise ValueError("تاريخ ترك الخدمة قبل تاريخ التعيين")
         if "contract_end" in data:
             e.contract_end = _d(data["contract_end"])
         if "managers_gate" in data:
@@ -1900,7 +1901,7 @@ def shift_days(d1, d2, factory=None, shift=None, search=None, limit=5000):
             q = q.where(EmployeeShiftDay.shift == shift)
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         rows = []
         for sd, e in s.execute(q.order_by(EmployeeShiftDay.date.desc(), Employee.code).limit(limit)).all():
             rows.append({"id": sd.id, "code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
@@ -2057,7 +2058,7 @@ def shifts_matching(d1, d2, shift=None, factory=None, sub=None, emp_id=None, lim
         if factory and factory != "all":
             q = q.where(Employee.factory == factory)
         if sub:
-            q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
+            q = q.where(db.hit(sub, Employee.sub_form_emp))
         if emp_id:
             q = q.where(EmployeeShiftDay.employee_id == emp_id)
         rows = []
@@ -2081,7 +2082,7 @@ def bulk_delete_shifts(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
         if factory and factory != "all":
             q = q.where(Employee.factory == factory)
         if sub:
-            q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
+            q = q.where(db.hit(sub, Employee.sub_form_emp))
         if emp_id:
             q = q.where(EmployeeShiftDay.employee_id == emp_id)
         rows = s.scalars(q).all()
@@ -2104,7 +2105,7 @@ def count_shift_days(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
         if factory and factory != "all":
             q = q.where(Employee.factory == factory)
         if sub:
-            q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
+            q = q.where(db.hit(sub, Employee.sub_form_emp))
         if emp_id:
             q = q.where(EmployeeShiftDay.employee_id == emp_id)
         return s.scalar(q) or 0
@@ -2194,7 +2195,7 @@ def attendance_today(day, search=None):
             EmployeeEffect.date == day, EmployeeEffect.effect == "حضور")
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         return [{"id": l.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp, "shift": l.shift,
                  "log_in": l.log_in, "out_time": l.out_time} for l, e in s.execute(q.order_by(Employee.code)).all()]
 
@@ -2247,7 +2248,7 @@ def audit_log(limit=400, action=None, search=None, hr_only=True):
             q = q.where(AuditLog.action.in_(HR_ACTIONS))
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(AuditLog.target.like(like), AuditLog.username.like(like), AuditLog.details.like(like)))
+            q = q.where(or_(db.hit(like, AuditLog.target), db.hit(like, AuditLog.username), db.hit(like, AuditLog.details)))
         return [{"id": a.id, "action": a.action, "target": a.target, "detail": a.details,
                  "by": a.username, "at": a.at} for a in s.scalars(q.limit(limit)).all()]
 
@@ -2288,7 +2289,7 @@ def missing_cards(search=None, only_active=True):
             q = q.where(Employee.status == "active")
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         return [{"id": e.id, "code": e.code, "name": e.name, "factory": e.factory,
                  "dept": e.form_emp, "sub": e.sub_form_emp} for e in s.scalars(q.order_by(Employee.code)).all()]
 
@@ -2330,7 +2331,7 @@ def leave_reconciles(year=None, search=None, limit=400):
             q = q.where(LeaveReconcile.year == year)
         if search:
             like = f"%{search.strip()}%"
-            q = q.where(or_(LeaveReconcile.emp_name.like(like), LeaveReconcile.emp_code.like(like)))
+            q = q.where(or_(db.hit(like, LeaveReconcile.emp_name), db.hit(like, LeaveReconcile.emp_code)))
         return [{"id": r.id, "code": r.emp_code, "name": r.emp_name, "dept": r.dept, "year": r.year,
                  "annual": r.annual, "casual": r.casual, "note": r.note, "by": r.by_user, "at": r.created_at}
                 for r in s.scalars(q.limit(limit)).all()]
@@ -2713,7 +2714,7 @@ def employees_in_scope(scope, value="", only_active=True):
         elif scope == "dept" and v:
             q = q.where(Employee.form_emp == v)
         elif scope == "sub" and v:
-            q = q.where(Employee.sub_form_emp.like(f"%{v}%"))
+            q = q.where(db.hit(v, Employee.sub_form_emp))
         elif scope == "code" and v:
             q = q.where(Employee.code == v)
         elif scope == "codes" and v:
@@ -2725,7 +2726,7 @@ def employees_in_scope(scope, value="", only_active=True):
             q = q.where(Employee.id == int(v))
         elif scope == "search" and v:
             like = f"%{v}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         return [r[0] for r in s.execute(q).all()]
 
 
@@ -3175,7 +3176,7 @@ def income_rows(search=None, factory=None, limit=4000):
             q = q.where(Employee.factory == factory)
         if search:
             like = "%" + search.strip() + "%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+            q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
         emps = s.scalars(q.order_by(Employee.code).limit(limit)).all()
         ids = [e.id for e in emps]
         vals = {}
@@ -3558,8 +3559,8 @@ def cashbox_receipts(search=None, limit=1000):
         q = select(CashboxReceipt)
         if search:
             like = "%" + search.strip() + "%"
-            q = q.where(or_(CashboxReceipt.name.like(like), CashboxReceipt.code.like(like),
-                            CashboxReceipt.reason.like(like)))
+            q = q.where(or_(db.hit(like, CashboxReceipt.name), db.hit(like, CashboxReceipt.code),
+                            db.hit(like, CashboxReceipt.reason)))
         rows = []
         for r in s.scalars(q.order_by(CashboxReceipt.created_at.desc()).limit(limit)).all():
             rows.append({"id": r.id, "code": r.code, "name": r.name, "dept": r.dept,
@@ -3765,7 +3766,7 @@ def payroll_rows(year, month, q="", factory="all", view="active"):
         if factory and factory != "all":
             stmt = stmt.where(Employee.factory == factory)
         if ql:
-            stmt = stmt.where((Employee.code.contains(ql)) | (Employee.name.contains(ql)))
+            stmt = stmt.where((db.hit(ql, Employee.code)) | (db.hit(ql, Employee.name)))
         stmt = stmt.order_by(Employee.code)
         out = []
         for pe, e in s.execute(stmt).all():
@@ -4001,7 +4002,7 @@ def penalty_rows(kind, year, month, q="", factory="all"):
             qy = qy.where(Employee.factory == factory)
         term = (q or "").strip()
         if term:
-            qy = qy.where(or_(Employee.code.contains(term), Employee.name.contains(term)))
+            qy = qy.where(or_(db.hit(term, Employee.code), db.hit(term, Employee.name)))
         for pe, e in s.execute(qy.order_by(PenaltyEntry.date, Employee.code)).all():
             out.append({"id": pe.id, "code": e.code, "name": e.name, "dept": e.factory or "",
                         "reason": pe.reason, "date": pe.date, "value": pe.value, "location": pe.location})
@@ -4030,7 +4031,7 @@ def penalty_aggregate(year, month, q="", factory="all"):
             qy = qy.where(Employee.factory == factory)
         term = (q or "").strip()
         if term:
-            qy = qy.where(or_(Employee.code.contains(term), Employee.name.contains(term)))
+            qy = qy.where(or_(db.hit(term, Employee.code), db.hit(term, Employee.name)))
         for pe, e in s.execute(qy).all():
             d = agg.setdefault(e.id, {"code": e.code, "name": e.name, "dept": e.factory or "",
                                       "jaza": 0.0, "rub": 0.0, "insiraf": 0.0, "days": 0.0,
@@ -4599,7 +4600,7 @@ def tamayoz_rows(year, month, q="", factory="all", view="active"):
         if factory and factory != "all":
             stmt = stmt.where(Employee.factory == factory)
         if ql:
-            stmt = stmt.where((Employee.code.contains(ql)) | (Employee.name.contains(ql)))
+            stmt = stmt.where((db.hit(ql, Employee.code)) | (db.hit(ql, Employee.name)))
         out = []
         for te, e in s.execute(stmt.order_by(Employee.code)).all():
             row = {"id": te.id, "eid": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,

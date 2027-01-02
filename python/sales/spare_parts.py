@@ -37,7 +37,7 @@ def parts_list(q="", active_only=True) -> list[dict]:
                .group_by(SparePartMove.part_id).subquery())
         st = select(SparePart, func.coalesce(bal.c.mv, 0)).outerjoin(bal, bal.c.part_id == SparePart.id).order_by(SparePart.code, SparePart.id)
         if active_only: st = st.where(SparePart.active == True)  # noqa
-        if q: st = st.where(or_(SparePart.code.contains(q), SparePart.name.contains(q), SparePart.category.contains(q)))
+        if q: st = st.where(or_(db.hit(q, SparePart.code), db.hit(q, SparePart.name), db.hit(q, SparePart.category)))
         out = []
         for p, mv in s.execute(st):
             out.append(dict(id=p.id, code=p.code, name=p.name, unit=p.unit, category=p.category, location=p.location,

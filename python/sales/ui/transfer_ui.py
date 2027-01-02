@@ -226,7 +226,7 @@ class WarehouseTransferPage(QWidget):
         q = self.q.text().strip()
         with db.session() as s:
             sel = select(StockMove, Item, Warehouse.name).join(Item, Item.id == StockMove.item_id).join(Warehouse, Warehouse.id == StockMove.warehouse_id).where(StockMove.kind.in_(["تحويل صادر", "تحويل وارد"]))
-            if q: sel = sel.where(Item.code.contains(q) | Item.name.contains(q) | Warehouse.name.contains(q) | StockMove.notes.contains(q))
+            if q: sel = sel.where(db.hit(q, Item.code) | db.hit(q, Item.name) | db.hit(q, Warehouse.name) | db.hit(q, StockMove.notes))
             rows = [dict(id=m.id, date=m.date, code=i.code, name=i.name, w=w, k=m.kind, q=abs(m.qty or 0), b=abs(m.boxes or 0), nt=m.notes, u=m.created_by) for m, i, w in s.execute(sel.order_by(StockMove.id.desc()).limit(300))]
         cw.fill(self.t, rows, [("date", "d"), ("code", "b"), ("name", "r"), ("w", ""), ("k", ""), ("q", "m"), ("b", "m"), ("nt", "r"), ("u", "")])
         n = sum(r["status"] == tr.WAIT for r in tr.log()); self.b_req.setText(f"📋 طلبات التحويل ({n})" if n else "📋 طلبات التحويل")

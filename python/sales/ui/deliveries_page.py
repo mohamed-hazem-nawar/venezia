@@ -213,7 +213,7 @@ class WarehousePage(QWidget):
                     ("بانتظار الخروج من البوابة", st["wait"], "#B45309"), ("خرجت النهارده", sum(1 for r in today if r["exit_at"]), theme.GREEN),
                     ("كراتين النهارده", sum(r["boxes"] for r in today), "#1D4ED8"), ("أمتار النهارده م2", sum(r["meters"] for r in today), theme.PRIMARY)])
         self.tabs.setTabText(0, f"تصاريح جاهزة للصرف ({len(ready)})")
-        self.sum.setText(f"{len(rows)} إذن — {sum(r['boxes'] for r in rows if r['status'] != cy.D_CANCEL):,.0f} كرتونة")
+        self.sum.setText(f"{sum(r['status'] != cy.D_CANCEL for r in rows)} إذن" + (f" (+ {k} ملغي)" if (k := sum(r['status'] == cy.D_CANCEL for r in rows)) else "") + f" — {sum(r['boxes'] for r in rows if r['status'] != cy.D_CANCEL):,.0f} كرتونة")
 
     def issue(self):
         pid = cw.current_id(self.t1)
@@ -596,7 +596,7 @@ class DailyDispatchDialog(QDialog):
             h.addWidget(theme.btn(txt, "", lambda _=False, x=dd: self.d.setDate(QDate.currentDate().addDays(x))))
         v.addLayout(h)
         self.info = theme.hint(""); v.addWidget(self.info)
-        self.t = cw.table(["المقاس", "السعة (م2/كرتونة)", "الكراتين"] + [f"فرز {c} (م2)" for c in cy.SORT_COLS] + ["الإجمالي (م2)"],
+        self.t = cw.table(["المقاس", "السعة (م2/كرتونة)", "الكراتين"] + [f"فرز {c} (م2)" for c in cy.sort_cols()] + ["الإجمالي (م2)"],
                           (140, 150, 100, 120, 120, 130, 120, 140))
         v.addWidget(self.t, 1)
         h = QHBoxLayout(); h.addWidget(theme.btn("🖨 طباعة A4", "primary", self.print_)); h.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "بيان المنصرف اليومي")))
@@ -606,7 +606,7 @@ class DailyDispatchDialog(QDialog):
         self.data = cy.daily_dispatch(self.d.date().toPython(), self.channel)
         rows = self.data["rows"] + ([self.data["total"]] if self.data["rows"] else [])
         f2 = lambda k: (lambda r: f"{r[k]:,.2f}" if r[k] else "—")
-        cols = [("size", "b"), ("mpb", ""), (lambda r: f"{r['boxes']:,.0f}", "")] + [(f2(c), "") for c in cy.SORT_COLS] + [(f2("total"), "b")]
+        cols = [("size", "b"), ("mpb", ""), (lambda r: f"{r['boxes']:,.0f}", "")] + [(f2(c), "") for c in self.data["sorts"]] + [(f2("total"), "b")]
         cw.fill(self.t, [dict(r, id=i) for i, r in enumerate(rows)], cols)
         if self.data["rows"]:
             for c in range(self.t.columnCount()):
@@ -616,13 +616,13 @@ class DailyDispatchDialog(QDialog):
                           if self.data["rows"] else "مفيش حاجة خرجت في اليوم ده")
 
     def print_(self):
-        rows = [[r["size"], r["mpb"], f"{r['boxes']:,.0f}"] + [f"{r[c]:,.2f}" if r[c] else "" for c in cy.SORT_COLS] + [f"{r['total']:,.2f}"]
+        rows = [[r["size"], r["mpb"], f"{r['boxes']:,.0f}"] + [f"{r[c]:,.2f}" if r[c] else "" for c in self.data["sorts"]] + [f"{r['total']:,.2f}"]
                 for r in self.data["rows"]]
         tot = self.data["total"]
-        rows.append(["الإجمالي", "", f"{tot['boxes']:,.0f}"] + [f"{tot[c]:,.2f}" for c in cy.SORT_COLS] + [f"{tot['total']:,.2f}"])
+        rows.append(["الإجمالي", "", f"{tot['boxes']:,.0f}"] + [f"{tot[c]:,.2f}" for c in self.data["sorts"]] + [f"{tot['total']:,.2f}"])
         h = cw.document_html("بيان المنصرف اليومي بمكتب الأمن", f"{self.data['day']:%d/%m/%Y}",
                              [("التاريخ", f"{self.data['day']:%d/%m/%Y}"), ("عدد الإذون", str(self.data["deliveries"]))],
-                             ["المقاس", "السعة", "الكراتين"] + [f"فرز {c}" for c in cy.SORT_COLS] + ["الإجمالي م2"], rows, [],
+                             ["المقاس", "السعة", "الكراتين"] + [f"فرز {c}" for c in self.data["sorts"]] + ["الإجمالي م2"], rows, [],
                              ("مسئول الأمن", "مدير الأمن", "المخازن"))
         tt.print_html(self, "بيان المنصرف اليومي", h, landscape=False)
 

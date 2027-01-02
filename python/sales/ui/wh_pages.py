@@ -128,13 +128,14 @@ class _MovesTab(QWidget):
         d1 = self.dr.d1.date().toPython(); d2 = self.dr.d2.date().toPython()
         rows = wh.moves(self.w["id"], direction=self.direction, d1=d1, d2=d2, q=self.q.text().strip())
         cw.fill(self.t, rows, self._cols)
-        tin = sum(r["boxes"] for r in rows if r["boxes"] > 0); tout = sum(-r["boxes"] for r in rows if r["boxes"] < 0)
+        T = wh.move_totals(self.w["id"], direction=self.direction, d1=d1, d2=d2, q=self.q.text().strip()); tin, tout = T["tin"], T["tout"]
+        cnt = f"{T['count']:,}" + (f" (ظاهر آخر {len(rows):,})" if T["count"] > len(rows) else "")
         if self.supplied:
-            self.k.set([("عدد الإذون", len(rows), theme.PRIMARY),
+            self.k.set([("عدد الإذون", cnt, theme.PRIMARY),
                         (f"إجمالي الوارد ({self.w['unit']})", float(tin), GREEN),
-                        ("إجمالي القيمة", float(sum(r.get("value", 0) for r in rows)), BLUE)])
+                        ("إجمالي القيمة", float(T["value"]), BLUE)])
         else:
-            self.k.set([("عدد الإذون", len(rows), theme.PRIMARY),
+            self.k.set([("عدد الإذون", cnt, theme.PRIMARY),
                         (f"إجمالي الوارد ({self.w['unit']})", float(tin), GREEN),
                         (f"إجمالي المنصرف ({self.w['unit']})", float(tout), RED)])
 
@@ -149,10 +150,10 @@ class _BalancesTab(QWidget):
                                theme.btn("📥 استيراد رصيد أول المدة", "", self.import_opening),
                                theme.btn("⬇ نموذج Excel", "", self.template),
                                theme.btn("📋 تسجيل جرد فعلي", "primary", self.stocktake)], TEAL))
-        self.k = cw.Kpis(4); v.addWidget(self.k)
+        self.k = cw.Kpis(5); v.addWidget(self.k)
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالكود أو الاسم"); self.q.textChanged.connect(self.reload); bar.addWidget(self.q, 1)
-        self.st = QComboBox(); self.st.addItems(["كل الحالات", "متوفر", "منخفض", "نافد"]); self.st.currentTextChanged.connect(self.reload); bar.addWidget(self.st)
+        self.st = QComboBox(); self.st.addItems(["كل الحالات", "متوفر", "منخفض", "نافد", "سالب"]); self.st.currentTextChanged.connect(self.reload); bar.addWidget(self.st)
         v.addLayout(bar)
         self.t = cw.table(["كود الصنف", "اسم الصنف", "المقاس", "المجموعة", self.w["unit"], "م²", "الحالة"],
                           (100, 260, 110, 150, 100, 100, 90), multi=True); v.addWidget(self.t, 1)
@@ -167,7 +168,7 @@ class _BalancesTab(QWidget):
         self.k.set([("إجمالي الأصناف", len(rows), BLUE),
                     (f"إجمالي الكميات ({self.w['unit']})", float(sum(r["boxes"] for r in rows)), GREEN),
                     ("أصناف منخفضة", sum(1 for r in rows if r["state"] == "منخفض"), AMBER),
-                    ("أصناف نافدة", sum(1 for r in rows if r["state"] == "نافد"), RED)])
+                    ("أصناف نافدة", sum(1 for r in rows if r["state"] == "نافد"), RED), ("أصناف بالسالب", sum(1 for r in rows if r["state"] == "سالب"), RED)])
 
     def stocktake(self):
         if StocktakeDialog(self.user, self.w, self).exec(): self.reload()

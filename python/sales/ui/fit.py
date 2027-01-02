@@ -7,7 +7,7 @@
 from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, SIGNAL, SLOT
 from PySide6.QtWidgets import (QApplication, QScrollArea, QFrame, QWidget, QTableView, QHeaderView, QDialog, QVBoxLayout,
                                QHBoxLayout, QComboBox, QAbstractSpinBox, QDialogButtonBox, QPushButton, QMessageBox, QFileDialog,
-                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QAbstractItemView)
+                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QAbstractItemView, QTableWidget)
 
 MIN_COL, MAX_COL, SAMPLE = 64, 340, 60
 
@@ -196,6 +196,43 @@ def fit_dialog(d):
 
 
 # ------------------------------------------------------------------ المراقب العام
+_SAVE = ("حفظ", "تسجيل", "متابعة", "تأكيد", "تطبيق")
+
+
+def _in_table(w):
+    while w is not None:
+        if isinstance(w, QAbstractItemView): return True
+        w = w.parentWidget()
+    return False
+
+
+def enter(o):
+    """Enter في أي نافذة (طلب المستخدم 1-1-2027): بينقل للخانة اللي بعدها، وفي آخر خانة بيحفظ.
+    المستندات اللي فيها جدول أصناف: بينقل بس ومابيحفظش. خانات البحث والباركود ليها شغلها فبتتساب. True = اتعامل معاه."""
+    d = o.window()
+    if not isinstance(d, QDialog) or isinstance(d, (QMessageBox, QFileDialog, QInputDialog)) or _in_table(o): return False
+    w = o.parentWidget() if isinstance(o, QLineEdit) and isinstance(o.parentWidget(), (QComboBox, QAbstractSpinBox)) else o
+    if isinstance(w, QLineEdit) and w.receivers(SIGNAL("returnPressed()")): return False
+    btn = [b for b in d.findChildren(QPushButton) if b.isVisible() and b.isEnabled()]
+    if any(b.isDefault() for b in btn): return False
+    l, n = [], d.nextInFocusChain()
+    while n is not None and n is not d and len(l) < 500:
+        if isinstance(n, (QLineEdit, QAbstractSpinBox, QComboBox)) and not isinstance(n.parentWidget(), (QComboBox, QAbstractSpinBox)) and n.isVisible() and n.isEnabled() \
+                and n.focusPolicy() & Qt.TabFocus and not (hasattr(n, "isReadOnly") and n.isReadOnly()) and not _in_table(n): l.append(n)
+        n = n.nextInFocusChain()
+    if w not in l: return False
+    if isinstance(w, QAbstractSpinBox): w.interpretText()
+    i = l.index(w) + 1
+    if i < len(l):
+        l[i].setFocus(Qt.TabFocusReason)
+        if hasattr(l[i], "selectAll"): l[i].selectAll()
+        return True
+    if any(t.isVisible() for t in d.findChildren(QTableWidget)): return True
+    b = next((b for k in ("primary", "green") for b in btn if b.objectName() == k and any(x in b.text() for x in _SAVE)), None)
+    if b is not None: b.setFocus(); QTimer.singleShot(0, b, b.click)          # بعد ما الضغطة تخلص: الحفظ ممكن يقفل النافذة
+    return True
+
+
 class _Watcher(QObject):
     def eventFilter(self, o, ev):
         k = ev.type()
@@ -206,6 +243,8 @@ class _Watcher(QObject):
             elif isinstance(o, QDialog):
                 try: fit_dialog(o)
                 except Exception: pass
+        elif k == QEvent.Type.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(o, (QLineEdit, QAbstractSpinBox, QComboBox)):
+            return enter(o)
         elif k == QEvent.Type.Resize:
             if isinstance(o, QTableView) and getattr(o, "_fit_on", False): _later(o)
         elif k == QEvent.Type.Wheel:                             # العجلة فوق قايمة/رقم/تاريخ تحرّك الصفحة، ماتغيّرش القيمة بالغلط
