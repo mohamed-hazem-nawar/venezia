@@ -212,7 +212,7 @@ class EmployeeDirectoryPage(QWidget):
         self.t.doubleClicked.connect(lambda *_: self.edit())
         v.addLayout(cw.view_tools(self, self.t, "الموارد البشرية", export=False))
         v.addWidget(self.t, 1)
-        self._load_factories(); self.reload()
+        self._load_factories(); self.reload(); self._new = True
         for r in self.radios.values():
             r.toggled.connect(lambda on: on and self.reload())
 
@@ -296,9 +296,8 @@ class EmployeeDirectoryPage(QWidget):
         self.k.set([("إجمالي الموظفين", s["total"], COLOR), ("على رأس العمل", s["active"], theme.GREEN),
                     ("موقوف مؤقتًا", s["temp"], "#D97706"), ("موقوف نهائي", s["final"], "#DC2626"),
                     ("محفوظ صورهم بالشبكة", s["photos"], "#0891B2"), ("بوابة المديرين", s["gate"], "#7C3AED")])
-        self.t.setRowCount(0)
-        for e in self.rows:
-            i = self.t.rowCount(); self.t.insertRow(i)
+        self.t._lazy = None; self.t.setUpdatesEnabled(False); self.t.setRowCount(0); self.t.setRowCount(len(self.rows))
+        for i, e in enumerate(self.rows):
             # نقطة الحالة
             dot = _cell("●")
             dot.setForeground(QColor(ST_COLOR.get(e.status, "#334155")))
@@ -322,7 +321,8 @@ class EmployeeDirectoryPage(QWidget):
             self.t.setItem(i, 16, _cell(e.marital))
             self.t.setItem(i, 17, _cell(e.box_no))
             self.t.setItem(i, 18, _cell(e.address))
-            # أزرار العمليات داخل الصف
+        def ops_of(i):                                                             # أزرار العمليات داخل الصف (للصفوف الظاهرة بس)
+            e = self.rows[i]
             ops = QWidget(); hl = QHBoxLayout(ops); hl.setContentsMargins(2, 2, 2, 2); hl.setSpacing(4)
             hl.addWidget(theme.btn("✏️ تعديل", "", lambda _=0, eid=e.id: self._edit_id(eid)))
             hl.addWidget(theme.btn("🔄 نقل", "", lambda _=0, eid=e.id, ef=e.factory, ed=e.form_emp, en=e.name: self._transfer(eid, ef, ed, en)))
@@ -331,8 +331,8 @@ class EmployeeDirectoryPage(QWidget):
                 hl.addWidget(theme.btn("⏸ إيقاف", "", lambda _=0, eid=e.id: self._set_id(eid, "suspended_temp")))
             else:
                 hl.addWidget(theme.btn("▶ استعاد", "green", lambda _=0, eid=e.id: self._set_id(eid, "active")))
-            hl.addStretch()
-            self.t.setCellWidget(i, 19, ops)
+            hl.addStretch(); return ops
+        cw.lazy_cells(self.t, 19, ops_of); self.t.setUpdatesEnabled(True)
         from . import cf_widgets as _cfw
         from ..models import Employee as _Emp
         _cfw.fill_grid(self.t, "employee", _Emp, [getattr(e, "id", None) for e in self.rows], 20, has_actions=True)
@@ -391,7 +391,9 @@ class EmployeeDirectoryPage(QWidget):
         except Exception as ex:
             theme.info(self, f"تعذّر الاستيراد:\n{ex}", "خطأ")
 
-    def refresh(self): self.reload()
+    def refresh(self):
+        if self._new: self._new = False; return                                    # لسه متحمّلة حالاً — كانت بتتحمّل مرتين
+        self.reload()
 
 
 # ====================================================================== تسجيل / تعديل موظف

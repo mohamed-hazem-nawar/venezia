@@ -964,6 +964,9 @@ def rename_warehouse(wid, name, user_name=""):
     audit.log(user_name, "تغيير اسم مخزن", old, name)
 
 
+def r4(x): return round(float(x or 0), 4)
+
+
 def post_stocktake(warehouse_id, counts, user_name="", date=None, by_boxes=False):
     """ترحيل الجرد: counts = {item_id: counted_qty}. بيعمل حركة تسوية بفرق (الفعلي − الدفتري) لكل صنف اختلف.
     بيرجّع عدد الأصناف اللي اتسوّت وإجمالي الفرق."""
@@ -986,11 +989,11 @@ def post_stocktake(warehouse_id, counts, user_name="", date=None, by_boxes=False
                 q = counted * mpb if mpb > 0 else bq * counted / bb if bb > 0 else 0
                 s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=r3(q - bq), boxes=diff, kind="تسوية جرد", notes=f"جرد بالكرتونة: الفعلي {counted:,g} − الدفتري {bb:,g}", created_by=user_name))
                 n += 1; total_diff += diff; continue
-            book = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))))
-            diff = r2(counted - book)
+            book = r4(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))))      # 4 خانات: التقريب لخانتين كان بيسيب كسر بالسالب
+            diff = r4(counted - book)
             if abs(diff) < 0.0001: continue
             mpb = float(s.scalar(select(Item.meters_per_box).where(Item.id == int(iid))) or 0)       # الكراتين بتتظبط مع المتر
-            bdiff = r2(counted / mpb - _stock_of(s, iid, warehouse_id)[1]) if mpb > 0 else 0
+            bdiff = r4(counted / mpb - _stock_of(s, iid, warehouse_id)[1]) if mpb > 0 else 0
             s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=diff, boxes=bdiff,
                             kind="تسوية جرد", notes=f"جرد: الفعلي {counted:,.2f} − الدفتري {book:,.2f}", created_by=user_name))
             n += 1; total_diff += diff

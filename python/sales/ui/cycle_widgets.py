@@ -580,7 +580,7 @@ def status_cell(status):
 
 def fill(t, rows, cols, id_key="id"):
     """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم (لحد 3 كسور) / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
-    t._data = rows                                             # الصفوف نفسها: أزرار المعاينة/التعديل/المسح بتعرف منها السجل
+    t._lazy = None; t._data = rows                             # الصفوف نفسها: أزرار المعاينة/التعديل/المسح بتعرف منها السجل
     t.setSortingEnabled(False); t._colfilters = {}; t.setRowCount(0); t.setRowCount(len(rows))   # الصفر الأول بيمسح أزرار الإجراءات القديمة + تصفير الفلاتر
     for r, row in enumerate(rows):
         for c, (key, kind) in enumerate(cols):
@@ -782,6 +782,31 @@ def action_buttons(actions):
     h.addStretch(); return w
 
 
+LAZY = 150            # فوق العدد ده أزرار الصفوف بتتبني للصفوف الظاهرة بس (1,100 موظف كانوا بيوقفوا البرنامج نص دقيقة)
+
+
+def lazy_cells(t, col, build):
+    """build(r) → ودجت الخانة. بتتبني أول ما الصف يبان (سكرول / تصفية / تكبير)."""
+    t._lazy = dict(col=col, build=build, done=set())
+    if not getattr(t, "_lazy_wired", False):
+        t._lazy_wired = True
+        from PySide6.QtCore import QTimer
+        t._lazy_tm = QTimer(t); t._lazy_tm.setSingleShot(True); t._lazy_tm.setInterval(0); t._lazy_tm.timeout.connect(lambda: fill_visible(t))
+        t.verticalScrollBar().valueChanged.connect(lambda *_: t._lazy_tm.start()); t.verticalScrollBar().rangeChanged.connect(lambda *_: t._lazy_tm.start())
+    fill_visible(t); t._lazy_tm.start()
+
+
+def fill_visible(t):
+    z = getattr(t, "_lazy", None)
+    if not z or not t.rowCount(): return
+    a = max(t.rowAt(0), 0); h = max(t.viewport().height(), 400); r = a; y = 0
+    while r < t.rowCount() and y < h + 200:
+        if not t.isRowHidden(r):
+            y += t.rowHeight(r)
+            if r not in z["done"]: z["done"].add(r); t.setCellWidget(r, z["col"], z["build"](r))
+        r += 1
+
+
 def add_actions(t, rows, make, id_key="id"):
     """بيحط عمود الإجراءات (آخر عمود) لكل صف؛ make(row) بترجع قايمة action_buttons"""
     col = t.columnCount() - 1
@@ -796,16 +821,19 @@ def add_actions(t, rows, make, id_key="id"):
     if rec is not None: base = make; make = lambda row: rec.augment(row, base(row))
     if rows: t.setColumnWidth(col, max(124, 38 * len([a for a in make(rows[0]) if a[1] is not None]) + 16))
     t._open_fns = {}
-    for r, row in enumerate(rows):
-        acts = make(row)
-        t.setCellWidget(r, col, action_buttons(acts))
-        ofn = None                                   # دبل-كليك يفتح التعديل (أو المعاينة لو مفيش تعديل)
+    def build(r):
+        acts = make(rows[r]); ofn = None             # دبل-كليك يفتح التعديل (أو المعاينة لو مفيش تعديل)
         for kind, fn in acts:
             if fn is None: continue
             k = kind if isinstance(kind, str) else None
             if k == "edit": ofn = fn; break
             if k == "view" and ofn is None: ofn = fn
         if ofn: t._open_fns[r] = ofn
+        return action_buttons(acts)
+    if len(rows) > LAZY: lazy_cells(t, col, build)
+    else:
+        t._lazy = None
+        for r in range(len(rows)): t.setCellWidget(r, col, build(r))
     if not getattr(t, "_dbl_wired", False):
         t._dbl_wired = True
         t.cellDoubleClicked.connect(lambda r, c, tt=t: (tt._open_fns.get(r) or (lambda: None))())

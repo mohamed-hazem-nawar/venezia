@@ -110,6 +110,7 @@ def fill_grid(table, entity, model, ids, base_cols, has_actions=False):
         # عمود الإجراءات هو آخر عمود أصلي (base_cols-1) — نقله لآخر الجدول والأعمدة الإضافية قبله
         act = base_cols - 1
         new_act = total - 1
+        if getattr(table, "_lazy", None) and table._lazy["col"] == act: table._lazy["col"] = new_act
         # العناوين: data | defs | إجراءات
         table.setHorizontalHeaderLabels(hdrs[:act] + defs + [hdrs[act]])
         for r, rid in enumerate(ids):

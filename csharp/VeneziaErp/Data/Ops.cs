@@ -86,14 +86,14 @@ public static partial class Fin
         {
             var w = new W().And("m.warehouse_id=@w", ("w", wid)).Like(q, "i.code", "i.name"); using var s = new Sess();
             var l = Rs(s, "id:i code name size group qty:n boxes:n", "SELECT i.id,i.code,i.name,i.size,i.kind,SUM(m.qty),SUM(m.boxes) FROM stock_moves m JOIN items i ON i.id=m.item_id" + w.Sql + " GROUP BY i.id,i.code,i.name,i.size,i.kind ORDER BY i.code", w.Ps);
-            foreach (var r in l) { double b = R(r.D("boxes")), y = R(r.D("qty")); r["boxes"] = b; r["qty"] = y; r["state"] = b < -.001 || y < -.001 ? "سالب" : Math.Abs(b) < .001 && Math.Abs(y) < .001 ? "نافد" : (b != 0 ? b : y) <= 10 ? "منخفض" : "متوفر"; } return st == "" ? l : l.Where(r => r.S("state") == st).ToList();
+            foreach (var r in l) { double b = R4(r.D("boxes")), y = R4(r.D("qty")); if (Math.Abs(b) < .001 && Math.Abs(y) < .0101) b = y = 0; r["boxes"] = b; r["qty"] = y; /* كسر التقريب القديم مش رصيد سالب */ r["state"] = b < -.001 || y < -.001 ? "سالب" : Math.Abs(b) < .001 && Math.Abs(y) < .001 ? "نافد" : (b != 0 ? b : y) <= 10 ? "منخفض" : "متوفر"; } return st == "" ? l : l.Where(r => r.S("state") == st).ToList();
         }
         public static (double Open, double In, double Out, double Bal, List<Row> Rows) BinCard(long item, long wid, DateOnly? d1, DateOnly? d2)
         {
             using var s = new Sess(); double ob = 0, oq = 0; if (d1 != null) { var o = s.All("SELECT COALESCE(SUM(boxes),0),COALESCE(SUM(qty),0) FROM stock_moves WHERE warehouse_id=@w AND item_id=@i AND date<@d", r => (r.Dbl(0), r.Dbl(1)), ("w", wid), ("i", item), ("d", d1))[0]; ob = o.Item1; oq = o.Item2; }
-            var w = new W().And("warehouse_id=@w", ("w", wid)).And("item_id=@i", ("i", item)).From("date", d1).To("date", d2); var l = Rs(s, "id:i date:d kind source b:n q:n user", "SELECT id,date,kind,notes,boxes,qty,created_by FROM stock_moves" + w.Sql + " ORDER BY date,id", w.Ps); double rb = R(ob), rq = R(oq), tin = 0, tout = 0;
-            foreach (var r in l) { double b = r.D("b"), q = r.D("q"); rb = R(rb + b); rq = R(rq + q); if (b >= 0) tin += b; else tout -= b; r["number"] = r.S("id"); r["vin"] = b >= 0 ? R(b) : 0.0; r["vout"] = b < 0 ? R(-b) : 0.0; r["qvin"] = q > 0 ? R(q) : 0.0; r["qvout"] = q < 0 ? R(-q) : 0.0; r["running"] = rb; r["running_qty"] = rq; }
-            return (R(ob), R(tin), R(tout), R(ob + tin - tout), l);
+            var w = new W().And("warehouse_id=@w", ("w", wid)).And("item_id=@i", ("i", item)).From("date", d1).To("date", d2); var l = Rs(s, "id:i date:d kind source b:n q:n user", "SELECT id,date,kind,notes,boxes,qty,created_by FROM stock_moves" + w.Sql + " ORDER BY date,id", w.Ps); double rb = R4(ob), rq = R4(oq), tin = 0, tout = 0;
+            foreach (var r in l) { double b = r.D("b"), q = r.D("q"); rb = R4(rb + b); rq = R4(rq + q); if (b >= 0) tin += b; else tout -= b; r["number"] = r.S("id"); r["vin"] = b >= 0 ? R4(b) : 0.0; r["vout"] = b < 0 ? R4(-b) : 0.0; r["qvin"] = q > 0 ? R4(q) : 0.0; r["qvout"] = q < 0 ? R4(-q) : 0.0; r["running"] = rb; r["running_qty"] = rq; }
+            return (R4(ob), R4(tin), R4(tout), R4(ob + tin - tout), l);
         }
         public static List<Row> Groups(long wid, string q)
         {
@@ -171,21 +171,21 @@ public static partial class Fin
         /// <summary>جرد فعلي لصنف واحد: تسوية بالفرق (post_stocktake). في المخازن غير الإنتاج التام الكمية = العدد.</summary>
         public static string Stocktake(long item, long wid, double actual, bool boxes, string user)
         {
-            Pos(actual, "الرصيد الفعلي"); var c = BinCard(item, wid, null, null); double rq = R(c.Rows.Count > 0 ? c.Rows[^1].D("running_qty") : 0); bool only; using (var s = new Sess()) only = CountsOnly(s, wid);
+            Pos(actual, "الرصيد الفعلي"); var c = BinCard(item, wid, null, null); double rq = R4(c.Rows.Count > 0 ? c.Rows[^1].D("running_qty") : 0); bool only; using (var s = new Sess()) only = CountsOnly(s, wid);
             if (only)        // العدد والكمية يتظبطوا سوا على الفعلي
             {
                 double bk = c.Bal != 0 ? c.Bal : rq; if (Math.Abs(actual - bk) < .0001) return "الرصيد مطابق — مفيش تسوية";
-                using var s = new Sess(true); s.Insert("stock_moves", ("date", Today), ("item_id", item), ("warehouse_id", wid), ("qty", R(actual - rq)), ("boxes", R(actual - c.Bal)), ("kind", "تسوية جرد"), ("invoice_id", null), ("notes", $"جرد فعلي: كان {bk:0.##} وبقى {actual:0.##}"), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0)); s.Commit(); return $"اتعملت تسوية بالفرق {actual - bk:+0.##;-0.##} ✓";
+                using var s = new Sess(true); s.Insert("stock_moves", ("date", Today), ("item_id", item), ("warehouse_id", wid), ("qty", R4(actual - rq)), ("boxes", R4(actual - c.Bal)), ("kind", "تسوية جرد"), ("invoice_id", null), ("notes", $"جرد فعلي: كان {bk:0.##} وبقى {actual:0.##}"), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0)); s.Commit(); return $"اتعملت تسوية بالفرق {actual - bk:+0.##;-0.##} ✓";
             }
-            double now = boxes ? c.Bal : R(c.Rows.Count > 0 ? c.Rows[^1].D("running_qty") : 0), d = R(actual - now); if (Math.Abs(d) < .001) return "الرصيد مطابق — مفيش تسوية";
+            double now = boxes ? c.Bal : R4(c.Rows.Count > 0 ? c.Rows[^1].D("running_qty") : 0), d = R4(actual - now); if (Math.Abs(d) < .001) return "الرصيد مطابق — مفيش تسوية";
             if (boxes)       // الكراتين اتظبطت → المتر معاها
             {
-                using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), qd = mpb > 0 ? R(actual * mpb - StockOf(s, item, wid).Q) : 0;
+                using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), qd = mpb > 0 ? R4(R4(actual * mpb) - StockOf(s, item, wid).Q) : 0;
                 Ins(s, Today, item, wid, qd, d, "تسوية جرد", $"جرد فعلي: كان {now:0.##} وبقى {actual:0.##} كرتونة", user); s.Commit(); return $"اتعملت تسوية بالفرق {d:+0.##;-0.##} كرتونة{(qd != 0 ? $" و{qd:+0.##;-0.##} م²" : "")} ✓";
             }
             if (!boxes)      // المتر اتظبط → الكراتين معاه
             {
-                using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), bd = mpb > 0 ? R(actual / mpb - StockOf(s, item, wid).B) : 0;
+                using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), bd = mpb > 0 ? R4(R4(actual / mpb) - StockOf(s, item, wid).B) : 0;
                 Ins(s, Today, item, wid, d, bd, "تسوية جرد", $"جرد فعلي: كان {now:0.##} وبقى {actual:0.##}", user); s.Commit(); return $"اتعملت تسوية بالفرق {d:+0.##;-0.##} م²{(bd != 0 ? $" و{bd:+0.##;-0.##} كرتونة" : "")} ✓";
             }
             AddMove(item, wid, boxes ? 0 : d, boxes ? d : 0, "تسوية جرد", Today, $"جرد فعلي: كان {now:0.##} وبقى {actual:0.##}", user); return $"اتعملت تسوية بالفرق {d:+0.##;-0.##} ✓";
