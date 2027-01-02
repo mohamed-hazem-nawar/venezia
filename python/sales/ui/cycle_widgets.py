@@ -577,7 +577,7 @@ def status_cell(status):
 
 
 def fill(t, rows, cols, id_key="id"):
-    """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
+    """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم (لحد 3 كسور) / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
     t._data = rows                                             # الصفوف نفسها: أزرار المعاينة/التعديل/المسح بتعرف منها السجل
     t.setSortingEnabled(False); t._colfilters = {}; t.setRowCount(0); t.setRowCount(len(rows))   # الصفر الأول بيمسح أزرار الإجراءات القديمة + تصفير الفلاتر
     for r, row in enumerate(rows):
@@ -585,7 +585,7 @@ def fill(t, rows, cols, id_key="id"):
             v = key(row) if callable(key) else row.get(key)
             if kind == "s": it = status_cell(v or "")
             elif kind == "m": it = cell(f"{v or 0:,.2f}")
-            elif kind == "n": it = cell(f"{v or 0:,.2f}".rstrip("0").rstrip(".") if v else "0")
+            elif kind == "n": it = cell(f"{v or 0:,.3f}".rstrip("0").rstrip(".") if v else "0")      # 1.625 كانت بتبان 1.62
             elif kind == "d": it = cell(f"{v:%d/%m/%Y}" if v else "")
             elif kind == "t": it = cell(f"{v:%d/%m/%Y  %H:%M}" if v else "")
             elif kind == "r": it = cell(v, Qt.AlignVCenter | Qt.AlignRight)

@@ -503,7 +503,7 @@ class SalesStatementPage(QWidget):
             d = dict(n=i, customer=x["customer"], prior=x["prior"], today_total=x["today_total"], cum_total=x["cum_total"])
             for s in S: d[f"t_{s}"] = x["today"][s]; d[f"c_{s}"] = x["cum"][s]
             rows.append(d)
-        cols = [("n", "b"), ("customer", "r"), ("prior", "m")] + [(f"t_{s}", "m") for s in S] + [("today_total", "m")] + [(f"c_{s}", "m") for s in S] + [("cum_total", "m")]
+        cols = [("n", "b"), ("customer", "r"), ("prior", "n")] + [(f"t_{s}", "n") for s in S] + [("today_total", "n")] + [(f"c_{s}", "n") for s in S] + [("cum_total", "n")]
         cw.fill(self.t, rows, cols)
         tt_ = r["totals"]
         self.k.set([(f"إجمالي اليوم (م²)", float(tt_["today_total"]), "#0D9488"),

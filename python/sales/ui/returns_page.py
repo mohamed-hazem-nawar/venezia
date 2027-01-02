@@ -7,7 +7,7 @@ from .. import db, services as sv
 from ..models import Invoice
 from . import theme
 from .invoices_page import InvoicesPage
-from .print_invoice import print_invoice
+from .print_invoice import show_invoice
 
 
 class ReturnDialog(QDialog):
@@ -115,7 +115,7 @@ class ReturnsPage(InvoicesPage):
                 except ValueError as e: theme.warn(self, str(e))
                 self.reload()
         else:
-            try: theme.info(self, "اتحفظ الـ PDF في:\n" + print_invoice(i), "تم")
+            try: show_invoice(self, i)
             except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
 

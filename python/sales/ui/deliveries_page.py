@@ -335,14 +335,14 @@ class SecurityPage(QWidget):
 # ====================================================================== مراجعة إذون التسليم
 class ReviewPage(QWidget):
     """المراجعة في المالية (خطوة 9): مطابقة إذن التسليم والفاتورة بعد خروج العربية — اعتماد / رجوع للمبيعات / إلغاء الفاتورة / إشعار"""
-    CHANNEL = "local"; TITLE = "مراجعة إذون تسليم المبيعات آجل"
+    INV_SCREEN = "فواتير المبيعات المحلية"; CHANNEL = "local"; TITLE = "مراجعة إذون تسليم المبيعات آجل"
     VIEWS = [("بانتظار المراجعة", "out"), ("مرتجع للمبيعات للتعديل", "fix"), ("معتمد — مستني الفاتورة النهائية", "approved"), ("اتفوترت ✓", "done"), ("الكل", "all")]
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_review = sv.has_perm(user, "delivery_review"); self.can_inv = sv.can(user, "invoice_issue")
         v = cw.page_layout(self)
         self.b_issue = theme.btn("📄 إصدار الفاتورة النهائية للمعتمد", "primary", self.issue) if self.can_inv else None
-        v.addWidget(cw.banner(self.TITLE, "بعد خروج العربية من الأمن: طابق إذن التسليم والفاتورة على الورق — اعتمد (الإذن يتعتمد للفوترة، والفاتورة النهائية خطوة بعدها في «فواتير المبيعات المحلية») أو رجّعها للمبيعات تتعدّل",
+        v.addWidget(cw.banner(self.TITLE, f"بعد خروج العربية من الأمن: طابق إذن التسليم والفاتورة على الورق — اعتمد (الإذن يتعتمد للفوترة، والفاتورة النهائية خطوة بعدها في «{self.INV_SCREEN}») أو رجّعها للمبيعات تتعدّل",
                               [self.b_issue, theme.btn("تحديث", "", self.reload)], color="#312E81"))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث برقم إذن التسليم / المخزن / التصريح / العميل / الفاتورة…", self.reload); b.addWidget(self.q, 1)
@@ -423,10 +423,10 @@ class ReviewPage(QWidget):
         warn = ("⚠ الفاتورة مختلفة عن المنصرف من المخزن في:\n" + "\n".join(f"• {r['number']} / {r['invoice']}: الإذن {r['total']:,.2f} — الفاتورة {r['inv_total']:,.2f}" for r in df[:8]) + "\n\n") if df else ""
         mg = 0 if self.user.is_admin else len({q["delivery_id"] for q in qr.of(ids) if q["mgr"] == ""})
         if mg: warn += f"🔔 {mg} إذن كميته اتعدّلت: فاتورته هتستنى موافقة المدير كمان.\n\n"
-        if not theme.ask(self, warn + f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالإذن بيتعتمد للفوترة، وبعدها تطلّع الفاتورة النهائية من «فواتير المبيعات المحلية» (خطوة الفاتورة النهائية)."): return
+        if not theme.ask(self, warn + f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالإذن بيتعتمد للفوترة، وبعدها تطلّع الفاتورة النهائية من «{self.INV_SCREEN}» (خطوة الفاتورة النهائية)."): return
         try: n = cy.review_approve(ids, self.user.username, is_admin=self.user.is_admin)
         except ValueError as e: theme.warn(self, str(e)); return
-        theme.info(self, f"اتعتمد {n} إذن للفوترة ✓ — روح «فواتير المبيعات المحلية» تطلّع الفاتورة النهائية.", "تم"); self.reload()
+        theme.info(self, f"اتعتمد {n} إذن للفوترة ✓ — روح «{self.INV_SCREEN}» تطلّع الفاتورة النهائية.", "تم"); self.reload()
 
     def approve(self): self._approve(cw.selected_ids(self.t))
 
@@ -468,8 +468,8 @@ class ReviewPage(QWidget):
     def print_inv(self):
         r = self._row()
         if not r or not r["invoice_id"]: theme.info(self, "اختار إذن عليه فاتورة"); return
-        from .print_invoice import print_invoice
-        try: print_invoice(r["invoice_id"])
+        from .print_invoice import show_invoice
+        try: show_invoice(self, r["invoice_id"])
         except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
     def issue(self):
@@ -497,7 +497,7 @@ def issue_invoices(parent, user, channel="local"):
 
 
 class CashReviewPage(ReviewPage):
-    CHANNEL = "cash"; TITLE = "مراجعة وفوترة إذون التسليم النقدي"
+    INV_SCREEN = "فواتير المبيعات النقدي"; CHANNEL = "cash"; TITLE = "مراجعة وفوترة إذون التسليم النقدي"
 
 
 # ====================================================================== المبيعات: إذن التسليم + الفاتورة (خطوة 6)
@@ -551,12 +551,12 @@ class SalesIssuePage(QWidget):
             self.sum.setText("مفيش إذون في التبويب ده دلوقتي — أول ما المخزن يعمل إذن صرف إنتاج تام هيظهر هنا تلقائياً.")
 
     def _print_both(self, ids):
-        from .print_invoice import print_invoice
+        from .print_invoice import show_invoice
         for did in ids:
             print_delivery(self, did)
             d = cy.get_delivery(did)
             if d and d.invoice_id:
-                try: print_invoice(d.invoice_id)
+                try: show_invoice(self, d.invoice_id)
                 except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF للفاتورة: {e}")
 
     def issue(self):
@@ -690,8 +690,8 @@ class ExportReviewPage(ReviewPage):
 
     def _print(self, iid):
         if not iid: return
-        from .print_invoice import print_invoice
-        try: print_invoice(iid)
+        from .print_invoice import show_invoice
+        try: show_invoice(self, iid)
         except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
     def inspect(self):

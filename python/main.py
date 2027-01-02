@@ -62,6 +62,9 @@ def main():
 
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
+    from PySide6.QtCore import QStandardPaths
+    try: os.chdir(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation) or os.path.expanduser("~"))     # نافذة الحفظ كانت بتفتح على Program Files
+    except OSError: pass
     from sales.ui import single
     if not single.first(sys.argv): return 0             # فيه نسخة مفتوحة: اتقال لها تظهر
     if not open_database(): return 0

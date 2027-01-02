@@ -238,9 +238,9 @@ def _f(v):
 
 # أسماء الأعمدة المقبولة (الملف الجديد + الملف القديم)
 ITEM_COLS = {
-    "code": ("كود الصنف", "كود"), "gs1": ("باركود GS1", "GS1"), "name": ("اسم الصنف", "الاسم"), "size": ("المقاس",),
+    "code": ("كود الصنف", "كود", "الكود"), "gs1": ("باركود GS1", "GS1"), "name": ("اسم الصنف", "الاسم"), "size": ("المقاس",),
     "category": ("الفئة العامة",), "kind": ("النوع", "التصنيف"), "sorting": ("الفرز",), "pricing_spec": ("مواصفات التسعير",),
-    "color": ("اللون",), "tiles": ("البلاطات",), "meters": ("المتر", "السعه المترية", "السعة المترية"), "price": ("السعر", "السعر (ج.م)"), "price_usd": ("السعر بالدولار", "سعر التصدير ($)", "السعر ($)"),
+    "color": ("اللون",), "tiles": ("البلاطات",), "meters": ("المتر", "السعه المترية", "السعة المترية", "م²/كرتونة", "م/كرتونة"), "price": ("السعر", "السعر (ج.م)", "سعر المتر"), "price_usd": ("السعر بالدولار", "سعر التصدير ($)", "السعر ($)"),
     "min_stock": ("حد الطلب (م2)", "حد الطلب", "الحد الأدنى"), "status": ("الحالة",), "added": ("تاريخ الإضافة",),
 }
 
@@ -284,6 +284,15 @@ def delete_items(ids):
     return deleted, skipped
 
 
+def log_price(s, it, new, method):
+    """أي تغيير سعر (شاشة الصنف أو الاستيراد) بيتكتب في «سجل تغيير الأسعار» زي شاشة الأسعار."""
+    from . import audit
+    from .models import PriceLog
+    old, new = r2(it.price or 0), r2(new or 0)
+    if it.id and abs(old - new) >= 0.005:
+        s.add(PriceLog(batch=dt.datetime.now().strftime("%Y%m%d%H%M%S"), item_id=it.id, code=it.code, name=it.name, old_price=old, new_price=new, method=method, user=audit.CURRENT or ""))
+
+
 def import_items(path, apply=True):
     """بيستورد/بيحدّث الأصناف من Excel (على أساس الكود). apply=False: معاينة من غير حفظ."""
     from .table_reader import is_bad_number
@@ -315,6 +324,7 @@ def import_items(path, apply=True):
                 if apply:
                     for k, v in vals.items():
                         if k == "active" and not _t(pick(row, "status")) or not v and k != "active": continue   # خانة فاضية أو عمود مش في الملف: ما نمسحش الموجود
+                        if k == "price": log_price(s, o, v, "استيراد Excel")
                         setattr(o, k, v)
             else:
                 new += 1
@@ -1664,12 +1674,12 @@ def sales_statement_m2(day=None, cum_from=None, q="", channel="local"):
     for cid, r in rows.items():
         tt = sum(r["today"].values()); ct = sum(r["cum"].values())
         out.append(dict(customer=r["customer"],
-                        prior=r2(ct - tt),
-                        today={k: r2(r["today"][k]) for k in SORTS}, today_total=r2(tt),
-                        cum={k: r2(r["cum"][k]) for k in SORTS}, cum_total=r2(ct)))
+                        prior=r3(ct - tt),
+                        today={k: r3(r["today"][k]) for k in SORTS}, today_total=r3(tt),
+                        cum={k: r3(r["cum"][k]) for k in SORTS}, cum_total=r3(ct)))
     out.sort(key=lambda x: -x["cum_total"])
-    tot = dict(today={k: r2(sum(rr["today"][k] for rr in rows.values())) for k in SORTS},
-               cum={k: r2(sum(rr["cum"][k] for rr in rows.values())) for k in SORTS})
-    tot["today_total"] = r2(sum(tot["today"].values())); tot["cum_total"] = r2(sum(tot["cum"].values()))
-    tot["prior"] = r2(tot["cum_total"] - tot["today_total"])
+    tot = dict(today={k: r3(sum(rr["today"][k] for rr in rows.values())) for k in SORTS},
+               cum={k: r3(sum(rr["cum"][k] for rr in rows.values())) for k in SORTS})
+    tot["today_total"] = r3(sum(tot["today"].values())); tot["cum_total"] = r3(sum(tot["cum"].values()))
+    tot["prior"] = r3(tot["cum_total"] - tot["today_total"])
     return dict(rows=out, totals=tot, sorts=SORTS, day=day, cum_from=cum_from)

@@ -86,7 +86,9 @@ def _print_doc_wm(printer, body_html, watermark=True, stamp=True, margin=18, fon
 def _grid(view):
     """بيقرا الجدول زي ما هو ظاهر (بعد البحث والفلترة والترتيب)"""
     m = view.model(); cols = [c for c in range(m.columnCount()) if not view.isColumnHidden(c)]
-    head = [str(m.headerData(c, Qt.Horizontal) or "") for c in cols]
+    from ..records import clean_head
+    name = {c: clean_head(m.headerData(c, Qt.Horizontal)) for c in cols}; cols = [c for c in cols if name[c] not in ("العمليات", "إجراءات", "الإجراءات") and (name[c] or c != getattr(view, "_act_col", -1))]
+    head = [name[c] for c in cols]                             # من غير علامة الفلتر ولا عمود الأزرار — عشان الملف يرجع يستورد
     rows = [[m.index(r, c).data(Qt.DisplayRole) for c in cols] for r in range(m.rowCount())]
     return head, rows
 
@@ -329,16 +331,17 @@ def save_pdf_to(path, body_html, landscape=False, watermark=True, stamp=True, op
     return path
 
 
-def print_html(parent, title, body_html, landscape=False, watermark=True, stamp=True):
+def print_html(parent, title, body_html, landscape=False, watermark=True, stamp=True, margin=18, font=None, pdf=None):
     """معاينة قبل الطباعة + زرار «حفظ PDF وفتحه» (يفتح في عارض PDF منفصل زي الويب)"""
     pr = QPrinter(QPrinter.HighResolution); pr.setPageSize(QPageSize(QPageSize.A4))
     pr.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait); pr.setDocName(title)
     dlg = QPrintPreviewDialog(pr, parent); dlg.setWindowTitle(f"طباعة — {title}"); dlg.resize(1100, 800)
     dlg.setLayoutDirection(Qt.LeftToRight)
-    dlg.paintRequested.connect(lambda p: _print_doc_wm(p, body_html, watermark, stamp))
+    dlg.paintRequested.connect(lambda p: _print_doc_wm(p, body_html, watermark, stamp, margin, font))
     # زرار PDF واضح تحت الحوار (مش بس في شريط الأدوات — عشان يبان ويشتغل عند الكل)
     def _save_pdf():
         try:
+            if pdf: pdf(); return
             save_pdf_and_open(parent, title, body_html, landscape, watermark, stamp)
         except Exception as e:
             theme.warn(parent, f"تعذّر حفظ الـ PDF:\n{e}")

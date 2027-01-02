@@ -282,6 +282,13 @@ def default_pdf_path(inv_id, packing=False):
     return os.path.join(d, (f"{num}-Packing" if packing else num).replace("/", "-") + ".pdf")
 
 
+def show_invoice(parent, inv_id, packing=False):
+    """معاينة جوه البرنامج زي باقي المطبوعات (كانت بتفتح المتصفح فوق البرنامج) — وفيها زرار «حفظ PDF»."""
+    from . import table_tools as _tt
+    with db.session() as s: num = getattr(s.get(Invoice, inv_id), "number", "")
+    _tt.print_html(parent, ("بيان تعبئة " if packing else "فاتورة ") + num, invoice_html(inv_id, packing), margin=18, font=QFont("Tahoma", 9), pdf=lambda: print_invoice(inv_id, True, packing))
+
+
 def print_invoice(inv_id, open_after=True, packing=False):
     p = save_pdf(inv_id, default_pdf_path(inv_id, packing), packing)
     if open_after: QDesktopServices.openUrl(QUrl.fromLocalFile(p))

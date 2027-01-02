@@ -113,6 +113,10 @@ class Actions:
         if isinstance(t, QTableWidget):
             ch = [r for r in range(t.rowCount()) if t.item(r, 0) and t.item(r, 0).data(Qt.CheckStateRole) is not None and t.item(r, 0).checkState() == Qt.Checked]
             if len(ch) == 1: return ch[0]
+        elif hasattr(t.model(), "mapFromSource") and hasattr(t.model().sourceModel(), "checked"):      # دليل الأصناف: المتعلّم بالمربع
+            src = t.model().sourceModel(); ch = [r for r, x in enumerate(src.rows) if x[0] in src.checked] if src.checked else []
+            ch = [r for r in (t.model().mapFromSource(src.index(r, 0)).row() for r in ch) if r >= 0]
+            if len(ch) == 1: return ch[0]
         sel = t.selectionModel().selectedIndexes() if t.selectionModel() else []
         return t.currentIndex().row() if t.currentIndex().isValid() and (not sel or t.currentIndex() in sel) else (sel[0].row() if sel else -1)
 
@@ -138,7 +142,7 @@ class Actions:
 
     def pick(self):
         r = self.row()
-        if r < 0 or r >= self.t.model().rowCount(): theme.info(self.page, "اختار سطر من الجدول الأول."); return None
+        if r < 0 or r >= self.t.model().rowCount(): theme.info(self.page, "علّم سطر واحد بالمربع (أو دوس عليه) وبعدين الزرار."); return None
         return r
 
     # ---- الصلاحية

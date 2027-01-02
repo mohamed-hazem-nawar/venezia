@@ -95,7 +95,7 @@ class PermitEditor(Unsaved, QDialog):
 
         itf, il = theme.card(); ih = QHBoxLayout(); self.items_title = theme.h2("الأصناف"); ih.addWidget(self.items_title); ih.addStretch()
         self.scan = QLineEdit(); self.scan.setObjectName("scan"); self.scan.setPlaceholderText("اكتب كود الصنف أو امسح الباركود… (F2 للبحث)")
-        self.scan.setMinimumWidth(340); self.scan.setMinimumHeight(40); self.scan.returnPressed.connect(self.scan_add); ih.addWidget(self.scan); il.addLayout(ih)
+        self.scan.setMinimumWidth(side_width(340)); self.scan.setMinimumHeight(40); self.scan.returnPressed.connect(self.scan_add); ih.addWidget(self.scan); il.addLayout(ih)
         bar = QHBoxLayout()
         self.b_add = theme.btn("+ سطر", "", lambda: self.add_row()); self.b_find = theme.btn("بحث عن صنف (F2)", "", self.find_item)
         self.b_edit = theme.btn("✎ تعديل السطر", "", self.edit_row); self.b_del = theme.btn("حذف السطر", "danger", self.del_row)
@@ -229,12 +229,12 @@ class PermitEditor(Unsaved, QDialog):
 
     # ---------------- السطور
     def add_row(self, blocked=False):
-        r = self.t.rowCount(); self._busy = True; self.t.insertRow(r)
+        r = self.t.rowCount(); was = self._busy; self._busy = True; self.t.insertRow(r)      # was: التحميل بيملا السطور بنفسه — كان بيرجّع السعر والخصم من الدليل
         for c in range(len(H)):
             it = QTableWidgetItem(""); it.setTextAlignment(Qt.AlignCenter if c != C_DESC else Qt.AlignVCenter | Qt.AlignRight)
             if c not in EDITABLE: it.setFlags(it.flags() & ~Qt.ItemIsEditable); it.setBackground(QBrush(QColor("#F3F4F8")))
             self.t.setItem(r, c, it)
-        self.t.item(r, 0).setText(str(r + 1)); self.rows.append(dict(item_id=None, mpb=0)); self._busy = False
+        self.t.item(r, 0).setText(str(r + 1)); self.rows.append(dict(item_id=None, mpb=0)); self._busy = was
         if not blocked: self.t.setCurrentCell(r, C_CODE)
         return r
 

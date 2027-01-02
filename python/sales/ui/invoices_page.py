@@ -13,7 +13,7 @@ from . import theme, table_tools as tt
 from .icons import icon
 from .items_page import ItemPicker
 from .customers_page import CustomerDialog
-from .print_invoice import print_invoice
+from .print_invoice import show_invoice
 
 H = ["م", "الكود", "الصنف", "المقاس", "الفرز", "الكراتين", "المتر المربع", "سعر المتر", "خصم %", "الصافي", "الضريبة", "الإجمالي"]
 C_CODE, C_DESC, C_BOX, C_QTY, C_PRICE, C_DISC, C_NET, C_VAT, C_TOT = 1, 2, 5, 6, 7, 8, 9, 10, 11
@@ -71,8 +71,11 @@ class InvoiceEditor(Unsaved, QDialog):
         self.b_final = theme.btn("اعتماد نهائي", "", self.finalize)
         self.b_send = theme.btn("حفظ وإرسال للضرائب", "primary", self.finalize_send); self.b_send.setIcon(icon("send", "white"))
         self.b_gs1h = theme.btn("تعديل GS1", "", self.edit_gs1_final); self.b_gs1h.hide()
-        for b in (self.b_gs1h, self.b_xls, self.b_print, self.b_save, self.b_final, self.b_send): b.setMinimumHeight(44); hd.addWidget(b)
-        root.addLayout(hd)
+        for b in (self.b_gs1h, self.b_xls, self.b_print, self.b_save, self.b_final, self.b_send): b.setMinimumHeight(44)
+        bh = hd                                                 # شاشة صغيرة: الأزرار في صف لوحدها تحت العنوان
+        if side_width(340) < 340: root.addLayout(hd); bh = QHBoxLayout()
+        for b in (self.b_gs1h, self.b_xls, self.b_print, self.b_save, self.b_final, self.b_send): bh.addWidget(b)
+        root.addLayout(bh)
 
         body = QHBoxLayout(); body.setSpacing(18); root.addLayout(body, 1)
         main = QVBoxLayout(); main.setSpacing(16); body.addLayout(main, 3)
@@ -83,7 +86,7 @@ class InvoiceEditor(Unsaved, QDialog):
         g = QGridLayout(); g.setHorizontalSpacing(14); g.setVerticalSpacing(6)
         self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setInsertPolicy(QComboBox.NoInsert)
         self.cust.completer().setFilterMode(Qt.MatchContains); self.cust.completer().setCaseSensitivity(Qt.CaseInsensitive)
-        self.cust.setMinimumWidth(320); self.load_customers()
+        self.cust.setMinimumWidth(side_width(320)); self.load_customers()
         self.pick_cust = theme.btn("🔍 اختيار العميل (F2)", "", self.choose_customer)
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
@@ -107,7 +110,7 @@ class InvoiceEditor(Unsaved, QDialog):
         self.b_imp_lines = theme.btn("استيراد أصناف Excel", "excel", self.import_lines); self.b_imp_lines.setIcon(icon("upload", "#15803D"))
         ih.addWidget(self.b_imp_lines)
         self.scan = QLineEdit(); self.scan.setObjectName("scan"); self.scan.setPlaceholderText("امسح الباركود أو اكتب كود الصنف… (F2 للبحث)")
-        self.scan.addAction(icon("barcode", theme.PRIMARY), QLineEdit.LeadingPosition); self.scan.setMinimumWidth(340); self.scan.setMinimumHeight(40)
+        self.scan.addAction(icon("barcode", theme.PRIMARY), QLineEdit.LeadingPosition); self.scan.setMinimumWidth(side_width(340)); self.scan.setMinimumHeight(40)
         self.scan.returnPressed.connect(self.scan_add); ih.addWidget(self.scan); il.addLayout(ih)
         bar = QHBoxLayout()
         self.b_add = theme.btn("+ سطر", "", lambda: self.add_row()); self.b_find = theme.btn("بحث عن صنف (F2)", "", self.find_item)
@@ -229,14 +232,14 @@ class InvoiceEditor(Unsaved, QDialog):
 
     # ---------------- الجدول
     def add_row(self, blocked=False):
-        r = self.t.rowCount(); self._busy = True; self.t.insertRow(r)
+        r = self.t.rowCount(); was = self._busy; self._busy = True; self.t.insertRow(r)      # was: التحميل بيملا السطور بنفسه — كان بيرجّع السعر والخصم من الدليل
         for c in range(len(H)):
             it = QTableWidgetItem(""); it.setTextAlignment(Qt.AlignCenter if c != C_DESC else Qt.AlignVCenter | Qt.AlignRight)
             ro = c in (0, C_DESC, 3, 4, C_NET, C_VAT, C_TOT)
             if ro: it.setFlags(it.flags() & ~Qt.ItemIsEditable); it.setBackground(QBrush(QColor("#f3f4f8")))
             self.t.setItem(r, c, it)
         self.t.item(r, 0).setText(str(r + 1)); self.rows.append(dict(item_id=None, gs1="", description="", color="", mpb=0))
-        self._busy = False
+        self._busy = was
         if not blocked: self.t.setCurrentCell(r, C_CODE)
         return r
 
@@ -456,7 +459,7 @@ class InvoiceEditor(Unsaved, QDialog):
 
     def do_print(self):
         if self.status == "مسودة" and not self.save("مسودة", quiet=True): return
-        try: p = print_invoice(self.inv_id); theme.info(self, "اتحفظ الـ PDF في:\n" + p, "تم")
+        try: show_invoice(self, self.inv_id)
         except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
     def do_export(self):
@@ -490,7 +493,7 @@ class InvoicesPage(QWidget):
         bar2 = QHBoxLayout()
         self.b_issue = None
         local = self.CHANNEL == "local"; sale = self.KIND == "sale"
-        if sale and local and sv.can(user, "invoice_issue"):
+        if sale and self.CHANNEL in ("local", "cash") and sv.can(user, "invoice_issue"):
             self.b_issue = theme.btn("إصدار فواتير إذون التسليم", "primary", self.issue_from_deliveries); bar2.addWidget(self.b_issue)
         self.can_manual = sv.can(user, "manual_invoice")      # فاتورة يدوية = صلاحية خاصة (مش أي حد)
         if not sale and self.can_edit: bar2.addWidget(theme.btn("+ مرتجع جديد", "primary", self.new))
@@ -544,11 +547,11 @@ class InvoicesPage(QWidget):
         self.sum.setText(f"{len(rows)} {'فاتورة' if self.KIND == 'sale' else 'مرتجع'} — إجمالي (من غير الملغي): " + " + ".join(x for x in (f"{usd:,.2f} $" if usd or self.CHANNEL == "export" else "", f"{egp:,.2f} ج.م" if egp or self.CHANNEL != "export" else "") if x))
         if getattr(self, "b_issue", None):
             from .. import cycle as cy
-            n = cy.delivery_stats()["approved"]; self.b_issue.setText(f"إصدار فواتير إذون التسليم ({n})"); self.b_issue.setEnabled(True)
+            n = cy.delivery_stats(channel=self.CHANNEL)["approved"]; self.b_issue.setText(f"إصدار فواتير إذون التسليم ({n})"); self.b_issue.setEnabled(True)
 
     def issue_from_deliveries(self):
         from .deliveries_page import issue_invoices
-        if issue_invoices(self, self.user):
+        if issue_invoices(self, self.user, self.CHANNEL):
             self.d2.setDate(QDate.currentDate())
         self.reload()
 
@@ -573,7 +576,7 @@ class InvoicesPage(QWidget):
     def printit(self):
         i = self._id()
         if i:
-            try: theme.info(self, "اتحفظ الـ PDF في:\n" + print_invoice(i), "تم")
+            try: show_invoice(self, i)
             except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
     def _selected_ids(self):
@@ -634,7 +637,7 @@ class InvoicesPage(QWidget):
 
 
 class CashInvoicesPage(InvoicesPage):
-    CHANNEL = "cash"; TITLE = "فواتير المبيعات النقدي"; SUB = "فواتير النقدي بس — الفاتورة بتيجي هنا من «مراجعة وفوترة النقدي»"
+    CHANNEL = "cash"; TITLE = "فواتير المبيعات النقدي"; SUB = "فواتير النقدي بس — الفاتورة بتيجي هنا من «مراجعة وفوترة النقدي» وبتطلع نهائية من «إصدار فواتير إذون التسليم»"
 
 
 class ExportInvoicesPage(InvoicesPage):

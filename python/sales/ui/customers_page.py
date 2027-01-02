@@ -64,7 +64,7 @@ class CustomerDialog(QDialog):
             except ValueError as e: self.err.setText(str(e)); return
             c = s.get(Customer, self.cid) if self.cid else Customer(name="")
             if not self.cid: s.add(c)
-            c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
+            c.name = " ".join(self.name.text().split()); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
             c.governorate = self.gov.text().strip(); c.address = self.addr.text().strip(); c.phone = self.phone.text().strip()
             c.notes = self.notes.text().strip(); c.active = self.active.isChecked()
             if self.can_lim: c.credit_limit = self.limit.value()

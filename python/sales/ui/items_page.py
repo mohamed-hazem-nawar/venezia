@@ -362,8 +362,8 @@ class ItemDialog(QDialog):
             QLabel#dlgHeader { background:#0B1B2B; color:white; font-size:15pt; font-weight:bold; padding:16px 22px; }
             QLabel#dlgSub { color:#64748B; font-size:9pt; padding:0 22px 4px 22px; background:#0B1B2B; }
             QFormLayout > QLabel, QFormLayout QLabel { color:#334155; font-size:10pt; font-weight:600; }
-            QLineEdit, QDoubleSpinBox { padding:9px 11px; border:1px solid #CBD5E1; border-radius:9px;
-                                        background:white; font-size:11pt; min-height:18px; }
+            QLineEdit, QDoubleSpinBox { padding:5px 11px; border:1px solid #CBD5E1; border-radius:9px;
+                                        background:white; font-size:11pt; min-height:27px; }
             QLineEdit:focus, QDoubleSpinBox:focus { border:1.5px solid #2B6CFF; }
             QCheckBox { font-size:11pt; font-weight:600; color:#334155; padding:4px 0; }
         """)
@@ -398,9 +398,11 @@ class ItemDialog(QDialog):
         self._cf = _cfw.inputs("item"); _cfw.add_to_form(f, self._cf)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
         if preview:
-            f.addRow(theme.btn("إغلاق", "", self.reject))
+            foot = [theme.btn("إغلاق", "", self.reject)]
         else:
-            f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+            foot = [theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject)]
+        h = QHBoxLayout(); h.setContentsMargins(22, 8, 22, 12); _out.addLayout(h)          # الأزرار ثابتة تحت — كانت بتستخبى على الشاشة الصغيرة
+        for i, b in enumerate(foot): b.setMinimumHeight(38); h.addWidget(b, 2 if i == 0 and not preview else 1)
         from .. import seen as _sn
         self._seen = _sn.take(Item, item_id)
         if item_id:
@@ -452,6 +454,7 @@ class ItemDialog(QDialog):
             if dup and dup.id != self.item_id: self.err.setText("الكود ده موجود"); return
             it = s.get(Item, self.item_id) if self.item_id else Item(code=code)
             if not self.item_id: s.add(it)
+            sv.log_price(s, it, self.w["price"].value(), "شاشة الصنف")
             for k, w in self.w.items():
                 setattr(it, k, w.value() if isinstance(w, QDoubleSpinBox) else w.currentText().strip() if isinstance(w, QComboBox) else w.text().strip())
             it.sorting = sv.canon_sorting(it.sorting)

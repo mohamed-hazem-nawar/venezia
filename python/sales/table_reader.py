@@ -319,10 +319,10 @@ def _blank(v):
 
 def _header_index(rows, expected=()):
     """أول صف عناوين: أكتر صف في أول 15 سطر فيه نصوص (ولو فيه أسماء أعمدة متوقعة يبقى هو)"""
-    exp = {norm(e) for e in expected}
+    exp = {norm(e) for e in expected}; mark = lambda v: norm(v.replace("▾", "").replace("🔽", ""))
     best, best_score = None, 0
     for i, r in enumerate(rows[:15]):
-        texts = [norm(v) for v in r if isinstance(v, str) and v.strip()]
+        texts = [mark(v) for v in r if isinstance(v, str) and v.strip()]
         if len(texts) < 2 and not (exp and set(texts) & exp): continue
         score = len(texts) + 10 * len(set(texts) & exp)
         if score > best_score: best, best_score = i, score
@@ -353,7 +353,7 @@ def read_rows(path, expected=()):
     _, rows = pick_sheet(sheets(path), expected)
     hi = _header_index(rows, expected)
     if hi is None: return []
-    hdr = [str(h).strip() if not _blank(h) else "" for h in rows[hi]]
+    hdr = [str(h).replace("▾", "").replace("🔽", "").strip() if not _blank(h) else "" for h in rows[hi]]   # علامة الفلتر في ملف متصدّر من الشاشة
     out = []
     for r in rows[hi + 1:]:
         if all(_blank(v) for v in r): continue

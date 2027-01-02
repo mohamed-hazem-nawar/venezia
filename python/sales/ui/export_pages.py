@@ -509,24 +509,24 @@ class ExportInvoicesPage(QWidget):
     def print_one(self, did):
         d = cy.get_delivery(did)
         if not d.invoice_id: theme.info(self, "لسه مطلعتش فاتورة للشحنة دي — اطبع إذن التسليم + الفاتورة الأول"); return
-        from .print_invoice import print_invoice
-        try: print_invoice(d.invoice_id)
+        from .print_invoice import show_invoice
+        try: show_invoice(self, d.invoice_id)
         except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF للفاتورة: {e}")
 
     def packing(self, did):
         d = cy.get_delivery(did)
         if not d.invoice_id: theme.info(self, "لسه مطلعتش فاتورة للشحنة دي — اطبع إذن التسليم + الفاتورة الأول"); return
-        from .print_invoice import print_invoice
-        try: print_invoice(d.invoice_id, packing=True)
+        from .print_invoice import show_invoice
+        try: show_invoice(self, d.invoice_id, packing=True)
         except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF لبيان التعبئة: {e}")
 
     def _print(self, ids):
         from .deliveries_page import print_delivery
-        from .print_invoice import print_invoice
+        from .print_invoice import show_invoice
         for did in ids:
             print_delivery(self, did); d = cy.get_delivery(did)
             if d and d.invoice_id:
-                try: print_invoice(d.invoice_id); print_invoice(d.invoice_id, packing=True)
+                try: show_invoice(self, d.invoice_id); show_invoice(self, d.invoice_id, packing=True)
                 except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF للفاتورة: {e}")
 
     def reprint(self):

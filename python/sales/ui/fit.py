@@ -50,7 +50,7 @@ class _Completer(QCompleter):
 def tame_combos(w):
     """أطول اسم عميل كان بيفرض عرض النافذة كلها فتطلع برّه الشاشة — القايمة تتمدد مع المكان بس."""
     for c in w.findChildren(QComboBox):
-        if c.minimumSizeHint().width() > 300: c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); c.setMinimumContentsLength(22)
+        if c.minimumSizeHint().width() > 240: c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); c.setMinimumContentsLength(14 if side_width(340) < 340 else 22)
 
 
 def side_width(n):
