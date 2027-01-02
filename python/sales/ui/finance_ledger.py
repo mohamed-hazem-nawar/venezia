@@ -92,7 +92,7 @@ class SupplierStatementPage(QWidget):
         b.addWidget(self.sup)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr)
         b.addStretch(); v.addLayout(b)
-        self.t = cw.table(["التاريخ", "المستند", "البيان", "مدين (علينا)", "دائن (دفعنا)", "الرصيد"],
+        self.t = cw.table(["التاريخ", "المستند", "البيان", "مدين (دفعنا)", "دائن (علينا)", "الرصيد"],
                           (110, 120, 380, 140, 140, 150), multi=True)
         v.addLayout(cw.view_tools(self, self.t, "كشف حساب المورد")); v.addWidget(self.t, 1)
         self.reload()
@@ -105,8 +105,8 @@ class SupplierStatementPage(QWidget):
                 [("date", "d"), ("ref", ""), ("desc", ""), ("debit", "m"), ("credit", "m"), ("bal", "m")], id_key="_i")
         deb = round(sum(r["debit"] for r in rows), 2); cre = round(sum(r["credit"] for r in rows), 2)
         bal = rows[-1]["bal"] if rows else 0.0
-        self.k.set([("إجمالي المشتريات", f"{deb:,.2f}", "#B45309"),
-                    ("إجمالي المدفوع", f"{cre:,.2f}", theme.PRIMARY),
+        self.k.set([("إجمالي المشتريات", f"{cre:,.2f}", "#B45309"),
+                    ("إجمالي المدفوع", f"{deb:,.2f}", theme.PRIMARY),
                     ("الرصيد (علينا للمورد)", f"{bal:,.2f}", "#DC2626")])
 
     def refresh(self): self.reload()

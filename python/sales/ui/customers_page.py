@@ -21,7 +21,8 @@ class CustomerDialog(QDialog):
                        ("المحافظة", self.gov), ("العنوان", self.addr), ("التليفون", self.phone), ("ملاحظات", self.notes)):
             f.addRow(lbl, w)
         self.limit = QDoubleSpinBox(); self.limit.setRange(0, 1e11); self.limit.setDecimals(2); self.limit.setSuffix(" ج.م"); self.limit.setSpecialValueText("مفيش حد")
-        f.addRow("حد الائتمان", self.limit)
+        f.addRow("حد الائتمان", self.limit); self.can_lim = sv.can_credit_now(); self.limit.setEnabled(self.can_lim)
+        if not self.can_lim: self.limit.setToolTip(sv.NO_CREDIT); f.addRow("", theme.hint("🔒 " + sv.NO_CREDIT))
         self.since = QLineEdit(); self.since.setPlaceholderText("مثلاً 2023"); f.addRow("عميل منذ سنة", self.since)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
         # الحقول الإضافية اللي عرّفها المستخدم
@@ -53,7 +54,10 @@ class CustomerDialog(QDialog):
             for _w in self._cf.values(): _w.setEnabled(False)
 
     def save(self):
-        if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
+        try: sv.check_customer(self.name.text(), self.tax.text(), self.phone.text(), self.limit.value())
+        except ValueError as e: self.err.setText(str(e)); return
+        w = sv.customer_warn(self.cid, self.name.text(), self.tax.text())
+        if w and not theme.ask(self, w + "\n\nتحفظ برضه؟"): return
         from .. import seen as _sn
         with db.session() as s:
             try: _sn.check(s, Customer, self.cid, self._seen)
@@ -63,7 +67,8 @@ class CustomerDialog(QDialog):
             c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
             c.governorate = self.gov.text().strip(); c.address = self.addr.text().strip(); c.phone = self.phone.text().strip()
             c.notes = self.notes.text().strip(); c.active = self.active.isChecked()
-            c.credit_limit = self.limit.value(); c.since = self.since.text().strip(); c.nickname = self.nick.text().strip()
+            if self.can_lim: c.credit_limit = self.limit.value()
+            c.since = self.since.text().strip(); c.nickname = self.nick.text().strip()
             from .. import custom_fields as _cf
             c.extra = _cf.dump({_lbl: _w.text().strip() for _lbl, _w in self._cf.items()})
             s.commit()
@@ -79,7 +84,7 @@ class CustomersPage(QWidget):
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:
             bar.addWidget(theme.btn("＋ إضافة عميل / وكيل", "", self.new)); bar.addWidget(theme.btn("✎ تعديل", "", self.edit))
-            bar.addWidget(theme.btn("⚡ حد ائتمان جماعي", "", self.bulk_credit))
+            if sv.can_credit(user): bar.addWidget(theme.btn("⚡ حد ائتمان جماعي", "", self.bulk_credit))
         v.addLayout(bar)
         self.k = cw.Kpis(4); v.addWidget(self.k)                 # عدّاد: إجمالي/نشطين/موقوفين/المعروض
         self.t = cw.table(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "إجراءات"],

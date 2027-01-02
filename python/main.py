@@ -29,7 +29,20 @@ def open_database() -> bool:
             if not ConnectionDialog().exec(): return False
 
 
+def _hook(t, e, tb):
+    """أي خطأ وقت الشغل: بيتسجّل، والمستخدم بيشوف رسالة، والبرنامج بيكمّل (كان بيضيع في صمت)."""
+    log = os.path.join(db.app_dir(), "error.log")
+    try:
+        with open(log, "a", encoding="utf-8") as f: f.write(f"\n{__import__('datetime').datetime.now():%d/%m/%Y %H:%M:%S}\n" + "".join(traceback.format_exception(t, e, tb)))
+    except OSError: pass
+    if getattr(_hook, "busy", False) or QApplication.instance() is None: return
+    _hook.busy = True
+    try: theme.warn(None, str(e) if isinstance(e, ValueError) else f"حصل خطأ غير متوقع، واللي عملته ممكن يكون ماكمّلش.\n{t.__name__}: {str(e)[:200]}\n\nاتسجّل في: {log}")
+    finally: _hook.busy = False
+
+
 def main():
+    sys.excepthook = _hook
     if "--selftest" in sys.argv:                      # فحص الـ EXE على جهاز افتراضي (قاعدة ci_ بس) — sales/selftest.py
         from sales import selftest
         return selftest.run(sys.argv[sys.argv.index("--selftest") + 1])

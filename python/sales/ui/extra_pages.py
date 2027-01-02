@@ -357,11 +357,12 @@ class PricesPage(QWidget):
             prev = cy.import_prices(p, apply=False, user_name=self.user.username)
         except Exception as e:
             theme.warn(self, f"تعذّر قراءة الملف:\n{e}"); return
-        n = len(prev["preview"]); miss = len(prev["missing"])
+        n = len(prev["preview"]); miss = len(prev["missing"]); er = prev["errors"]; bad = f"\n\n⚠ {len(er)} سطر اترفض:\n" + "\n".join(er[:6]) if er else ""
         if n == 0:
-            theme.info(self, f"مفيش أسعار هتتغيّر.\nمتطابق بالفعل: {prev['same']} — أكواد مش موجودة: {miss}"); return
+            theme.info(self, f"مفيش أسعار هتتغيّر.\nمتطابق بالفعل: {prev['same']} — أكواد مش موجودة: {miss}{bad}"); return
         msg = f"هيتغيّر سعر {n:,} صنف."
         if miss: msg += f"\n{miss} كود مش موجود في الأصناف (هيتساب)."
+        msg += bad
         if not theme.ask(self, msg + "\nتعتمد الاستيراد؟"): return
         res = cy.import_prices(p, apply=True, user_name=self.user.username)
         theme.info(self, f"تم استيراد وتحديث {res['changed']:,} سعر واتسجّلوا في السجل.", "تم")

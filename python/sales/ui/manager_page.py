@@ -60,6 +60,6 @@ class ManagerPage(QWidget):
         self.line.set_data([p[0][:3] for p in ps], [("الإيراد", "#1D4ED8", [p[1] for p in ps]),
                                                      ("صافي الربح", "#16A34A", [p[3] for p in ps])])
         self.donut.set_data(sv.channel_breakdown(y))
-        self.hbars.set_data([(f"{d[0]} {d[1] or ''}".strip(), d[3]) for d in sv.top_items(6, dt.date(y, 1, 1))])
+        self.hbars.set_data([(f"{d[0]} {d[1] or ''}".strip(), d[3]) for d in sv.top_items(6, dt.date(y, 1, 1), dt.date(y, 12, 31))])
 
     def refresh(self): self.reload()

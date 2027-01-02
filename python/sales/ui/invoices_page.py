@@ -30,7 +30,26 @@ def fmt(x, d=2):
     return s.rstrip("0").rstrip(".") if d > 2 else s
 
 
-class InvoiceEditor(QDialog):
+def price(x):
+    """السعر بكل كسوره: 2.5 ← 2.50 و5.125 تفضل 5.125 (كانت بتتقرّب وتتحفظ غلط لما السجل يتفتح ويتحفظ)."""
+    x = round(x or 0, 4); return f"{x:,.2f}" if round(x, 2) == x else fmt(x, 4)
+
+
+class Unsaved:
+    """Esc أو × وفيه شغل متكتب: بيسأل قبل ما يقفل."""
+    def _state(self): return repr((self.cust.currentData(), self.date.date().toPython(), self.pay.currentText(), self.notes.text(), [l for l in self.line_data(True) if str(l["code"]).strip()]))
+    def _mark(self): self._base = self._state()
+
+    def reject(self):
+        if getattr(self, "_base", None) not in (None, self._state()) and not theme.ask(self, "فيه بيانات مكتوبة ولسه ماتحفظتش.\nتقفل من غير حفظ؟"): return
+        super().reject()
+
+    def zero_ok(self):
+        z = [l["code"] for l in self.line_data() if l["code"].strip() and l["qty"] > 0 and not l["unit_price"]]
+        return not z or theme.ask(self, "⚠ السعر صفر للأصناف دي: " + "، ".join(z[:8]) + "\nتكمّل الحفظ برضه؟")
+
+
+class InvoiceEditor(Unsaved, QDialog):
     def __init__(self, user, invoice_id=None, parent=None):
         super().__init__(parent); self.user = user; self.inv_id = invoice_id; self.rows = []; self._busy = False
         self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14)
@@ -136,7 +155,7 @@ class InvoiceEditor(QDialog):
 
         if invoice_id: self.load(invoice_id)
         else: self.add_row(); self.b_print.setEnabled(False); self.b_xls.setEnabled(False)
-        self.update_customer()
+        self.update_customer(); self._mark()
 
     # ---------------- بيانات
     def load_customers(self, select_id=None):
@@ -187,7 +206,7 @@ class InvoiceEditor(QDialog):
             r = self.add_row(blocked=True)
             self.rows[r] = dict(item_id=l.item_id, gs1=l.gs1, description=l.description, color=l.color, mpb=(l.qty / l.boxes if l.boxes else 0))
             vals = {C_CODE: l.code, C_DESC: l.description, 3: l.size, 4: l.sorting, C_BOX: fmt(l.boxes, 3), C_QTY: fmt(l.qty, 3),
-                    C_PRICE: fmt(l.unit_price), C_DISC: fmt(l.discount_pct)}
+                    C_PRICE: price(l.unit_price), C_DISC: fmt(l.discount_pct, 3)}
             for c, val in vals.items(): self.t.item(r, c).setText(val)
         self._busy = False
         for r in range(len(self.rows)): self.recalc(r)
@@ -284,8 +303,9 @@ class InvoiceEditor(QDialog):
         self.put(r, C_NET, fmt(c["net"])); self.put(r, C_VAT, fmt(c["vat"])); self.put(r, C_TOT, fmt(c["total"]))
         self.totals()
 
-    def line_data(self):
-        out = []
+    def line_data(self, raw=False):
+        """raw: النص زي ما هو مكتوب — للحفظ، عشان الحروف تترفض برسالة ماتتحسبش صفر."""
+        out = []; num = (lambda t: t.strip()) if raw else globals()["num"]
         for r in range(self.t.rowCount()):
             d = self.rows[r]; g = lambda c: self.t.item(r, c).text()
             out.append(dict(item_id=d["item_id"], code=g(C_CODE), gs1=d["gs1"], description=d["description"], size=g(3), sorting=g(4), color=d["color"],
@@ -293,7 +313,7 @@ class InvoiceEditor(QDialog):
         return out
 
     def totals(self):
-        calc = []
+        calc = []; self.err.setText("")
         for l in self.line_data():
             if l["code"].strip() and l["qty"] > 0: calc.append(sv.calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]))
         t = sv.calc_totals(calc)
@@ -312,10 +332,11 @@ class InvoiceEditor(QDialog):
     # ---------------- حفظ
     def save(self, status="مسودة", quiet=False, reason=""):
         self.err.setText("")
+        if not reason and not self.zero_ok(): return False
         try:
             iid = sv.save_invoice(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), warehouse_id=self.wh.currentData(),
                                        payment=self.pay.currentText(), notes=self.notes.text().strip(), status=status),
-                                  self.line_data(), self.user.username, self.inv_id, getattr(self, "_seen", ""), reason, self.user.is_admin)
+                                  self.line_data(True), self.user.username, self.inv_id, getattr(self, "_seen", ""), reason, self.user.is_admin)
         except ValueError as e:
             from .. import qtyreq
             if str(e) == qtyreq.NEED_REASON and not reason:          # كمية فاتورة تبع إذن اتغيّرت: السبب إجباري
@@ -323,7 +344,7 @@ class InvoiceEditor(QDialog):
                 why = ask_reason(self, "تعديل كمية فاتورة تبع إذن صرف", "سبب تعديل الكمية *")
                 if why: return self.save(status, quiet, why)
             self.err.setText(str(e)); return False
-        self.inv_id = iid
+        self.inv_id = iid; self._mark()
         from .. import seen as _sn
         self._seen = _sn.take(Invoice, iid)
         with db.session() as s: inv = s.get(Invoice, iid); self.number, self.status = inv.number, inv.status

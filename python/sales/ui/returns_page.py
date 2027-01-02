@@ -25,7 +25,7 @@ class ReturnDialog(QDialog):
         self.t.setHorizontalHeaderLabels(["الكود", "الصنف", "المقاس", "الفرز", "المباع م2", "المتاح للمرتجع", "سعر المتر", "الكمية المرتجعة م2"])
         self.t.verticalHeader().setVisible(False); self.t.setSelectionMode(QAbstractItemView.NoSelection)
         self.t.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch); v.addWidget(self.t, 1)
-        f = QFormLayout(); self.notes = QLineEdit(); self.notes.setPlaceholderText("سبب المرتجع (كسر، تغيير لون، ...)"); f.addRow("ملاحظات", self.notes); v.addLayout(f)
+        f = QFormLayout(); self.notes = QLineEdit(); self.notes.setPlaceholderText("سبب المرتجع (كسر، تغيير لون، ...)"); f.addRow("سبب المرتجع *", self.notes); v.addLayout(f)
         self.total = QLabel(""); self.total.setStyleSheet("font-size:13pt;font-weight:bold;color:#312e81"); v.addWidget(self.total)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); self.err.setWordWrap(True); v.addWidget(self.err)
         act = QHBoxLayout()
@@ -50,7 +50,7 @@ class ReturnDialog(QDialog):
         for r, l in enumerate(ls):
             for c, val in enumerate((l["code"], l["description"], l["size"], l["sorting"], f"{l['sold']:g}", f"{l['left']:g}", f"{l['unit_price']:,.2f}")):
                 it = QTableWidgetItem(val); it.setFlags(Qt.ItemIsEnabled); self.t.setItem(r, c, it)
-            sp = QDoubleSpinBox(); sp.setRange(0, l["left"]); sp.setDecimals(2); sp.setEnabled(l["left"] > 0)
+            sp = QDoubleSpinBox(); sp.setRange(0, l["left"]); sp.setDecimals(3); sp.setKeyboardTracking(False); sp.setEnabled(l["left"] > 0)
             sp.valueChanged.connect(self.recalc); self.t.setCellWidget(r, 7, sp); self.spins.append(sp)
         self.recalc()
 
@@ -69,6 +69,7 @@ class ReturnDialog(QDialog):
 
     def save(self, status):
         if not self.inv_id: self.err.setText("حمّل الفاتورة الأصلية الأول"); return
+        if not self.notes.text().strip(): self.err.setText("اكتب سبب المرتجع"); self.notes.setFocus(); return
         if status == "نهائية" and not theme.ask(self, "تعتمد المرتجع؟ الكمية هترجع للمخزن ومش هتقدر تعدّله."): return
         try:
             self.ret_id = sv.create_return(self.inv_id, self.qtys(), self.user.username, self.date.date().toPython(), self.notes.text().strip(), status)

@@ -548,3 +548,74 @@ def test_leave_years(fresh, tmp_path, monkeypatch):
     k.q.setText("901"); k.reload(); k.t.item(0, 0).setCheckState(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.Checked); k.q.setText("902"); k.reload(); assert set(k.keep) == {a}; k.y.setCurrentText(str(Y + 1)); k.apply(); assert "1 موظف" in msg[-1] and L.year_of(a, Y + 1).oa == 14 and not L.year_of(b, Y + 1).row
     s = U.LeaveSheetPage(u); s.go(s.need)(); assert msg[-1].startswith("!"); s.load(a); assert s.yt.rowCount() == 3 and s.t.rowCount() == 6; s.go(lambda: s.rec(a, *s.yy))(); assert doc and "مطابقة" in msg[-1]; s.block(); assert hr.is_leave_blocked(a); s.block()
     assert U.LeaveBalancesPage(types.SimpleNamespace(id=2, username="v", is_admin=False, perms="")).tabs.count() == 2
+
+
+def _xlsx(p, *rows):
+    import openpyxl
+    w = openpyxl.Workbook(); [w.active.append(list(r)) for r in rows]; w.save(p); return str(p)
+
+
+def test_numbers_refused(fresh, tmp_path):
+    """حروف/سالب/خصم 150% بتترفض برسالة، واستيراد ناقص أعمدة مابيمسحش المتسجّل."""
+    db, _ = fresh
+    from sales import services as sv, cycle as cy
+    from sales.models import Item, Customer, Invoice
+    with db.session() as s: c = Customer(name="عميل"); i = Item(code="A1", name="بورسلين", size="60x60", meters_per_box=1.44, price=100, kind="أرضيات", color="بيج"); s.add_all([c, i]); s.commit(); cid, iid = c.id, i.id
+    L = lambda **k: [dict(dict(item_id=iid, code="A1", boxes=10, qty=14.4, unit_price=100, discount_pct=0), **k)]
+    for k, m in ((dict(unit_price="مية"), "مش رقم"), (dict(unit_price=-5), "بالسالب"), (dict(discount_pct=150), "0 لـ 100"), (dict(boxes="1x"), "مش رقم"), (dict(qty=-3), "بالسالب")):
+        with pytest.raises(ValueError, match=m): cy.save_permit(dict(customer_id=cid), L(**k))
+        with pytest.raises(ValueError, match=m): sv.save_invoice(dict(customer_id=cid, date=dt.date.today()), L(**k))
+    n = sv.save_invoice(dict(customer_id=cid, date=dt.date.today(), payment="نقدي"), L(unit_price="1,250.50"))
+    with db.session() as s: v = s.get(Invoice, n); assert v.channel == "cash" and v.number.startswith("N-") and v.lines[0].unit_price == 1250.5
+    r = sv.import_items(_xlsx(tmp_path / "i.xlsx", ["كود الصنف", "السعر"], ["A1", 120], ["A2", 5]), True); assert r["updated"] == 1
+    with db.session() as s: i = s.get(Item, iid); assert (i.price, i.name, i.size, i.meters_per_box, i.kind, i.color, i.active) == (120, "بورسلين", "60x60", 1.44, "أرضيات", "بيج", True)
+    assert "مش رقم" in sv.import_items(_xlsx(tmp_path / "j.xlsx", ["كود الصنف", "السعر"], ["A1", "غالي"]), True)["errors"][0]
+    r = cy.import_prices(_xlsx(tmp_path / "p.xlsx", ["كود الصنف", "السعر الجديد"], ["A1", "حروف"], ["A1", "130 ج.م"], ["A1", 7]), True, "u"); assert r["changed"] == 1 and len(r["errors"]) == 2
+    with db.session() as s: assert s.get(Item, iid).price == 130
+    w = sv.default_warehouse_id(db.session()); sv.add_stock_move(iid, w, 0, 10, "وارد"); assert sv._stock_of(db.session(), iid, w) == (14.4, 10)             # كراتين بس ← الأمتار بتتحسب
+    for a in (("", "", ""), ("x", "12a", ""), ("x", "", "01x")):
+        with pytest.raises(ValueError): sv.check_customer(*a)
+    assert "بنفس الاسم" in sv.customer_warn(0, "عميل ", "") and "9 للشركة" in sv.customer_warn(0, "ص", "123") and sv.customer_warn(cid, "عميل", "") == ""
+
+
+def test_finance_fixes(fresh):
+    db, _ = fresh
+    from sales import services as sv, suppliers as sp, finance as fin, hr
+    from sales.models import Customer, Invoice, InvoiceLine, Employee, EmployeeIncomeValue as Inc
+    T = dt.date.today(); sid = sp.save_supplier(dict(name="مورد", opening=1500))
+    with pytest.raises(ValueError, match="نموذج 41"): sp.save_supplier(dict(name="م", tax_id="12ab"))
+    fin.add_cash("وارد", 300, "رصيد", user_name="u"); sp.pay_supplier(sid, 200); r = sp.supplier_statement(sid); assert r[0]["bal"] == 1500 and (r[1]["debit"], r[1]["credit"], r[1]["bal"]) == (200, 0, 1300) == (200, 0, sp.supplier_balance(sid)); assert sp.supplier_statement(sid, T, T)[-1]["bal"] == 1300
+    assert fin.cash_short(50) == "" and "بالسالب" in fin.cash_short(5000) and "بالسالب" in fin.bank_short("مصر", 10)
+    with db.session() as s:
+        c = Customer(name="ع"); s.add(c); s.flush(); kw = dict(customer_id=c.id, status="نهائية", kind="sale")
+        for n, d, x in (("A", T, {}), ("E", T, dict(currency="USD", rate=50, channel="export")), ("O", dt.date(T.year - 1, 12, 31), {})):
+            v = Invoice(number=n, date=d, total=114, **kw, **x); v.lines.append(InvoiceLine(line_no=1, code=n, qty=1, unit_price=100, net=100, vat_rate=14, vat=14, total=114)); s.add(v)
+        s.commit()
+    assert sum(x[1] for x in sv.profit_series(T.year)) == 100 and dict(sv.channel_breakdown(T.year))["تصدير (بالجنيه)"] == 5700
+    assert [x[0] for x in sv.top_items(5, dt.date(T.year - 1, 1, 1), dt.date(T.year - 1, 12, 31))] == ["O"]
+    with db.session() as s: e = _emp(s, "103193", "أ"); _emp(s, "5", "ب", national_id="29001103193011"); s.add(Inc(employee_id=e, field_key="deductions", value=100)); s.commit()
+    assert [x.code for x in hr.directory(search="103193")] == ["103193"] and [x.code for x in hr.directory(search="29001103193011")] == ["5"]
+    hr.set_income_value(e, "shamel", 500); hr.set_income_value(e, "shamel", 700); v = {x["key"]: x["value"] for g in hr.income_one(e)["groups"].values() for x in g}; assert (v["gross"], v["net"]) == (700, 600)
+
+
+def test_editors_guard(fresh, monkeypatch):
+    """حروف في الجدول بتترفض، الأمتار 3 خانات، والقفل من غير حفظ بيسأل."""
+    db, _ = fresh
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from sales import cycle as cy, services as sv
+    from sales.models import Item, Customer, Permit
+    from sales.ui import permits_page as PP, invoices_page as IP, theme, main_window as MW
+    with db.session() as s: c = Customer(name="عميل"); i = Item(code="A1", name="ص", meters_per_box=1.625, price=5.125); s.add_all([c, i]); s.commit(); cid, iid = c.id, i.id
+    q = []; monkeypatch.setattr(theme, "ask", lambda p, t, *a, **k: (q.append(t), False)[1]); monkeypatch.setattr(theme, "info", lambda *a, **k: None)
+    u = types.SimpleNamespace(id=1, username="u", is_admin=True, perms="", review_shifts="")
+    for E, C in ((PP.PermitEditor, PP), (IP.InvoiceEditor, IP)):
+        d = E(u); d.reject(); assert not q                                              # فاضي: بيقفل من غير سؤال
+        d = E(u); d.cust.setCurrentIndex(d.cust.findData(cid)); d.fill_item(0, iid); d.t.item(0, C.C_BOX).setText("5"); assert d.t.item(0, C.C_QTY).text() == "8.125" and d.t.item(0, C.C_PRICE).text() in ("5.125", "5.12", "5.13")
+        d.reject(); assert "من غير حفظ" in q.pop() and d.result() == 0
+        d.t.item(0, C.C_PRICE).setText("مية"); d.save(False) if E is PP.PermitEditor else d.save(); assert "مش رقم" in d.err.text() or "صفر" in q.pop()
+        d.t.item(0, C.C_PRICE).setText("0"); assert d.err.text() == ""; d.save(False) if E is PP.PermitEditor else d.save(); assert "السعر صفر" in q.pop()
+        d.t.item(0, C.C_PRICE).setText("5.125"); d.save(False) if E is PP.PermitEditor else d.save(quiet=True)
+    with db.session() as s: p = s.query(Permit).one(); assert p.meters == 8.125 and p.lines[0].qty == 8.125 and p.lines[0].unit_price == 5.125; pid = p.id
+    d = PP.PermitEditor(u, pid); assert d.t.item(0, PP.C_PRICE).text() == "5.125"; d.reject(); assert not q
+    assert not any("الأرشيف" in str(x) for _, l in MW.NAV for x in l)

@@ -6,20 +6,20 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidgetIt
 from .. import services as sv, cycle as cy
 from . import theme, table_tools as tt
 from . import cycle_widgets as cw
-from .invoices_page import num, fmt
+from .invoices_page import num, fmt, price
 
 
 # ---------------------------------------------------------------- عرض / طباعة إذن
 def print_delivery(parent, did, which="تسليم"):
     d = cy.get_delivery(did); c = d.customer
-    with_price = which == "تسليم"
-    head = ["م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "الكراتين", "الأمتار م2"] + (["السعر", "الإجمالي"] if with_price else [])
+    with_price = which == "تسليم"; disc = any(l.discount_pct for l in d.lines)          # من غير عمود الخصم الإجمالي مابيركبش
+    head = ["م", "الكود", "الصنف", "المقاس", "الفرز", "اللون / التون", "م/كرتونة", "الكراتين", "الأمتار م2"] + (["السعر"] + (["خصم%"] if disc else []) + ["الإجمالي"] if with_price else [])
     rows = [[l.line_no, l.code, l.description, l.size, l.sorting, " / ".join(x for x in (l.color, l.tone) if x), fmt(l.m_per_box, 3),
-             fmt(l.boxes, 3), fmt(l.qty)] + ([fmt(l.unit_price), fmt(l.total)] if with_price else []) for l in d.lines]
+             fmt(l.boxes, 3), fmt(l.qty, 3)] + ([price(l.unit_price)] + ([fmt(l.discount_pct, 3)] if disc else []) + [fmt(l.total)] if with_price else []) for l in d.lines]
     meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("التصريح", d.permit.number if d.permit else ""),
             ("إذن المخزن", d.cp_number), ("إذن التسليم", d.number), ("التاريخ", f"{d.date:%d/%m/%Y}"),
             ("العربية", d.car), ("السائق", f"{d.driver}  {d.driver_phone}".strip()), ("الحالة", d.status), ("ملاحظات", d.notes)]
-    tots = [("إجمالي الكراتين", fmt(d.boxes, 3)), ("إجمالي الأمتار", fmt(d.meters))]
+    tots = [("إجمالي الكراتين", fmt(d.boxes, 3)), ("إجمالي الأمتار", fmt(d.meters, 3))]
     if with_price: tots += [("قبل الضريبة", fmt(d.subtotal - d.discount)), ("الضريبة", fmt(d.vat)), ("الإجمالي", fmt(d.total) + " ج.م")]
     title = "إذن تسليم مبيعات" if which == "تسليم" else "إذن صرف مخزن"
     h = cw.document_html(title, d.number if which == "تسليم" else d.cp_number, meta, head, rows, tots, ("أمين المخزن", "السائق", "المستلم", "الأمن"))
@@ -74,7 +74,7 @@ class DeliveryView(QDialog):
                          q=l.qty, p=l.unit_price, tot=l.total) for l in d.lines],
                 [("n", ""), ("code", "b"), ("d", "r"), ("s", ""), ("so", ""), ("c", ""), ("tn", ""), ("m", "n"), ("b", "n"), ("q", "n"), ("p", "m"), ("tot", "m")])
         v.addWidget(t, 1)
-        v.addWidget(QLabel(f"إجمالي الكراتين: {fmt(d.boxes, 3)}    ·    الأمتار: {fmt(d.meters)} م2    ·    قبل الضريبة: {fmt(d.subtotal - d.discount)}"
+        v.addWidget(QLabel(f"إجمالي الكراتين: {fmt(d.boxes, 3)}    ·    الأمتار: {fmt(d.meters, 3)} م2    ·    قبل الضريبة: {fmt(d.subtotal - d.discount)}"
                            f"    ·    الإجمالي: {fmt(d.total)} ج.م"))
 
 
@@ -101,7 +101,7 @@ class DeliveryDialog(QDialog):
         for r, l in enumerate(self.lines):
             with_bal = sv.item_balance(l["item_id"], wid) if l["item_id"] else None
             vals = [r + 1, l["code"], l["description"], l["size"], l["sorting"], l["color"], l["tone"], fmt(l["m_per_box"], 3), fmt(l["boxes"], 3),
-                    fmt(l["boxes"] - l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(cy.m2(l["rem_boxes"], l["m_per_box"])),
+                    fmt(l["boxes"] - l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(l["rem_boxes"], 3), fmt(cy.m2(l["rem_boxes"], l["m_per_box"]), 3),
                     "" if with_bal is None else fmt(with_bal)]
             for c, val in enumerate(vals):
                 it = cw.cell(val)
@@ -118,14 +118,17 @@ class DeliveryDialog(QDialog):
     def changed(self, it):
         if self._busy or it.column() != 11: return
         r = it.row(); l = self.lines[r]
-        self._busy = True; self.t.item(r, 12).setText(fmt(cy.m2(num(it.text()), l["m_per_box"]))); self._busy = False
+        self._busy = True; self.t.item(r, 12).setText(fmt(cy.m2(num(it.text()), l["m_per_box"]), 3)); self._busy = False
         self.update_tot()
 
     def update_tot(self):
         b = sum(num(self.t.item(r, 11).text()) for r in range(self.t.rowCount())); m = sum(num(self.t.item(r, 12).text()) for r in range(self.t.rowCount()))
-        self.tot.setText(f"هيتصرف: {fmt(b, 3)} كرتونة  ·  {fmt(m)} م2")
+        self.tot.setText(f"هيتصرف: {fmt(b, 3)} كرتونة  ·  {fmt(m, 3)} م2"); self.err.setText("")
 
     def save(self):
+        from ..table_reader import is_bad_number
+        bad = [f"{l['code']}: «{self.t.item(r, 11).text()}»" for r, l in enumerate(self.lines) if is_bad_number(self.t.item(r, 11).text()) or num(self.t.item(r, 11).text()) < 0]
+        if bad: self.err.setText("عدد الكراتين مش رقم سليم — " + "، ".join(bad)); return
         boxes = {l["id"]: num(self.t.item(r, 11).text()) for r, l in enumerate(self.lines)}
         tones = {l["id"]: self.t.item(r, 6).text() for r, l in enumerate(self.lines)}
         short = [l["code"] for r, l in enumerate(self.lines)
@@ -737,7 +740,7 @@ class SalesDirectPage(QWidget):
         self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view); v.addLayout(b)
         b = QHBoxLayout(); b.addWidget(theme.btn("🔍 فحص", "", self.inspect))
         if self.can:
-            b.addWidget(theme.btn("➡ توجيه للمخزن + طباعة إذن التسليم", "primary", self.direct))
+            b.addWidget(theme.btn("➡ توجيه للمخزن + طباعة التصريح", "primary", self.direct))
             b.addWidget(theme.btn("🔒 قفل الباقي (إقفال جزئي)", "", self.close_rem))
         b.addWidget(theme.btn("طباعة التصريح", "", lambda: cw.current_id(self.t) and self._print()))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
@@ -783,13 +786,13 @@ class SalesDirectPage(QWidget):
         ids = cw.selected_ids(self.t) or ([cw.current_id(self.t)] if cw.current_id(self.t) else [])
         ids = [i for i in ids if i]
         if not ids: theme.info(self, "اختار تصريح معتمد (من تبويب «مستنية التوجيه»)"); return
-        if not theme.ask(self, f"توجيه {len(ids)} تصريح للمخزن وطباعة إذن التسليم؟\nبعد كده هيظهروا عند المخزن في «صرف وتسليم المبيعات» للصرف."): return
+        if not theme.ask(self, f"توجيه {len(ids)} تصريح للمخزن وطباعة التصريح؟\nبعد كده هيظهروا عند المخزن في «صرف وتسليم المبيعات» للصرف."): return
         n = cy.direct_to_warehouse(ids, self.user.username)
         from .permits_page import print_permit
         for i in ids:
             try: print_permit(self, i)
             except Exception: pass
-        theme.info(self, f"اتوجّه {n} تصريح للمخزن ✓ — ظهروا عند المخزن للصرف، واتطبع إذن التسليم.", "تم"); self.reload()
+        theme.info(self, f"اتوجّه {n} تصريح للمخزن ✓ — ظهروا عند المخزن للصرف، واتطبع التصريح.", "تم"); self.reload()
 
     def close_rem(self):
         pid = cw.current_id(self.t)

@@ -17,6 +17,7 @@ CATEGORIES = ["خام", "قطع غيار", "زيوت", "تعبئة", "خدمات
 
 def save_supplier(data, sid=None):
     if not (data.get("name") or "").strip(): raise ValueError("اكتب اسم المورد")
+    if any(not c.isdigit() and c not in "- " for c in (data.get("tax_id") or "").strip()): raise ValueError("الرقم الضريبي أرقام بس — ده بيطلع في نموذج 41")
     with db.session() as s:
         o = s.get(Supplier, sid) if sid else Supplier()
         for k in ("code", "name", "phone", "contact", "tax_id", "reg_no", "category", "activity", "governorate", "address", "notes"):
@@ -222,14 +223,15 @@ def journal(d1, d2, supplier_id=None):
 
 
 def supplier_statement(supplier_id, d1=None, d2=None):
-    """كشف حساب مورد: فواتير شراء (مدين = علينا) + مدفوعات (دائن = دفعنا) + رصيد جاري ورصيد أول المدة.
-    الرصيد = اللي علينا للمورد (الفاتورة بتزوّده والدفعة بتقلّله)."""
+    """كشف المورد محاسبيًا: الفاتورة دائن (علينا) والدفعة مدين (دفعنا) — زي الأستاذ العام. الرصيد الموجب = علينا للمورد."""
     import datetime as _dt
-    rows = journal(d1, d2, supplier_id)
-    opening = round(supplier_balance(supplier_id, d1 - _dt.timedelta(days=1)), 2) if d1 else 0.0
+    rows = [dict(r, debit=r["credit"], credit=r["debit"]) for r in journal(d1, d2, supplier_id)]
+    if d1: opening = round(supplier_balance(supplier_id, d1 - _dt.timedelta(days=1)), 2)
+    else:                                              # «كل التواريخ» بتبدأ من الرصيد الافتتاحي
+        with db.session() as s: o = s.get(Supplier, supplier_id); opening = round(float(o.opening or 0), 2) if o else 0.0
     bal = opening
     first = d1 or (rows[0]["date"] if rows else _dt.date.today())
     out = [dict(date=first, ref="", supplier="", desc="رصيد أول المدة", debit=0.0, credit=0.0, bal=bal)]
     for r in rows:
-        bal = round(bal + r["debit"] - r["credit"], 2); r["bal"] = bal; out.append(r)
+        bal = round(bal + r["credit"] - r["debit"], 2); r["bal"] = bal; out.append(r)
     return out

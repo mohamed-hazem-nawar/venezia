@@ -216,7 +216,7 @@ class ChecksPage(QWidget):
         def days(r):
             d = r["days"]
             return "—" if d is None else ("النهارده" if d == 0 else (f"فات {abs(d)} يوم" if d < 0 else f"باقي {d} يوم"))
-        cw.fill(self.t, self.rows, [("number", "b"), ("customer", "r"), ("amount", "m"), ("bank", ""), ("due", "d"),
+        cw.fill(self.t, self.rows, [(lambda r: r["ref"] or "—", "b"), ("customer", "r"), ("amount", "m"), ("bank", ""), ("due", "d"),
                                     (days, ""), ("state", "s"), ("date", "d")])
         from . import cf_widgets as _cfw
         from ..models import Payment as _Pay
@@ -234,6 +234,7 @@ class ChecksPage(QWidget):
         if state == "مرتد":
             reason, ok = QInputDialog.getText(self, "شيك مرتد", f"سبب ارتداد شيك {r['ref'] or r['number']} ({r['amount']:,.2f})؟")
             if not ok: return
+            if not reason.strip(): theme.warn(self, "اكتب سبب الارتداد"); return
         elif not theme.ask(self, f"تعليم شيك {r['ref'] or r['number']} بمبلغ {r['amount']:,.2f} إنه اتحصّل؟"): return
         try: fin.set_check(rid, state, self.user.username, reason)
         except ValueError as e: theme.warn(self, str(e)); return
@@ -988,6 +989,8 @@ class BankDepositDialog(QDialog):
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
 
     def save(self):
+        a = self.amount.value(); w = fin.cash_short(a) if self.direction == "إيداع" else fin.bank_short(self.bank.currentText(), a)
+        if a > 0 and w and not theme.ask(self, w + "\nتكمّل؟"): return
         try:
             self.number = fin.add_bank_deposit(self.bank.currentText(), self.amount.value(), self.user.username,
                                                self.date.date().toPython(), self.acc.text(), self.ref.text(),

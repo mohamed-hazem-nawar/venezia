@@ -49,6 +49,7 @@ def set_check(payment_id, state, user_name="", reason=""):
         if not p or p.method != "شيك": raise ValueError("مش شيك")
         if p.status == "ملغي": raise ValueError("الشيك ملغي")
     if state == "مرتد":
+        if not (reason or "").strip(): raise ValueError("اكتب سبب ارتداد الشيك")
         col.cancel_payment(payment_id, reason or "شيك مرتد", user_name)
         with db.session() as s:
             pn = s.get(Payment, payment_id); pn.check_state = "مرتد"; num = pn.number; s.commit()
@@ -283,6 +284,15 @@ def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=
     if routing: save_routing("cashin" if direction == "وارد" else "cashout", mid, routing)
     _audit(f"خزنة {direction}", num, f"{amount:,.2f} — {reason.strip()}", user_name)
     return num
+
+
+def cash_short(amount):
+    """تنبيه لو الصرف ده هينزّل الخزنة بالسالب (مش منع). فاضي = تمام."""
+    b = cash_balance(); return "" if b - amount >= -.005 else f"⚠ رصيد الخزنة {b:,.2f} والمبلغ {amount:,.2f} — الخزنة هتنزل بالسالب ({b - amount:,.2f})."
+
+
+def bank_short(bank, amount):
+    b = next((x["balance"] for x in bank_balances() if x["bank"] == (bank or "").strip()), 0.0); return "" if b - amount >= -.005 else f"⚠ رصيد {bank} {b:,.2f} والمبلغ {amount:,.2f} — هينزل بالسالب ({b - amount:,.2f})."
 
 
 def cash_balance(until=None) -> float:

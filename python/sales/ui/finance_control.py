@@ -74,12 +74,12 @@ class RoutingReviewPage(QWidget):
             if rt:
                 first = rt[0]["main"] + (f" ← {rt[0]['sub']}" if rt[0]["sub"] else "")
                 r["toj"] = first + (f"  (+{len(rt) - 1} بند)" if len(rt) > 1 else "")
-                r["toj_state"] = "موجّه ✓"
+                r["toj_state"] = "موجّه ✓" if all(x["main"] for x in rt) else "بانتظار التوجيه"          # سطر من غير حساب مش توجيه
             else:
                 r["toj"] = "—"; r["toj_state"] = "بانتظار التوجيه"
         cw.fill(self.t, self.rows, [("number", "b"), ("date", "d"), (lambda r: r.get("notes") or r["category"], "r"),
                                     ("amount", "m"), ("toj", ""), ("toj_state", "s")])
-        routed = sum(1 for r in self.rows if r["_rt"]); pend = len(self.rows) - routed
+        routed = sum(1 for r in self.rows if r["toj_state"] == "موجّه ✓"); pend = len(self.rows) - routed
         self.k.set([("إجمالي السندات", len(self.rows), ROUTE_COLOR), ("موجّهة", routed, theme.GREEN), ("بانتظار التوجيه", pend, theme.AMBER)])
 
     def _cur(self):
@@ -160,7 +160,8 @@ class ExpenseApprovalPage(QWidget):
         r = self._cur()
         if not r: theme.info(self, "اختر سند من القائمة."); return
         if r["approved"]: theme.info(self, "السند معتمد بالفعل."); return
-        if not theme.ask(self, f"اعتماد سند الصرف {r['number']} بصافي {r['amount']:,.2f}؟"): return
+        w = fin.cash_short(r["amount"]) if r.get("method", "نقدي") == "نقدي" else ""
+        if not theme.ask(self, f"اعتماد سند الصرف {r['number']} بصافي {r['amount']:,.2f}؟" + (f"\n\n{w}\nتكمّل؟" if w else "")): return
         try: fin.approve_expense(r["id"], self.user.username, True)
         except ValueError as e: theme.warn(self, str(e)); return
         theme.info(self, f"اتعتمد السند {r['number']} ✓", "تم"); self.reload()

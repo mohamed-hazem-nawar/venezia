@@ -11,7 +11,7 @@ from . import theme, table_tools as tt
 from . import cycle_widgets as cw
 from .icons import icon
 from .items_page import ItemPicker
-from .invoices_page import num, fmt
+from .invoices_page import num, fmt, price, Unsaved
 from .customers_page import CustomerDialog
 
 H = ["م", "كود الصنف", "الصنف", "المقاس", "الفرز", "اللون", "التون", "م/كرتونة", "الكراتين", "الأمتار م2", "سعر المتر", "خصم %", "الإجمالي"]
@@ -19,7 +19,7 @@ C_CODE, C_DESC, C_SIZE, C_SORT, C_COLOR, C_TONE, C_MPB, C_BOX, C_QTY, C_PRICE, C
 EDITABLE = {C_CODE, C_TONE, C_BOX, C_PRICE, C_DISC}
 
 
-class PermitEditor(QDialog):
+class PermitEditor(Unsaved, QDialog):
     def __init__(self, user, permit_id=None, parent=None, channel="local", readonly=False):
         super().__init__(parent); self.user = user; self.pid = permit_id; self.channel = channel; self.rows = []; self._busy = False
         self.status = cy.P_DRAFT; self.number = ""; self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14)
@@ -148,7 +148,7 @@ class PermitEditor(QDialog):
         else: self.add_row(); self.b_print.setEnabled(False)
         perm = {"cash": "cash_sales", "export": "export_sales"}.get(channel, "permits")
         if readonly or not (sv.can(user, perm) or sv.can(user, "permits")) or self.status not in (cy.P_DRAFT, cy.P_REJECTED): self.set_readonly()
-        self.set_badge(); self.update_customer()
+        self.set_badge(); self.update_customer(); self._mark()
 
     # ---------------- بيانات
     def load_customers(self, select_id=None):
@@ -187,7 +187,7 @@ class PermitEditor(QDialog):
         for l in p.lines:
             r = self.add_row(blocked=True); self.rows[r] = dict(item_id=l.item_id, mpb=l.m_per_box)
             for c, v in ((C_CODE, l.code), (C_DESC, l.description), (C_SIZE, l.size), (C_SORT, l.sorting), (C_COLOR, l.color), (C_TONE, l.tone),
-                         (C_MPB, fmt(l.m_per_box, 3)), (C_BOX, fmt(l.boxes, 3)), (C_QTY, fmt(l.qty)), (C_PRICE, fmt(l.unit_price)),
+                         (C_MPB, fmt(l.m_per_box, 3)), (C_BOX, fmt(l.boxes, 3)), (C_QTY, fmt(l.qty, 3)), (C_PRICE, price(l.unit_price)),
                          (C_DISC, fmt(l.discount_pct, 3)), (C_TOT, fmt(l.total))):
                 self.put(r, c, v)
         if self.export and getattr(p, "rate", 0):                      # التصريح بيفتح بالسعر اللي اتحفظ بيه
@@ -262,7 +262,7 @@ class PermitEditor(QDialog):
             self.rows[r] = dict(item_id=it.id, mpb=it.meters_per_box or 0)
             for c, v in ((C_CODE, it.code), (C_DESC, " ".join(x for x in (it.kind, it.name) if x)), (C_SIZE, it.size), (C_SORT, it.sorting),
                          (C_COLOR, it.color), (C_MPB, fmt(it.meters_per_box or 0, 3)),
-                         (C_PRICE, fmt(self._usd_price(it) if self.export else (it.price or 0))), (C_DISC, "0")):
+                         (C_PRICE, price(self._usd_price(it) if self.export else it.price)), (C_DISC, "0")):
                 self.put(r, c, v)
             f = self.t.item(r, C_PRICE).flags(); ok = self.can_price or self.export or not it.price
             self._busy = True; self.t.item(r, C_PRICE).setFlags(f | Qt.ItemIsEditable if ok else f & ~Qt.ItemIsEditable); self._busy = False
@@ -323,12 +323,12 @@ class PermitEditor(QDialog):
 
     def recalc(self, r):
         qty = cy.m2(num(self.t.item(r, C_BOX).text()), self.rows[r]["mpb"])
-        self.put(r, C_QTY, fmt(qty))
+        self.put(r, C_QTY, fmt(qty, 3))
         c = sv.calc_line(qty, num(self.t.item(r, C_PRICE).text()), num(self.t.item(r, C_DISC).text()), self.vat_rate)
         self.put(r, C_TOT, fmt(c["total"])); self.totals()
 
-    def line_data(self):
-        out = []
+    def line_data(self, raw=False):
+        out = []; num = (lambda t: t.strip()) if raw else globals()["num"]          # للحفظ: النص زي ما هو، عشان الحروف تترفض برسالة
         for r in range(self.t.rowCount()):
             g = lambda c: self.t.item(r, c).text()
             if not g(C_CODE).strip(): continue
@@ -338,9 +338,9 @@ class PermitEditor(QDialog):
         return out
 
     def totals(self):
-        ls = self.line_data(); calc = [sv.calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]) for l in ls if l["qty"] > 0]
+        self.err.setText(""); ls = self.line_data(); calc = [sv.calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]) for l in ls if l["qty"] > 0]
         t = sv.calc_totals(calc)
-        self.lbl["boxes"].setText(fmt(sum(l["boxes"] for l in ls), 3) or "0"); self.lbl["meters"].setText(fmt(sum(l["qty"] for l in ls)))
+        self.lbl["boxes"].setText(fmt(sum(l["boxes"] for l in ls), 3) or "0"); self.lbl["meters"].setText(fmt(sum(l["qty"] for l in ls), 3) or "0")
         self.lbl["sub"].setText(fmt(t["subtotal"])); self.lbl["disc"].setText(fmt(t["discount"])); self.lbl["net"].setText(fmt(t["net"]))
         self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " " + self.cur)
         if self.export: self.lbl["egp"].setText(fmt(t["total"] * self.rate) + " ج.م")
@@ -368,11 +368,12 @@ class PermitEditor(QDialog):
     # ---------------- حفظ
     def save(self, submit):
         self.err.setText("")
+        if not self.zero_ok(): return
         try:
             pid = cy.save_permit(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), payment=self.pay.currentText(),
                                       notes=self.notes.text().strip(), channel=self.channel, sale_type=self.stype.currentText(),
                                       currency="USD" if self.export else "EGP", rate=self.rate),
-                                 self.line_data(), self.user.username, self.pid, submit and self.channel not in ("cash", "export"), getattr(self, "_seen", ""))
+                                 self.line_data(True), self.user.username, self.pid, submit and self.channel not in ("cash", "export"), getattr(self, "_seen", ""))
             from .. import seen as _sn
             self._seen = _sn.take(Permit, pid)
             if submit and self.channel in ("cash", "export"): cy.instant_approve(pid, self.user.username)
@@ -398,14 +399,15 @@ class PermitEditor(QDialog):
 
 def print_permit(parent, pid):
     p = cy.get_permit(pid); c = p.customer
-    rows = [(l.line_no, l.code, l.description, l.size, l.sorting, l.tone, fmt(l.m_per_box, 3), fmt(l.boxes, 3), fmt(l.qty), fmt(l.unit_price),
+    rows = [(l.line_no, l.code, l.description, l.size, l.sorting, l.tone, fmt(l.m_per_box, 3), fmt(l.boxes, 3), fmt(l.qty, 3), price(l.unit_price),
              fmt(l.discount_pct, 3), fmt(l.total)) for l in p.lines]
     meta = [("العميل / الوكيل", c.name), ("المحافظة", c.governorate), ("الرقم الضريبي", c.tax_id), ("التاريخ", f"{p.date:%d/%m/%Y}"),
             ("الدفع", p.payment), ("الحالة", p.status), ("أنشأه", p.created_by),
             ("الاعتماد", f"{p.approved_by}  {p.approved_at:%d/%m/%Y %H:%M}" if p.approved_at else "—"), ("ملاحظات", p.notes)]
-    tots = [("إجمالي الكراتين", fmt(p.boxes, 3)), ("إجمالي الأمتار", fmt(p.meters)), ("قبل الضريبة", fmt(p.subtotal - p.discount)),
-            ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + " ج.م")]
-    h = cw.document_html("تصريح بيع", p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],
+    tots = [("إجمالي الكراتين", fmt(p.boxes, 3)), ("إجمالي الأمتار", fmt(p.meters, 3)), ("قبل الضريبة", fmt(p.subtotal - p.discount)),
+            ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + (" $" if p.channel == "export" else " ج.م"))]
+    kind = {"export": "تصريح مبيعات تصدير", "cash": "تصريح مبيعات نقدي"}.get(p.channel, "تصريح بيع")
+    h = cw.document_html(kind, p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],
                          rows, tots, ("المبيعات", "الحسابات", "مدير المبيعات"))
     tt.print_html(parent, f"تصريح {p.number}", h, landscape=False)
 

@@ -43,6 +43,8 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
     """data: date, customer_id, payment, notes, channel — lines: item_id/code, tone, boxes, qty, unit_price, discount_pct"""
     if not data.get("customer_id"): raise ValueError("اختار العميل")
     from . import seen as _sn
+    from .services import check_lines
+    check_lines(lines)
     with db.session() as s:
         _sn.check(s, Permit, permit_id, seen)
         clean = []
@@ -81,7 +83,7 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
                 discount_pct=_f(l.get("discount_pct")), net=c["net"], vat_rate=vr, vat=c["vat"], total=c["total"]))
         t = calc_totals(calc)
         p.subtotal, p.discount, p.vat, p.total = t["subtotal"], t["discount"], t["vat"], t["total"]
-        p.boxes = r2(sum(x[3] for x in clean)); p.meters = r2(sum(x[4] for x in clean))
+        p.boxes = r2(sum(x[3] for x in clean)); p.meters = r3(sum(x[4] for x in clean))
         if submit:
             p.status = P_PENDING; p.submitted_at = dt.datetime.now()
         s.commit()
@@ -281,7 +283,7 @@ def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", dri
         if not d.lines: raise ValueError("مفيش كميات للصرف")
         t = calc_totals(calc)
         d.subtotal, d.discount, d.vat, d.total = t["subtotal"], t["discount"], t["vat"], t["total"]
-        d.boxes, d.meters = r2(tb), r2(tq)
+        d.boxes, d.meters = r2(tb), r3(tq)
         s.add(d); s.flush()
         for dl in d.lines:
             if dl.item_id:
@@ -736,13 +738,17 @@ def import_prices(path, apply=True, user_name=""):
                 if str(col).strip() == k: return r[col]
         return None
 
-    changed, same, missing, preview = 0, 0, [], []
+    from .table_reader import is_bad_number
+    changed, same, missing, preview, errors, seen = 0, 0, [], [], [], set()
     with db.session() as s:
-        for r in rows:
+        for n, r in enumerate(rows, 2):
             code = _t(pick(r, PRICE_IMPORT_COLS["code"]))
             if not code: continue
             price = pick(r, PRICE_IMPORT_COLS["price"])
             if price in (None, ""): continue
+            if is_bad_number(price) or _f(price) < 0: errors.append(f"سطر {n}: كود {code} — السعر «{price}» مش رقم سليم"); continue
+            if code in seen: errors.append(f"سطر {n}: كود {code} متكرر في الملف — اتاخد الأول بس"); continue
+            seen.add(code)
             new = r2(_f(price))
             it = s.scalar(select(Item).where(or_(Item.code == code, Item.gs1 == code)))
             if not it: missing.append(code); continue
@@ -758,7 +764,7 @@ def import_prices(path, apply=True, user_name=""):
                                new_price=r2(r["new"]), method="استيراد من Excel", user=user_name))
                 it.price = r2(r["new"]); changed += 1
             s.commit()
-    return dict(changed=changed if apply else len(preview), same=same, missing=missing, preview=preview, applied=apply)
+    return dict(changed=changed if apply else len(preview), same=same, missing=missing, preview=preview, applied=apply, errors=errors)
 
 
 # ====================================================================== أرشيف النظام القديم

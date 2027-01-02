@@ -172,7 +172,6 @@ SCREEN_REQ = {
     'توجيه إذن الصرف للمخزن': ('permits', 'warehouse_issue'),
     'توجيه إذن الصرف للمخزن (نقدي)': ('cash_sales', 'warehouse_issue'),
     'إذون تسليم مبيعات محلي': ('warehouse_issue',),
-    'إذون تسليم محلي (الأرشيف)': ('inv_view', 'reports'),
     'استعلام منصرف الأصناف بإذون': ('inquiry', 'reports', 'warehouse_issue'),
     'مراجعة إذون تسليم المبيعات آجل': ('delivery_review', 'invoice_issue'),
     'التحصيل من العملاء': ('collections', 'collections_cancel', 'reports'),

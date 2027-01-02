@@ -365,6 +365,16 @@ def read_rows(path, expected=()):
 _DIG = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
 
 
+_CUR = re.compile(r"ج\.?\s*م\.?|جنيه|جم|دولار|EGP|USD|LE|\$|م2|م²|%", re.I)
+
+
+def is_bad_number(v):
+    """مكتوب حاجة مش رقم (حروف). الفاضي مش غلط، والعملة جنب الرقم مسموحة."""
+    if v is None or isinstance(v, (int, float)): return v != v
+    s = _CUR.sub("", str(v).translate(_DIG)).strip()
+    return bool(str(v).strip()) and (not any(c.isdigit() for c in s) or any(c.isalpha() for c in s))
+
+
 def to_number(v):
     """رقم من أي شكل: 1,250.50 / ١٢٥٠٫٥ / «250 ج.م» / $ 6.5 / (100) سالب"""
     if v is None or v == "": return 0.0

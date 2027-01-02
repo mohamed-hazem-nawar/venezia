@@ -201,10 +201,9 @@ def directory(status=None, factory=None, search=None, limit=400):
         if factory and factory != "all":
             q = q.where(Employee.factory == factory)
         if search:
-            like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like),
-                            Employee.national_id.like(like), Employee.phone.like(like), Employee.mobile.like(like),
-                            Employee.sub_form_emp.like(like)))
+            x = search.strip(); like = f"%{x}%"          # رقم قصير = كود بس، عشان كود 103193 مايجيبش موظف رقمه القومي فيه نفس الأرقام
+            more = ([Employee.national_id, Employee.insurance_no, Employee.phone, Employee.mobile, Employee.card_code] if len(x) >= 7 else [Employee.card_code]) if x.isdigit() else [Employee.sub_form_emp, Employee.form_emp, Employee.job]
+            q = q.where(or_(Employee.name.like(like), Employee.code.like(like), *(c.like(like) for c in more)))
         q = q.order_by(Employee.code).limit(limit)
         return s.scalars(q).all()
 
@@ -3524,14 +3523,17 @@ def name_word_count(name):
 
 
 def set_income_value(emp_id, field_key, value):
-    """تعديل يدوي لقيمة بند دخل لموظف (من الجدول)."""
+    """تعديل يدوي لقيمة بند دخل لموظف. بند استحقاق: الفرق بيتزوّد على الإجمالي (Gross)، والصافي = الإجمالي − الخصومات."""
+    est = {f["key"] for f in income_fields("استحقاق", active_only=False)}
     with db.session() as s:
-        ev = s.scalar(select(EmployeeIncomeValue).where(
-            EmployeeIncomeValue.employee_id == emp_id, EmployeeIncomeValue.field_key == field_key))
-        if ev:
-            ev.value = _f(value)
-        else:
-            s.add(EmployeeIncomeValue(employee_id=emp_id, field_key=field_key, value=_f(value)))
+        cur = {x.field_key: x for x in s.scalars(select(EmployeeIncomeValue).where(EmployeeIncomeValue.employee_id == emp_id))}; V = lambda k: (cur[k].value or 0) if k in cur else 0
+
+        def put(k, v):
+            if k in cur: cur[k].value = v
+            else: cur[k] = EmployeeIncomeValue(employee_id=emp_id, field_key=k, value=v); s.add(cur[k])
+        d = _f(value) - V(field_key)
+        if field_key in est and d: put("gross", round(V("gross") + d, 2)); put("net", round(V("gross") - V("deductions"), 2))
+        put(field_key, _f(value))
         s.commit()
         return True
 

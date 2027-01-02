@@ -269,7 +269,8 @@ class CashOutPage(QWidget):
         rid = cw.current_id(self.t); r = next((x for x in self.rows if x["id"] == rid), None)
         if not r: theme.info(self, "اختر سند من القائمة."); return
         if r.get("approved"): theme.info(self, "السند معتمد بالفعل."); return
-        if not theme.ask(self, f"اعتماد سند الصرف {r['number']} بصافي {r['amount']:,.2f}؟"): return
+        w = fin.cash_short(r["amount"]) if r.get("method", "نقدي") == "نقدي" else ""
+        if not theme.ask(self, f"اعتماد سند الصرف {r['number']} بصافي {r['amount']:,.2f}؟" + (f"\n\n{w}\nتكمّل؟" if w else "")): return
         try: fin.approve_expense(r["id"], self.user.username, True)
         except ValueError as e: theme.warn(self, str(e)); return
         theme.info(self, f"اتعتمد السند {r['number']} ✓", "تم"); self.reload()

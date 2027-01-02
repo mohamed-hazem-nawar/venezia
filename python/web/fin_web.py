@@ -577,9 +577,9 @@ def p_cust_balances(a, u):
 def p_sup_statement(a, u):
     d1, d2, dr = rng(a, 0, True); sups = sup.suppliers_list(); opts = [(str(x["id"]), x["name"]) for x in sups]
     sid = a.get("sup") or (opts[0][0] if opts else ""); rows = sup.supplier_statement(int(sid), d1, d2) if str(sid).isdigit() else []
-    tb = table([("التاريخ", "date", "d"), ("المستند", "ref", ""), ("البيان", "desc", ""), ("مدين (علينا)", "debit", "m"), ("دائن (دفعنا)", "credit", "m"), ("الرصيد", "bal", "m")], rows, id_key=None)
+    tb = table([("التاريخ", "date", "d"), ("المستند", "ref", ""), ("البيان", "desc", ""), ("مدين (دفعنا)", "debit", "m"), ("دائن (علينا)", "credit", "m"), ("الرصيد", "bal", "m")], rows, id_key=None)
     return ctx("fin_sup_statement", "كشف حساب الموردين", "حركة أي مورد — فواتير الشراء (علينا) والمدفوعات (دفعنا) ورصيده الجاري", "#B45309",
-               [("إجمالي المشتريات", m(sum(r["debit"] for r in rows)), "#B45309"), ("إجمالي المدفوع", m(sum(r["credit"] for r in rows)), PRIMARY), ("الرصيد (علينا للمورد)", m(rows[-1]["bal"] if rows else 0), RED)],
+               [("إجمالي المشتريات", m(sum(r["credit"] for r in rows)), "#B45309"), ("إجمالي المدفوع", m(sum(r["debit"] for r in rows)), PRIMARY), ("الرصيد (علينا للمورد)", m(rows[-1]["bal"] if rows else 0), RED)],
                [tb], banner=[REFRESH], dr=dr, view=True, view_export=True, export_title="كشف حساب المورد", filters=[dict(name="sup", label="المورد", type="select", options=opts, value=str(sid))])
 
 

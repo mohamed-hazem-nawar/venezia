@@ -216,6 +216,7 @@ def delete_items(ids):
 
 def import_items(path, apply=True):
     """بيستورد/بيحدّث الأصناف من Excel (على أساس الكود). apply=False: معاينة من غير حفظ."""
+    from .table_reader import is_bad_number
     pick = lambda row, key: next((row[c] for c in ITEM_COLS[key] if c in row), None)
     new = upd = skipped = 0; dup = []; seen = set(); errors = []; preview = []
     with db.session() as s:
@@ -226,6 +227,8 @@ def import_items(path, apply=True):
                 if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: كود الصنف فاضي")
                 skipped += 1; continue
             if code in seen: dup.append(code); errors.append(f"سطر {n}: الكود {code} متكرر في الملف (هياخد آخر سطر)")
+            bad = next((f"{ITEM_COLS[k][0]} «{pick(row, k)}»" for k in ("tiles", "meters", "price", "price_usd", "min_stock") if is_bad_number(pick(row, k)) or _f(pick(row, k)) < 0), None)
+            if bad: errors.append(f"سطر {n}: كود {code} — {bad} مش رقم سليم"); skipped += 1; continue
             seen.add(code)
             vals = dict(gs1=_t(pick(row, "gs1")), name=_t(pick(row, "name")), size=_t(pick(row, "size")),
                         category=_t(pick(row, "category")), kind=_t(pick(row, "kind")), sorting=canon_sorting(_t(pick(row, "sorting"))),
@@ -241,7 +244,7 @@ def import_items(path, apply=True):
                 upd += 1
                 if apply:
                     for k, v in vals.items():
-                        if k in ("price", "price_usd", "min_stock") and not v: continue   # ملف مفيهوش السعر: ما نمسحش السعر الموجود
+                        if k == "active" and not _t(pick(row, "status")) or not v and k != "active": continue   # خانة فاضية أو عمود مش في الملف: ما نمسحش الموجود
                         setattr(o, k, v)
             else:
                 new += 1
@@ -374,10 +377,48 @@ def bulk_update_prices(field, mode, amount, category="", ids=None, user=""):
     return n
 
 
+NO_CREDIT = "حد الائتمان بيغيّره الحسابات أو المدير بس."
+def can_credit(user): return has_perm(user, "permit_approve") or has_perm(user, "credit_override")
+
+
+def can_credit_now():
+    """المستخدم اللي فاتح البرنامج دلوقتي — من غير دخول (اختبار/استيراد) مفيش قفل."""
+    from . import audit
+    from .models import User
+    if not audit.CURRENT: return True
+    with db.session() as s: u = s.scalar(select(User).where(User.username == audit.CURRENT)); return u is None or can_credit(u)
+
+
+def check_customer(name, tax, phone, limit=0):
+    if not (name or "").strip(): raise ValueError("الاسم مطلوب")
+    if any(c.isalpha() for c in tax or ""): raise ValueError("الرقم الضريبي / القومي لازم أرقام بس")
+    if any(c.isalpha() for c in phone or ""): raise ValueError("التليفون فيه حروف")
+    if (limit or 0) < 0: raise ValueError("حد الائتمان ماينفعش بالسالب")
+
+
+def fold(t):
+    """نص موحّد للبحث والمقارنة: أ/إ/آ = ا، ى = ي، ة = ه، ومن غير مسافات زيادة."""
+    return " ".join(str(t or "").translate(str.maketrans("أإآىةؤئ", "ااايهوي", "\u0640\u064b\u064c\u064d\u064e\u064f\u0650\u0651\u0652")).lower().split())
+
+
+def customer_warn(cid, name, tax):
+    """تنبيه قبل الحفظ (مش منع): اسم أو رقم ضريبي متسجّل قبل كده، أو عدد أرقام غير 9/14."""
+    tax = (tax or "").strip(); w = []
+    with db.session() as s:
+        for n, x in s.execute(select(Customer.name, Customer.tax_id).where(Customer.kind != "export", Customer.id != (cid or 0))):
+            if fold(n) == fold(name): w.append(f"• فيه عميل بنفس الاسم: {n}")
+            elif tax and x == tax: w.append(f"• الرقم الضريبي ده متسجّل للعميل: {n}")
+    d = sum(c.isdigit() for c in tax)
+    if tax and d not in (9, 14): w.append(f"• الرقم مكتوب {d} رقم — المفروض 9 للشركة أو 14 للرقم القومي")
+    return "\n".join(w[:5])
+
+
 def bulk_customer_credit(governorate, limit, user=""):
     """تحديد حد ائتمان جماعي للعملاء المحليين. governorate فاضي = الكل. بيرجّع العدد."""
     from .models import Customer
     lim = _f(limit)
+    if not can_credit_now(): raise ValueError(NO_CREDIT)
+    if lim < 0: raise ValueError("حد الائتمان ماينفعش بالسالب")
     n = 0
     with db.session() as s:
         q = s.query(Customer).filter(Customer.kind != "export")
@@ -388,6 +429,19 @@ def bulk_customer_credit(governorate, limit, user=""):
             c.credit_limit = lim; n += 1
         s.commit()
     return n
+
+
+def check_lines(lines):
+    """سطور التصريح/الفاتورة: حروف مكان الأرقام، سعر أو كمية بالسالب، وخصم برّه 0–100% — بيترفضوا برسالة بدل ما يتحسبوا صفر في صمت."""
+    from .table_reader import is_bad_number
+    for l in lines:
+        c = (str(l.get("code") or "")).strip()
+        if not c: continue
+        for k, n in (("boxes", "الكراتين"), ("qty", "الكمية"), ("unit_price", "السعر"), ("discount_pct", "الخصم")):
+            v = l.get(k)
+            if is_bad_number(v): raise ValueError(f"الصنف {c}: {n} «{v}» مش رقم")
+            if _f(v) < 0: raise ValueError(f"الصنف {c}: {n} ماينفعش بالسالب")
+        if _f(l.get("discount_pct")) > 100: raise ValueError(f"الصنف {c}: الخصم {_f(l.get('discount_pct')):g}% — لازم من 0 لـ 100")
 
 
 def calc_line(qty, price, discount_pct=0.0, vat_rate=14.0):
@@ -417,6 +471,7 @@ def next_number(s, prefix_key="inv_prefix", next_key="inv_next", default_prefix=
 def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen="", reason="", is_admin=False):
     """data: date, customer_id, warehouse_id, payment, notes, status — lines: list of dict (code, qty, unit_price, ...)"""
     if not data.get("customer_id"): raise ValueError("اختار العميل")
+    check_lines(lines)
     clean = [l for l in lines if (l.get("code") or "").strip() and _f(l.get("qty")) > 0]
     if not clean: raise ValueError("الفاتورة فاضية — ضيف صنف بكمية")
     from . import seen as _sn
@@ -434,7 +489,7 @@ def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen=""
                 number, n, cnt = next_number(s, "cashinv_prefix", "cashinv_next", "N-")
             else:
                 number, n, cnt = next_number(s)
-            inv = Invoice(number=number, created_by=user_name); s.add(inv)
+            inv = Invoice(number=number, created_by=user_name, channel="cash" if (data.get("payment") or "") == "نقدي" else "local"); s.add(inv)
             cnt.value = str(n + 1)
         inv.date = data["date"]; inv.customer_id = data["customer_id"]; inv.warehouse_id = data.get("warehouse_id")
         inv.payment = data.get("payment", "آجل"); inv.notes = data.get("notes", ""); inv.status = data.get("status", "مسودة")
@@ -690,12 +745,21 @@ def take_out(s, item_id, warehouse_id, qty, boxes, only=None):
     return qty, boxes
 
 
+def pair_up(s, item_id, qty, boxes):
+    """إضافة للتام/التصدير بالكراتين بس: الأمتار بتتحسب من متر الكرتونة (والعكس)."""
+    if (not qty) == (not boxes): return qty, boxes
+    m = s.scalar(select(Item.meters_per_box).where(Item.id == int(item_id))) or 0
+    if m <= 0: return qty, boxes
+    return (r3(boxes * m), boxes) if not qty else (qty, r3(qty / m))
+
+
 def put_opening(s, item_id, warehouse_id, qty, boxes, date, notes="رصيد أول المدة", user_name="", kind="رصيد أول المدة"):
     """رصيد أول المدة رقم واحد لكل صنف في المخزن: لو متسجّل قبل كده الجديد بيحل محل القديم (مش بيتجمع عليه). بيرجّع القديم أو None."""
     qty = _f(qty); boxes = _f(boxes)
     if qty < 0 or boxes < 0: raise ValueError("رصيد أول المدة ماينفعش بالسالب")
     if not qty and not boxes: raise ValueError("اكتب الكمية")
     if _counts_only(warehouse_id): qty = qty or boxes; boxes = boxes or qty
+    else: qty, boxes = pair_up(s, item_id, qty, boxes)
     olds = s.scalars(select(StockMove).where(StockMove.item_id == int(item_id), StockMove.warehouse_id == int(warehouse_id),
                                              StockMove.kind.in_(OPENING_KINDS)).order_by(StockMove.id)).all()
     other = next((o for o in olds if o.date and o.date.year != date.year), None)
@@ -736,6 +800,7 @@ def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=
         with db.session() as s: put_opening(s, item_id, warehouse_id, qty, boxes, date or dt.date.today(), notes, user_name, kind); s.commit()
         return
     with db.session() as s:
+        if not only and qty >= 0 and boxes >= 0: qty, boxes = pair_up(s, item_id, qty, boxes)
         if qty < 0 or boxes < 0: qty, boxes = (-x for x in take_out(s, item_id, warehouse_id, qty, boxes, only))
         s.add(StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
                         kind=kind, notes=notes, created_by=user_name,
@@ -948,6 +1013,7 @@ def returnable_lines(invoice_id):
 def create_return(invoice_id, qtys: dict, user_name="", date=None, notes="", status="مسودة", return_id=None):
     """qtys: {line_id: الكمية المرتجعة}. المرتجع بياخد أسعار وخصم الفاتورة الأصلية."""
     info = returnable_lines(invoice_id)
+    if date and info.get("date") and date < info["date"]: raise ValueError(f"تاريخ المرتجع قبل تاريخ الفاتورة ({info['date']:%d/%m/%Y})")
     lines = []
     for l in info["lines"]:
         q = _f(qtys.get(l["line_id"]))
@@ -1251,11 +1317,11 @@ def sales_series(mode="سنوي"):
 
 
 def profit_series(year=None):
-    """[(الشهر, الإيراد, التكلفة, صافي الربح)] على مدار السنة — بعد المرتجعات."""
+    """[(الشهر, الإيراد, التكلفة, صافي الربح)] على مدار السنة — بعد المرتجعات ومن غير ض.ق.م (زي قائمة الدخل)."""
     year = year or dt.date.today().year
     rev = [0.0] * 12; cost = [0.0] * 12
     with db.session() as s:
-        rows = s.execute(select(Invoice.date, Invoice.kind, InvoiceLine.qty, InvoiceLine.total, Item.cost)
+        rows = s.execute(select(Invoice.date, Invoice.kind, InvoiceLine.qty, InvoiceLine.total - func.coalesce(InvoiceLine.vat, 0), Item.cost)
                          .join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
                          .join(Item, Item.id == InvoiceLine.item_id, isouter=True)
                          .where(Invoice.status == "نهائية", Invoice.currency != "USD",
@@ -1268,18 +1334,18 @@ def profit_series(year=None):
 
 
 def channel_breakdown(year=None):
-    """توزيع المبيعات على القنوات: محلي آجل / نقدي / تصدير (بالجنيه، التصدير محوّل تقريبيًا بالدولار المسجّل)."""
+    """توزيع المبيعات على القنوات: محلي آجل / نقدي / تصدير — كله بالجنيه، والتصدير بسعر صرف كل فاتورة."""
     year = year or dt.date.today().year
     local_credit = local_cash = export = 0.0
     with db.session() as s:
-        rows = s.execute(select(Invoice.kind, Invoice.total, Invoice.currency, Invoice.payment).where(
+        rows = s.execute(select(Invoice.kind, Invoice.total, Invoice.currency, Invoice.payment, Invoice.rate).where(
             Invoice.status == "نهائية", Invoice.date >= dt.date(year, 1, 1), Invoice.date <= dt.date(year, 12, 31))).all()
-    for kind, total, cur, pay in rows:
+    for kind, total, cur, pay, rate in rows:
         v = (total or 0) * (1 if kind == "sale" else -1)
-        if cur == "USD": export += v
+        if cur == "USD": export += v * (rate or 1)
         elif (pay or "") == "نقدي": local_cash += v
         else: local_credit += v
-    return [("محلي آجل", r2(local_credit)), ("نقدي", r2(local_cash)), ("تصدير (دولار)", r2(export))]
+    return [("محلي آجل", r2(local_credit)), ("نقدي", r2(local_cash)), ("تصدير (بالجنيه)", r2(export))]
 
 
 def profit_totals(year=None):
@@ -1302,12 +1368,12 @@ def user_activity_series(username, days=14):
     return [(d.strftime("%m-%d"), counts[d]) for d in sorted(counts)]
 
 
-def top_items(n=5, since=None):
+def top_items(n=5, since=None, until=None):
     since = since or dt.date.today().replace(month=1, day=1)
     with db.session() as s:
         rows = s.execute(select(InvoiceLine.code, InvoiceLine.description, InvoiceLine.size, Invoice.kind, InvoiceLine.qty)
                          .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
-                         .where(Invoice.status == "نهائية", Invoice.date >= since)).all()
+                         .where(Invoice.status == "نهائية", Invoice.date >= since, *([Invoice.date <= until] if until else []))).all()
     by = {}
     for code, desc, size, kind, qty in rows:
         d = by.setdefault(code, [desc, size, 0.0]); d[2] += qty if kind == "sale" else -qty
