@@ -9,11 +9,14 @@ from . import theme, cycle_widgets as cw
 
 LOCK = "مالكش صلاحية {0} في «{1}» — المدير بيفتحها من «المستخدمين والصلاحيات»"
 # نوع الشاشة الداخلية (تاب) → الجدول اللي صفوفها منه
-TAB_TABLE = {"_MovesTab": "stock_moves", "_BinCardTab": "stock_moves", "_ItemMovementTab": "stock_moves", "_CustodyTab": "custodies", "_BalancesTab": "items", "_PenaltyEntryTab": "penalty_entries", "CashboxReceiptWidget": "cashbox_receipts",
+TAB_TABLE = {"_MovesTab": "stock_moves", "_BinCardTab": "stock_moves", "_ItemMovementTab": "stock_moves", "_CustodyTab": "custodies", "_BalancesTab": "items", "InternalTab": "stock_moves", "_PenaltyEntryTab": "penalty_entries", "CashboxReceiptWidget": "cashbox_receipts",
              "CheckoutPage": "employee_effects"}
 ATTR_TABLE = {("LeaveSheetPage", "rt"): "leave_reconciles", ("LeaveSheetPage", "t"): "employee_effects", ("LeaveSheetPage", "yt"): "", ("ListTab", "t"): "", ("MatchTab", "t"): "", ("BulkTab", "t"): "", ("WarehousePage", "t1"): "permits", ("PricesPage", "lt"): "price_log", ("ShiftsPage", "del_t"): "employee_shift_days",
               ("ShiftsPage", "nt"): "employees", ("MovementAbsencePage", "bt"): "employees", ("MovementAbsencePage", "t"): "employee_effects", ("PenaltiesPage", "agg_t"): "employees", ("PenaltiesPage", "rem_t"): "employees",
               ("EntitlementsPage", "t"): "employees", ("EntitlementsPage", "pt"): "", ("ExportPriceListPage", "miss"): ""}
+
+
+RO_TABS = ("_GroupReportTab", "StatementTab", "DailyTab")      # تقارير محسوبة: معاينة بس من غير تعديل ومسح
 
 
 class RecordView(QDialog):
@@ -199,9 +202,18 @@ class Actions:
         return out + [("delete" if rm else grey("trash", "مسح"), gate(R.DELETE, has.get("delete"), self.remove))]
 
     # ---- الأزرار
+    def _hook(self, name, r, act=""):
+        """التاب اللي ليه معاينة/تعديل/إلغاء بتاعه (إذن بكذا سطر)."""
+        fn = getattr(self.own, name, None)
+        if not callable(fn): return False
+        if act and not self.allowed(act): theme.warn(self.page, LOCK.format(act, self.perm)); return True
+        try: fn(self.rid(r))
+        except ValueError as e: theme.warn(self.page, str(e))
+        return True
+
     def view(self, r=None):
         r = self.pick() if r is None else r
-        if r is None: return
+        if r is None or self._hook("rec_view", r): return
         try:
             rec = self.record(r)
             if not rec: RowView(self.screen, list(zip(self.heads(), self.cells(r))), self.page).exec(); return
@@ -217,7 +229,7 @@ class Actions:
 
     def edit(self, r=None):
         r = self.pick() if r is None else r
-        if r is None: return
+        if r is None or self._hook("rec_edit", r, R.EDIT): return
         try:
             rec = self._rw(r, R.EDIT)
             if not rec: return
@@ -229,7 +241,7 @@ class Actions:
 
     def remove(self, r=None):
         r = self.pick() if r is None else r
-        if r is None: return
+        if r is None or self._hook("rec_remove", r, R.DELETE): return
         try:
             rec = self._rw(r, R.DELETE)
             if not rec: return
@@ -244,7 +256,8 @@ class Actions:
     def menu(self, pos):
         r = self.t.indexAt(pos).row()
         if r < 0: return
-        m = QMenu(self.t); v, e, d = m.addAction("👁 معاينة"), m.addAction("✏️ تعديل"), m.addAction("🗑 مسح"); x = m.exec(self.t.viewport().mapToGlobal(pos))
+        m = QMenu(self.t); v = m.addAction("👁 معاينة"); e, d = (None, None) if getattr(self, "ro", False) else (m.addAction("✏️ تعديل"), m.addAction("🗑 مسح")); x = m.exec(self.t.viewport().mapToGlobal(pos))
+        if x is None: return
         if x is v: self.view(r)
         elif x is e: self.edit(r)
         elif x is d: self.remove(r)
@@ -276,7 +289,7 @@ def bar(a):
     """صف الأزرار: التعديل والمسح بيتقفلوا من غير صلاحية بس بيفضلوا في مكانهم."""
     h = QHBoxLayout(); h.setSpacing(6); own = a.table or R.BY_SCREEN.get(a.screen, "") or bool(R.ALSO.get(a.screen))
     v = theme.btn("👁 معاينة", "", lambda: a.view()); h.addWidget(v); a.b_view = v
-    if own and R.SPEC.get(R.BY_TABLE.get(a.table or R.BY_SCREEN.get(a.screen, "")), (0,))[0] != 4:
+    if own and not getattr(a, "ro", False) and R.SPEC.get(R.BY_TABLE.get(a.table or R.BY_SCREEN.get(a.screen, "")), (0,))[0] != 4:
         for name, act, kind, fn in (("✏️ تعديل", R.EDIT, "", a.edit), ("🗑 مسح", R.DELETE, "danger", a.remove)):
             ok = a.allowed(act); b = theme.btn(name if ok else "🔒 " + name.split(" ", 1)[1], kind if ok else "", lambda _=False, f=fn: f()); b.setProperty("rec_act", act)
             if not ok: b.setStyleSheet("color:#94A3B8;background:#F1F5F9"); b.setToolTip(LOCK.format(act, a.perm))
@@ -306,7 +319,7 @@ def attach(page, screen, user):
         if cls == "_RegistryTab": table = {"equip": "equipment", "spare_sup": "spare_suppliers", "contractor": "contractors"}[own.kind]
         perm = own.w.get("name", "") if isinstance(getattr(own, "w", None), dict) else ""
         if screen == "المخازن (كل المخازن)": perm = _wh_tab(t, page) or perm
-        a = Actions(page, t, screen, user, table, perm, own if attr == "t" else None); t._rec = a
+        a = Actions(page, t, screen, user, table, perm, own if attr == "t" else None); t._rec = a; a.ro = cls in RO_TABS
         if (cls, attr) in ATTR_TABLE and not table: a.table = ""
         tools = getattr(t, "_tools_bar", None); b = bar(a)
         if tools is not None: tools.insertLayout(0, b)

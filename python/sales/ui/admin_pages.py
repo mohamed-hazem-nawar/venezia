@@ -14,7 +14,7 @@ from . import theme, table_tools as tt
 # ------------------------------------------------------------------ المخازن
 class WarehousesPage(QWidget):
     def __init__(self, user):
-        super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "warehouses")
+        super().__init__(); self.user = user; v = QVBoxLayout(self); self.can_edit = sv.can(user, "warehouses")
         from . import cycle_widgets as cw
         v.addWidget(cw.banner("المخازن", "مخازن الشركة", [], "#92400E"))
         bar = QHBoxLayout()
@@ -48,10 +48,11 @@ class WarehousesPage(QWidget):
 
     def rename(self):
         i = self._id()
-        if i is None: return
+        if i is None: theme.info(self, "دوس على المخزن الأول"); return
         n, ok = QInputDialog.getText(self, "تغيير الاسم", "الاسم الجديد:", text=self.t.item(self.t.currentRow(), 0).text())
         if ok and n.strip():
-            with db.session() as s: s.get(Warehouse, i).name = n.strip(); s.commit()
+            try: sv.rename_warehouse(i, n, self.user.username)
+            except ValueError as e: theme.warn(self, str(e)); return
             self.reload()
 
     def imp(self):
@@ -63,8 +64,11 @@ class WarehousesPage(QWidget):
 
     def toggle(self):
         i = self._id()
-        if i is None: return
-        with db.session() as s: w = s.get(Warehouse, i); w.active = not w.active; s.commit()
+        if i is None: theme.info(self, "دوس على المخزن الأول"); return
+        nm, st = (self.t.item(self.t.currentRow(), c).text() for c in (0, 1))
+        if not theme.ask(self, f"{'تعطّل' if st == 'نشط' else 'تفعّل'} «{nm}»؟" + ("\nمش هيظهر في الفواتير ولا التحويل." if st == "نشط" else ""), "تأكيد"): return
+        try: sv.toggle_warehouse(i, self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
         self.reload()
 
 

@@ -2,6 +2,7 @@
 كل الحركات على StockMove (qty = متر مربع للمنتجات أو كمية عامة، boxes = كراتين/عدد). الرصيد = مجموع الكميات.
 الوارد موجب والمنصرف سالب. بيعتمد على نفس جدول الحركات اللي المبيعات بتخصم منه، فمفيش ازدواج."""
 import datetime as dt
+import re
 from sqlalchemy import case, func, or_, select
 from . import db
 from .models import StockMove, Item, Warehouse
@@ -13,6 +14,7 @@ KIND_UNIT = {"finished": "كرتونة", "export": "كرتونة", "spare": "ع�
 
 
 def _r2(x): return round(float(x or 0), 2)
+def _r3(x): return round(float(x or 0), 3)
 
 
 def all_warehouses():
@@ -37,13 +39,14 @@ def summary(wid, low_level=10):
                          .where(StockMove.warehouse_id == wid).group_by(StockMove.item_id)).all()
         n_items = len(rows)
         total_qty = _r2(sum(r[1] or 0 for r in rows)); total_boxes = _r2(sum(r[2] or 0 for r in rows))
-        low = sum(1 for r in rows if 0 < (r[2] or r[1] or 0) <= low_level)
+        low = sum(1 for r in rows if 0 < (r[2] or r[1] or 0) <= low_level and (r[1] or 0) > -0.001)
         out = sum(1 for r in rows if abs(r[1] or 0) < 0.001 and abs(r[2] or 0) < 0.001)
+        neg = sum(1 for r in rows if (r[1] or 0) < -0.001 or (r[2] or 0) < -0.001)
         tin = s.execute(select(func.coalesce(func.sum(StockMove.boxes), 0)).where(
             StockMove.warehouse_id == wid, StockMove.date == today, or_(StockMove.qty > 0, StockMove.boxes > 0))).scalar()
         tout = s.execute(select(func.coalesce(func.sum(StockMove.boxes), 0)).where(
             StockMove.warehouse_id == wid, StockMove.date == today, or_(StockMove.qty < 0, StockMove.boxes < 0))).scalar()
-    return dict(n_items=n_items, total_qty=total_qty, total_boxes=total_boxes, low=low, out=out,
+    return dict(n_items=n_items, total_qty=total_qty, total_boxes=total_boxes, low=low, out=out, neg=neg,
                 today_in=_r2(tin), today_out=_r2(abs(tout or 0)))
 
 
@@ -53,7 +56,9 @@ def _moves_where(sel, wid, direction, d1, d2, q):
     elif direction == "out": sel = sel.where(or_(StockMove.qty < 0, StockMove.boxes < 0))
     if d1: sel = sel.where(StockMove.date >= d1)
     if d2: sel = sel.where(StockMove.date <= d2)
-    if q: sel = sel.where(or_(db.hit(q, Item.code), db.hit(q, Item.name), db.hit(q, StockMove.notes),
+    m = re.fullmatch(r"(?:IN|OUT)-(\d{1,9})", (q or "").strip().upper())               # رقم الإذن اللي ظاهر في الجدول
+    if m: sel = sel.where(or_(StockMove.id == int(m[1]), db.hit(q, StockMove.ref_no)))
+    elif q: sel = sel.where(or_(db.hit(q, Item.code), db.hit(q, Item.name), db.hit(q, StockMove.notes),
                               db.hit(q, StockMove.kind), db.hit(q, StockMove.supplier), db.hit(q, StockMove.ref_no)))
     return sel
 
@@ -67,6 +72,16 @@ def move_totals(wid, direction=None, d1=None, d2=None, q=""):
     return dict(count=n or 0, tin=_r2(i), tout=_r2(o), value=_r2(v))
 
 
+def doc_no(mid, qty, boxes, ref=""):
+    """رقم إذن الحركة: رقم الفاتورة/الإذن لو مكتوب، وإلا IN-/OUT- ورقم الحركة — نفس الرقم في كل التابات."""
+    return ref or f"{'OUT' if (qty or 0) < 0 or (boxes or 0) < 0 else 'IN'}-{mid}"
+
+
+def stamp(wid):
+    """بصمة حركات المخزن: لو اتغيّرت التابات التانية بتعيد حساب أرقامها."""
+    with db.session() as s: return tuple(s.execute(select(func.count(StockMove.id), func.max(StockMove.id), func.sum(StockMove.qty), func.sum(StockMove.boxes)).where(StockMove.warehouse_id == wid)).one()) + (dt.date.today(),)
+
+
 def moves(wid, direction=None, d1=None, d2=None, q="", limit=1000):
     """حركات المخزن للعرض (إذون إضافة / صرف / سجل تدقيق).
     direction: 'in' وارد موجب / 'out' منصرف سالب / None الكل."""
@@ -78,12 +93,12 @@ def moves(wid, direction=None, d1=None, d2=None, q="", limit=1000):
         sel = _moves_where(sel, wid, direction, d1, d2, q)
         out = []
         for r in s.execute(sel):
-            boxes = _r2(r[4]); cost = _r2(r[13])
-            out.append(dict(id=r[0], date=r[1], kind=r[2], qty=_r2(r[3]), boxes=boxes, notes=r[5] or "",
+            boxes = _r3(r[4]); cost = _r2(r[13])
+            out.append(dict(id=r[0], date=r[1], kind=r[2], qty=_r3(r[3]), boxes=boxes, notes=r[5] or "",
                             user=r[6] or "", at=r[7], code=r[8], name=r[9], size=r[10] or "",
                             supplier=r[11] or "", ref_no=r[12] or "", unit_cost=cost,
                             value=_r2(abs(boxes or r[3] or 0) * cost),
-                            number=(r[12] or f"{'OUT' if (r[3] or 0) < 0 or (r[4] or 0) < 0 else 'IN'}-{r[0]}")))
+                            number=doc_no(r[0], r[3], r[4], r[12])))
         return out
 
 
@@ -99,7 +114,7 @@ def balances(wid, q="", status=""):
         if q: sel = sel.where(or_(db.hit(q, Item.code), db.hit(q, Item.name)))
         rows = []
         for r in s.execute(sel):
-            qty = _r2(r[5]); boxes = _r2(r[6])
+            qty = _r3(r[5]); boxes = _r3(r[6])
             st = "سالب" if qty < -0.001 or boxes < -0.001 else "نافد" if (abs(qty) < 0.001 and abs(boxes) < 0.001) else ("منخفض" if (boxes or qty) <= 10 else "متوفر")
             if status and st != status: continue
             rows.append(dict(item_id=r[0], code=r[1], name=r[2], size=r[3] or "", group=r[4] or "",
@@ -120,22 +135,22 @@ def bin_card(item_id, wid, d1=None, d2=None):
                 StockMove.warehouse_id == wid, StockMove.item_id == item_id, StockMove.date < d1)) or 0.0
             base = base.where(StockMove.date >= d1)
         if d2: base = base.where(StockMove.date <= d2)
-        runb = _r2(ob); runq = _r2(oq); rows = []
+        runb = _r3(ob); runq = _r3(oq); rows = []
         tin = tout = qin = qout = 0.0
         for m in s.scalars(base):
             b = m.boxes or 0; q = m.qty or 0
-            runb = _r2(runb + b); runq = _r2(runq + q)
+            runb = _r3(runb + b); runq = _r3(runq + q)
             if b >= 0: tin += b
             else: tout += -b
             if q >= 0: qin += q
             else: qout += -q
-            rows.append(dict(date=m.date, kind=m.kind or "", number=f"{m.id}", source=m.notes or "",
-                             vin=_r2(b) if b >= 0 else None, vout=_r2(-b) if b < 0 else None,
-                             qvin=_r2(q) if q > 0 else None, qvout=_r2(-q) if q < 0 else None,
+            rows.append(dict(date=m.date, kind=m.kind or "", move_id=m.id, number=doc_no(m.id, q, b, m.ref_no), source=" — ".join(x for x in (m.supplier, m.notes) if x),
+                             vin=_r3(b) if b >= 0 else None, vout=_r3(-b) if b < 0 else None,
+                             qvin=_r3(q) if q > 0 else None, qvout=_r3(-q) if q < 0 else None,
                              running=runb, running_qty=runq, user=m.created_by or ""))
-        return dict(opening=_r2(ob), opening_qty=_r2(oq), rows=rows,
-                    total_in=_r2(tin), total_out=_r2(tout), total_qin=_r2(qin), total_qout=_r2(qout),
-                    balance=_r2(ob + tin - tout), balance_qty=_r2(oq + qin - qout))
+        return dict(opening=_r3(ob), opening_qty=_r3(oq), rows=rows,
+                    total_in=_r3(tin), total_out=_r3(tout), total_qin=_r3(qin), total_qout=_r3(qout),
+                    balance=_r3(ob + tin - tout), balance_qty=_r3(oq + qin - qout))
 
 
 def finished_today_sales(kind="finished"):
@@ -187,10 +202,16 @@ def custody_list(q="", status=""):
                      notes=c.notes, user=c.created_by) for c in s.scalars(sel)]
 
 
-def custody_set_status(cid, status):
+def custody_set_status(cid, status, user_name=""):
     with db.session() as s:
         c = s.get(Custody, cid)
-        if c: c.status = status; s.commit()
+        if c is None: raise ValueError("العهدة مش موجودة")
+        if status not in ("سارية", "مرتجعة", "مفقودة"): raise ValueError("الحالة مش معروفة")
+        if c.status == status: raise ValueError(f"العهدة {c.number} حالتها «{status}» بالفعل")
+        c.status = status; no = c.number; s.commit()
+    if user_name:
+        from . import audit
+        audit.log(user_name, "حالة عهدة", no, status)
 
 
 def custody_stats():
@@ -262,9 +283,9 @@ def group_report(wid, q=""):
             g = (grp or "— بدون مجموعة —")
             d = groups.setdefault(g, dict(group=g, items=0, total_qty=0.0, total_boxes=0.0, value=0.0))
             d["items"] += 1; d["total_qty"] += (qty or 0); d["total_boxes"] += (boxes or 0)
-            d["value"] += abs(boxes or qty or 0) * float(costs.get(iid, 0) or 0)
-    out = [dict(group=d["group"], items=d["items"], total_qty=_r2(d["total_qty"]),
-                total_boxes=_r2(d["total_boxes"]), value=_r2(d["value"]))
+            d["value"] += (boxes or qty or 0) * float(costs.get(iid, 0) or 0)          # السالب بينقص مش بيزود
+    out = [dict(group=d["group"], items=d["items"], total_qty=_r3(d["total_qty"]),
+                total_boxes=_r3(d["total_boxes"]), value=_r2(d["value"]))
            for d in groups.values() if not q or q in d["group"]]
     out.sort(key=lambda r: -r["value"])
     return out

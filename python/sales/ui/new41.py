@@ -155,6 +155,7 @@ class PurReqPage(QWidget):
         if ok: pq.bought(self.user, r["id"], t); self.reload()
 
     def cancel(self, r):
+        if r["status"] != pq.OPEN: raise ValueError(f"الطلب ده «{r['status']}» — ماينفعش يتلغي")
         w = ask_reason(self, f"إلغاء الطلب {r['number']}", "سبب الإلغاء *")
         if w: pq.cancel(self.user, r["id"], w); self.reload()
 
@@ -296,13 +297,15 @@ class InternalDialog(_Form):
         super().__init__(("صرف داخلي — " if out else "إضافة داخلية — ") + w["name"], parent, 880, "💾 حفظ الإذن"); self.user, self.w, self.rows, self.no = user, w, [], ""
         self.kind = self.field("نوع الإذن", QComboBox()); self.kind.addItems([wd.OUT_CH, wd.OUT_IN] if out else [wd.IN_CH, wd.IN_RT]); self.d = self.field("التاريخ", _date()); self.who = self.field("الجهة", QLineEdit()); self.who.setPlaceholderText("الشنفرة / القسم"); self.notes = self.field("البيان", QLineEdit())
         h = _ItemBox(self, self.show_bal); self.item = h.e; self.b, self.q = _num(0, 3), _num(0, 3)
-        for x in (QLabel("الكراتين"), self.b, QLabel("م² (لو سبتها بتتحسب)"), self.q, theme.btn("➕ إضافة الصنف", "green", self.add), theme.btn("شيل السطر المحدد", "", self.drop)): h.addWidget(x)
-        self.bal = QLabel(""); self.bal.setStyleSheet("color:#0F766E;font-weight:bold"); self.t = cw.table(["الكود", "الصنف", "الكراتين", "م²"], (140, 360, 120, 120), multi=False); self.body.addLayout(h); self.body.addWidget(self.bal); self.body.addWidget(self.t, 1); self.resize(940, 600); self.done_building()
+        h2 = QHBoxLayout()                       # صف لوحده: خانة الكود كانت بتصغر لحد ما الكود مايبانش
+        for x in (QLabel("الكراتين"), self.b, QLabel("م² (لو سبتها بتتحسب)"), self.q, theme.btn("➕ إضافة الصنف", "green", self.add), theme.btn("شيل السطر المحدد", "", self.drop)): h2.addWidget(x)
+        h2.addStretch()
+        self.bal = QLabel(""); self.bal.setStyleSheet("color:#0F766E;font-weight:bold"); self.t = cw.table(["الكود", "الصنف", "الكراتين", "م²"], (140, 360, 120, 120), multi=False); self.body.addLayout(h); self.body.addLayout(h2); self.body.addWidget(self.bal); self.body.addWidget(self.t, 1); self.resize(940, 600); self.done_building()
 
     def show_bal(self):
         i = _find_item(self.item.text())
         if not i: self.bal.setText(""); return
-        with db.session() as s: self.bal.setText(f"{i.name} {i.size or ''} {i.sorting or ''} — الرصيد: {q3(sv._stock_of(s, i.id, self.w['id'])[1])} كرتونة")
+        with db.session() as s: self.bal.setText(f"\u200f{i.name} {i.size or ''} {i.sorting or ''} — الرصيد: {q3(sv._stock_of(s, i.id, self.w['id'])[1])} كرتونة")
 
     def add(self):
         self.err.setText(""); i = _find_item(self.item.text())
@@ -329,7 +332,7 @@ def print_internal(parent, w, no):
 class InternalTab(QWidget):
     def __init__(self, user, w):
         super().__init__(); self.user, self.w = user, w; v = QVBoxLayout(self); ed = sv.can(user, "warehouses")
-        v.addWidget(cw.banner("صرف وإضافة داخلي (شنفرة / داخل المصنع)", "إذن برقم لوحده IO- بكذا صنف", ([theme.btn("➖ صرف داخلي", "danger", lambda: self.new(True)), theme.btn("➕ إضافة داخلية", "green", lambda: self.new(False))] if ed else []) + [theme.btn("🔄 تحديث", "", self.reload)], "#6D28D9")); self.k = cw.Kpis(4); v.addWidget(self.k)
+        v.addWidget(cw.banner("صرف وإضافة داخلي (شنفرة / داخل المصنع)", "إذن برقم لوحده IO- بكذا صنف", ([theme.btn("➖ صرف داخلي", "danger", lambda: self.new(True)), theme.btn("➕ إضافة داخلية", "", lambda: self.new(False))] if ed else []) + [theme.btn("🔄 تحديث", "", self.reload)], "#6D28D9")); self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("رقم الإذن / الصنف / البيان…", self.reload); b.addWidget(self.q, 1); self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); self.kd = cw.combo(wd.INTERNAL, "كل الأنواع"); self.kd.currentIndexChanged.connect(self.reload); b.addWidget(self.kd); b.addWidget(theme.btn("🖨 طباعة الإذن", "", self.prt)); v.addLayout(b)
         self.t = cw.table(["رقم الإذن", "التاريخ", "النوع", "كود الصنف", "الصنف", "المقاس", "الفرز", "كرتونة", "م²", "البيان", "المستخدم"], (125, 100, 210, 115, 230, 90, 80, 100, 110, 200, 100), multi=False); v.addWidget(self.t, 1); v.addLayout(cw.view_tools(self, self.t, "الإذون الداخلية — " + w["name"], self.q.clear)); self.reload()
 
@@ -343,6 +346,22 @@ class InternalTab(QWidget):
         if not d.exec(): return
         self.reload()
         if theme.ask(self, f"اتسجّل الإذن {d.no} ✓\n\nتطبعه دلوقتي؟", "تم"): print_internal(self, self.w, d.no)
+
+    def _no(self, rid):
+        r = next((x for x in self.rows if x["id"] == rid), None)
+        if not r: raise ValueError("اختار إذن الأول")
+        return r
+
+    def rec_view(self, rid): print_internal(self, self.w, self._no(rid)["number"])
+
+    def rec_edit(self, rid):
+        from PySide6.QtWidgets import QInputDialog
+        r = self._no(rid); t, ok = QInputDialog.getText(self, f"تعديل بيان الإذن {r['number']}", "الكميات مقفولة — لو فيها غلط امسح الإذن واعمله صح.\n\nالبيان:", text=r["notes"] or "")
+        if ok: wd.note_internal(self.user, self.w["id"], r["number"], t); self.reload()
+
+    def rec_remove(self, rid):
+        r = self._no(rid); n = sum(x["number"] == r["number"] for x in self.rows); w = ask_reason(self, f"إلغاء الإذن {r['number']} كله ({n} صنف)", "سبب الإلغاء *")
+        if w: wd.cancel_internal(self.user, self.w["id"], r["number"], w); self.reload(); theme.info(self, f"اتلغى الإذن {r['number']} والرصيد رجع زي ما كان ✓", "تم")
 
     def prt(self):
         i = cw.current_id(self.t); r = next((x for x in self.rows if x["id"] == i), None)

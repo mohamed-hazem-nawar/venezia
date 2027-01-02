@@ -158,7 +158,7 @@ def seen(u, rows):
 
 
 def side(r, c):
-    return f"وافق ✓ ({r[c + '_by']})" if r[c] == "ok" else f"رفض ✗ ({r[c + '_by']})" if r[c] == "no" else ("لسه" if r["status"] == WAIT else "—")
+    return f"وافق — {r[c + '_by']}" if r[c] == "ok" else f"رفض — {r[c + '_by']}" if r[c] == "no" else ("لسه" if r["status"] == WAIT else "—")
 
 
 def transfer_all(u, rows, from_id, to_id, notes=""):

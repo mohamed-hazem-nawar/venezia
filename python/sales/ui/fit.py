@@ -8,7 +8,7 @@ import re
 from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, QLocale, QIdentityProxyModel, SIGNAL, SLOT
 from PySide6.QtWidgets import (QApplication, QScrollArea, QFrame, QWidget, QTableView, QHeaderView, QDialog, QVBoxLayout,
                                QHBoxLayout, QComboBox, QAbstractSpinBox, QDialogButtonBox, QPushButton, QMessageBox, QFileDialog,
-                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QAbstractItemView, QTableWidget,
+                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QStackedWidget, QAbstractItemView, QTableWidget,
                                QStyledItemDelegate, QCompleter, QGridLayout, QCalendarWidget, QDateTimeEdit)
 
 MIN_COL, MAX_COL, SAMPLE = 64, 340, 60
@@ -18,9 +18,13 @@ MIN_COL, MAX_COL, SAMPLE = 64, 340, 60
 _SIZE = re.compile(r"(?<![\d.\u200e])(\d+(?:\.\d+)?\s?[×xX*]\s?\d+(?:\.\d+)?(?:\s?[×xX*]\s?\d+(?:\.\d+)?)?)")
 
 
+_NEG = re.compile(r"[-−][\d,]*\.?\d+")
+
+
 def ltr_sizes(s):
     """«50×25» جوه جدول عربي كانت بتتقري «25×50» — بنثبّت اتجاه المقاس للعرض بس (البيانات زي ما هي)."""
     if not s: return s
+    if s[0] in "-−" and _NEG.fullmatch(s): return "\u200e" + s              # «-3.00» كانت بتبان «3.00-»
     if any("a" <= c.lower() <= "z" for c in s) and not any("\u0600" <= c <= "\u06ff" for c in s): return "\u200e" + s + "\u200e"      # «Co.» النقطة كانت بتطلع أول الاسم
     return _SIZE.sub("\u200e\\1\u200e", s) if any(c in s for c in "×xX*") else s
 
@@ -171,6 +175,13 @@ class PageScroll(QScrollArea):
         except RuntimeError: pass
 
 
+def regrow(w):
+    """الشاشة اللي حوالين العنصر ده تتظبط من جديد (تاب اتبنى أو اتفتح متأخر)."""
+    p = w.parentWidget()
+    while p is not None and not isinstance(p, PageScroll): p = p.parentWidget()
+    if p is not None: QTimer.singleShot(0, p, p.grow)
+
+
 def grow_tables(page, h):
     ts = [t for t in page.findChildren(QTableView) if t.isVisibleTo(page) and not isinstance(t.window(), QDialog)]
     seen = {}
@@ -286,7 +297,7 @@ def tab_rows(tabs, per=7):
     w = QWidget(); g = QGridLayout(w); g.setContentsMargins(0, 0, 0, 0); g.setSpacing(4); bg = QButtonGroup(w); bg.setExclusive(True); w.b = []
     for i in range(tabs.count()):
         b = QPushButton(tabs.tabText(i)); b.setCheckable(True); b.setCursor(Qt.PointingHandCursor); b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed); b.setToolTip(tabs.tabText(i)); bg.addButton(b, i); g.addWidget(b, i // per, i % per); w.b.append(b)
-        b.setStyleSheet("QPushButton{background:#EEF2F7;color:#334155;border:1px solid #D5DCE6;border-radius:8px;padding:7px 4px;font-weight:bold}QPushButton:checked{background:#7A1026;color:#FFFFFF;border-color:#7A1026}")
+        b.setStyleSheet("QPushButton{background:#EEF2F7;color:#334155;border:1px solid #D5DCE6;border-radius:8px;padding:7px 2px;font-weight:bold;font-size:10pt}QPushButton:checked{background:#7A1026;color:#FFFFFF;border-color:#7A1026}")
     for c in range(per): g.setColumnStretch(c, 1)
     bg.idClicked.connect(tabs.setCurrentIndex); tabs.currentChanged.connect(lambda i: w.b[i].setChecked(True)); w.b[tabs.currentIndex()].setChecked(True); tabs.tabBar().hide(); return w
 
@@ -386,6 +397,7 @@ class _Watcher(QObject):
                 try: fit_dialog(o)
                 except Exception: pass
             elif isinstance(o, QComboBox): smart_combo(o)
+            elif isinstance(o, QWidget) and isinstance(o.parentWidget(), QStackedWidget): regrow(o)      # تاب جوه الشاشة اتفتح: صفوفه بتتقسم على قد العرض
             elif isinstance(o, QCalendarWidget): o.setLocale(QLocale("ar_AE"))       # شهور وأيام بالعربي بأرقام 1 2 3
         elif k in (QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease) and isinstance(o, QLineEdit) and isinstance(o.parentWidget(), QAbstractSpinBox) \
                 and not isinstance(o.parentWidget(), QDateTimeEdit) and not o.isReadOnly():

@@ -27,6 +27,12 @@ def _emp(s, i):
 
 def _name(model, col="name"): return lambda s, i: (lambda o: getattr(o, col) if o else "")(s.get(model, i) if i else None)
 _cust, _sup, _item = _name(M.Customer), _name(M.Supplier), _name(M.Item)
+
+
+def _icode(s, i):
+    o = s.get(M.Item, i) if i else None; return f"{o.code} {o.name}" if o else "—"          # الاسم بيتكرر في كذا صنف، الكود لأ
+
+
 _e = lambda txt: (lambda s, o: " — ".join(x for x in (_emp(s, o.employee_id), str(txt(o) or "")) if x))
 _channel = lambda o: {"cash": "المبيعات النقدية", "export": "مبيعات التصدير"}.get(getattr(o, "channel", "") or "", "المبيعات المحلية")
 F, H, C = "الإدارة المالية والحسابات", "الشؤون الإدارية", "التكاليف"
@@ -47,7 +53,7 @@ INFO = {
     M.JournalEntry: (F, "قيد يومية", lambda s, o: f"{o.number} — {o.description}"), M.FixedAsset: (F, "أصل ثابت", lambda s, o: f"{o.number} — {o.name}"),
     M.CashMove: (F, "حركة خزنة", lambda s, o: f"{o.number} — {o.reason or o.account} — {o.amount or 0:,.2f}"), M.BankMove: (F, "حركة بنك", lambda s, o: f"{o.number} — {o.bank} — {o.amount or 0:,.2f}"),
     M.WithholdLine: (F, "سطر نموذج 41", lambda s, o: f"{o.name} — {o.amount or 0:,.2f}"), M.ExchangeRate: ("مبيعات التصدير", "سعر دولار", lambda s, o: f"{o.date:%Y-%m} — {o.rate:g}"), M.ExportPriceRule: ("مبيعات التصدير", "سعر تصدير", lambda s, o: f"{o.sizes} — {o.label}"),
-    M.StockMove: ("المخازن", "حركة مخزن", lambda s, o: f"{o.kind} — {_item(s, o.item_id)} — {o.boxes or o.qty or 0:g}"), M.SparePartMove: ("المخازن", "حركة قطع غيار", lambda s, o: f"{o.number} — {o.direction} — {o.qty or 0:g}"),
+    M.StockMove: ("المخازن", "حركة مخزن", lambda s, o: f"{o.kind} — {_icode(s, o.item_id)} — {o.boxes or o.qty or 0:g}"), M.SparePartMove: ("المخازن", "حركة قطع غيار", lambda s, o: f"{o.number} — {o.direction} — {o.qty or 0:g}"),
     M.Equipment: ("المخازن", "معدة", lambda s, o: f"{o.code} — {o.name}"), M.SpareSupplier: ("المخازن", "مورد قطع غيار", lambda s, o: o.name), M.Contractor: ("المخازن", "مقاول / خارجي", lambda s, o: o.name),
     M.Custody: ("المخازن", "عهدة شخصية", lambda s, o: f"{o.number} — {o.recipient} — {o.item_desc}"), M.ArchiveDelivery: ("المبيعات المحلية", "إذن أرشيف", lambda s, o: f"{getattr(o, 'number', '') or o.id}"),
     M.Recipe: (C, "خلطة", lambda s, o: f"{o.code} — {o.name}"), M.DesignCard: (C, "بطاقة تصميم", lambda s, o: f"{o.code} — {o.name}"), M.CostBom: (C, "معيار تعبئة", lambda s, o: o.size), M.ProductionRun: (C, "حصر إنتاج", lambda s, o: f"{o.date} — {o.design} — {o.size}"),

@@ -422,7 +422,7 @@ def _header_filter_menu(t, col):
     for r in range(t.rowCount()):
         it = t.item(r, col); v = it.text() if it else ""
         if v not in seen: seen.add(v); vals.append(v)
-    if len(vals) <= 1: return
+    if not vals: return                                  # عمود كله قيمة واحدة بيفتح برضه — كان الدوس عليه مايعملش حاجة
     colname = getattr(t, "_orig_headers", {}).get(col) or (t.horizontalHeaderItem(col).text() if t.horizontalHeaderItem(col) else "")
     cur = getattr(t, "_colfilters", {}).get(col)
     dlg = _FilterDialog(t, colname, vals, cur)

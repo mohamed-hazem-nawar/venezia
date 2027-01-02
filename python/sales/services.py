@@ -881,9 +881,9 @@ def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=
     with db.session() as s:
         if not only and qty >= 0 and boxes >= 0: qty, boxes = pair_up(s, item_id, qty, boxes)
         if qty < 0 or boxes < 0: qty, boxes = (-x for x in take_out(s, item_id, warehouse_id, qty, boxes, only))
-        s.add(StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
-                        kind=kind, notes=notes, created_by=user_name,
-                        supplier=(supplier or "").strip(), ref_no=(ref_no or "").strip(), unit_cost=_f(unit_cost))); s.commit()
+        m = StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
+                      kind=kind, notes=notes, created_by=user_name,
+                      supplier=(supplier or "").strip(), ref_no=(ref_no or "").strip(), unit_cost=_f(unit_cost)); s.add(m); s.commit(); return m.id
 
 
 def warehouses(active_only=True) -> list[dict]:
@@ -939,7 +939,32 @@ def stocktake_rows(warehouse_id, q=""):
     return [dict(item_id=r[0], code=r[1], name=r[2], size=r[3], sorting=r[4], system_qty=r2(r[6])) for r in rows]
 
 
-def post_stocktake(warehouse_id, counts, user_name="", date=None):
+def toggle_warehouse(wid, user_name=""):
+    """تفعيل/تعطيل مخزن. المخزن اللي فيه رصيد مايتعطلش (كان بيختفي من الفواتير والتحويل والرصيد لسه جواه)."""
+    with db.session() as s:
+        w = s.get(Warehouse, int(wid))
+        if not w: raise ValueError("المخزن مش موجود")
+        if w.active:
+            n = sum(1 for q, b in s.execute(select(func.sum(StockMove.qty), func.sum(StockMove.boxes)).where(StockMove.warehouse_id == w.id).group_by(StockMove.item_id)) if abs(q or 0) > .001 or abs(b or 0) > .001)
+            if n: raise ValueError(f"«{w.name}» فيه رصيد لـ {n:,} صنف — حوّل الرصيد أو سوّيه بجرد الأول، وبعدين عطّله")
+        w.active = not w.active; s.commit(); on, nm = w.active, w.name
+    from . import audit
+    audit.log(user_name, "تفعيل مخزن" if on else "تعطيل مخزن", nm); return on
+
+
+def rename_warehouse(wid, name, user_name=""):
+    name = (name or "").strip()
+    if not name: raise ValueError("اكتب اسم المخزن")
+    with db.session() as s:
+        w = s.get(Warehouse, int(wid))
+        if not w: raise ValueError("المخزن مش موجود")
+        if s.scalar(select(Warehouse.id).where(Warehouse.name == name, Warehouse.id != w.id)): raise ValueError("فيه مخزن تاني بنفس الاسم")
+        old = w.name; w.name = name; s.commit()
+    from . import audit
+    audit.log(user_name, "تغيير اسم مخزن", old, name)
+
+
+def post_stocktake(warehouse_id, counts, user_name="", date=None, by_boxes=False):
     """ترحيل الجرد: counts = {item_id: counted_qty}. بيعمل حركة تسوية بفرق (الفعلي − الدفتري) لكل صنف اختلف.
     بيرجّع عدد الأصناف اللي اتسوّت وإجمالي الفرق."""
     if not warehouse_id: raise ValueError("اختار المخزن")
@@ -954,6 +979,13 @@ def post_stocktake(warehouse_id, counts, user_name="", date=None):
                 if abs(diff) < 0.0001: continue
                 s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=r2(counted - bq), boxes=r2(counted - bb), kind="تسوية جرد", notes=f"جرد: الفعلي {counted:,.2f} − الدفتري {book:,.2f}", created_by=user_name))
                 n += 1; total_diff += diff; continue
+            if by_boxes:                                            # الإنتاج التام بيتعد بالكرتونة، والمتر بيتظبط معاها
+                bq, bb = _stock_of(s, iid, warehouse_id); diff = r3(counted - bb)
+                if abs(diff) < 0.0001: continue
+                mpb = float(s.scalar(select(Item.meters_per_box).where(Item.id == int(iid))) or 0)
+                q = counted * mpb if mpb > 0 else bq * counted / bb if bb > 0 else 0
+                s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=r3(q - bq), boxes=diff, kind="تسوية جرد", notes=f"جرد بالكرتونة: الفعلي {counted:,g} − الدفتري {bb:,g}", created_by=user_name))
+                n += 1; total_diff += diff; continue
             book = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))))
             diff = r2(counted - book)
             if abs(diff) < 0.0001: continue
@@ -965,7 +997,7 @@ def post_stocktake(warehouse_id, counts, user_name="", date=None):
         s.commit()
     try:
         from .hr import log_action
-        log_action("جرد مخزن", str(warehouse_id), f"تسوية {n} صنف — صافي الفرق {total_diff:,.2f} م²", user_name or None)
+        log_action("جرد مخزن", str(warehouse_id), f"تسوية {n} صنف — صافي الفرق {total_diff:,.2f} {'عدد' if only else 'كرتونة' if by_boxes else 'م²'}", user_name or None)
     except Exception:
         pass
     return dict(adjusted=n, total_diff=r2(total_diff))

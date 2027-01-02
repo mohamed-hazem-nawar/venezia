@@ -49,6 +49,37 @@ def add_internal(u, wid, kind, d, rows, who="", notes=""):
     _audit(u, "إذن داخلي", no, f"{kind} — {len(rows)} صنف"); return no
 
 
+def cancel_internal(u, wid, no, why):
+    """إلغاء الإذن الداخلي كله (بينزل «المحذوفات»). الإضافة اللي اتصرف منها ماتتلغيش."""
+    _chk(u); why = (why or "").strip()
+    if not why: raise ValueError("اكتب سبب الإلغاء")
+    from . import trash
+    a = trash.USER.set(u.username); b = trash.REASON.set(why)
+    try:
+        with db.session() as s:
+            l = s.scalars(select(M).where(M.warehouse_id == wid, M.ref_no == no, M.kind.in_(INTERNAL))).all()
+            if not l: raise ValueError("الإذن مش موجود (يمكن اتلغى)")
+            for m in l:
+                if (m.boxes or 0) > 0 or (m.qty or 0) > 0:
+                    q, x = sv._stock_of(s, m.item_id, wid)
+                    if x - (m.boxes or 0) < -.001 or q - (m.qty or 0) < -.001: raise ValueError(f"الصنف {s.get(Item, m.item_id).code} اتصرف من الكمية دي — لو اتلغى الإذن رصيده هيبقى بالسالب")
+            for m in l: s.delete(m)
+            s.commit()
+    finally: trash.REASON.reset(b); trash.USER.reset(a)
+    _audit(u, "إلغاء إذن داخلي", no, why)
+
+
+def note_internal(u, wid, no, notes):
+    """البيان بس: الكميات مقفولة (الغلط بيتلغي ويتعمل إذن صح)."""
+    _chk(u)
+    with db.session() as s:
+        l = s.scalars(select(M).where(M.warehouse_id == wid, M.ref_no == no, M.kind.in_(INTERNAL))).all()
+        if not l: raise ValueError("الإذن مش موجود (يمكن اتلغى)")
+        for m in l: m.notes = (notes or "").strip()[:300]
+        s.commit()
+    _audit(u, "تعديل بيان إذن داخلي", no, notes)
+
+
 def internal_moves(wid, kind="", d1=None, d2=None, q=""):
     with db.session() as s:
         st = select(M, Item).join(Item, Item.id == M.item_id).where(M.warehouse_id == wid, M.kind.in_([kind] if kind else INTERNAL))

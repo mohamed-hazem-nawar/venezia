@@ -156,14 +156,14 @@ class RequestsDialog(QDialog):
     def __init__(self, user, news=False, parent=None):
         super().__init__(parent); self.user = user; self.news = news; self.changed = False; self.setLayoutDirection(Qt.RightToLeft)
         self.setWindowTitle("طلبات تحويل بين المخازن" if news else "طلبات التحويل (آخر 60 يوم)"); self.resize(1280, 560); v = QVBoxLayout(self)
-        self.t = cw.table(["الطلب", "الحالة", "من ← إلى", "الوقت", "الأصناف (كرتونة)", "الإجمالي", "السبب", "طلبه", "المبيعات المحلية", "التصدير"], (110, 180, 190, 150, 200, 90, 140, 90, 150, 130), multi=False); v.addWidget(self.t, 1)
-        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:bold"); h = QHBoxLayout()
-        B = lambda s, k, f: h.addWidget(theme.btn(s, k, lambda: self.run(f)))
-        B("🖨 ورقة التحويل", "", lambda r: print_request(self, r["id"]))
+        self.t = cw.table(["الطلب", "الحالة", "المبيعات المحلية", "التصدير", "من ← إلى", "الأصناف (كرتونة)", "الإجمالي", "السبب", "الوقت", "طلبه"], (90, 140, 120, 120, 170, 130, 80, 120, 130, 80), multi=False); v.addWidget(self.t, 1)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:bold"); h, h2 = QHBoxLayout(), QHBoxLayout()
+        B = lambda s, k, f, g=None: (h if g is None else g).addWidget(theme.btn(s, k, lambda: self.run(f)))
+        B("🖨 ورقة التحويل", "", lambda r: print_request(self, r["id"]), h2)
         if tr.can_loc(user): B("✓ المبيعات المحلية: موافق", "green", lambda r: self.ok(r, True)); B("✗ المحلية: رفض", "danger", lambda r: self.no(r, True))
         if tr.can_exp(user): B("✓ التصدير: موافق", "green", lambda r: self.ok(r, False)); B("✗ التصدير: رفض", "danger", lambda r: self.no(r, False))
-        if tr.is_store(user): B("✎ تعديل وإعادة إرسال", "", self.edit); B("إلغاء الطلب", "", self.cancel)
-        h.addStretch(); v.addLayout(h); v.addWidget(self.err)
+        if tr.is_store(user): B("✎ تعديل وإعادة إرسال", "", self.edit, h2); B("إلغاء الطلب", "", self.cancel, h2)
+        h.addStretch(); h2.addStretch(); v.addLayout(h); v.addLayout(h2); v.addWidget(self.err)
         v.addWidget(theme.hint("الرصيد بيتحوّل لما المبيعات المحلية والتصدير يوافقوا الاتنين — بأي ترتيب. لو اترفض بيرجع للمخزن بالسبب."))
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("بعدين" if news else "إغلاق", "", self.reject))
         if news: h.addWidget(theme.btn("✓ اطّلعت", "primary", self.seen))
@@ -173,7 +173,7 @@ class RequestsDialog(QDialog):
         self.rows = tr.news(self.user) if self.news else tr.log()
         cw.fill(self.t, [dict(id=r["id"], no=r["number"], st=r["status"] + (f": {r['reason']}" if r["reason"] else ""), w=f"{r['wf'].replace('مخزن ', '')} ← {r['wt'].replace('مخزن ', '')}",
                               at=f"{r['at']:%d/%m/%Y %H:%M}", it=r["items"], b=q3(r["boxes"]), why=r["notes"], u=r["user"], l=tr.side(r, "loc"), e=tr.side(r, "exp")) for r in self.rows],
-                [("no", "b"), ("st", ""), ("w", ""), ("at", ""), ("it", "r"), ("b", ""), ("why", "r"), ("u", ""), ("l", ""), ("e", "")])
+                [("no", "b"), ("st", ""), ("l", ""), ("e", ""), ("w", ""), ("it", "r"), ("b", ""), ("why", "r"), ("at", ""), ("u", "")])
 
     def run(self, f):
         i = cw.current_id(self.t); r = next((x for x in self.rows if x["id"] == i), None) or (self.rows[0] if len(self.rows) == 1 else None)
@@ -209,7 +209,7 @@ class WarehouseTransferPage(QWidget):
         if sv.can(user, "warehouses") or tr.is_store(user): btns.append(theme.btn("↔ تحويل جديد", "primary", self.new))
         self.b_req = theme.btn("📋 طلبات التحويل", "", self.reqs); btns += [self.b_req, theme.btn("🔄 تحديث", "", self.reload)]
         v.addWidget(cw.banner("تحويل بين المخازن", "من مخزن لمخزن بكذا صنف مرة واحدة — ومخزن التصدير لازم موافقة المبيعات المحلية والتصدير", btns, COLOR))
-        self.q = cw.search_box("بحث: كود / صنف / مخزن / ملاحظة…", self.reload); v.addWidget(self.q)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث: كود / صنف / مخزن / ملاحظة…", self.reload); b.addWidget(self.q, 1); self.dr = cw.DateRange(90, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         self.t = cw.table(["التاريخ", "الكود", "الصنف", "المخزن", "الاتجاه", "م²", "كراتين", "البيان", "بواسطة"], (100, 130, 250, 190, 110, 100, 100, 280, 110)); v.addWidget(self.t, 1)
         v.addLayout(cw.view_tools(self, self.t, "تحويلات المخازن", self.q.clear)); self.reload()
 
@@ -226,7 +226,9 @@ class WarehouseTransferPage(QWidget):
         q = self.q.text().strip()
         with db.session() as s:
             sel = select(StockMove, Item, Warehouse.name).join(Item, Item.id == StockMove.item_id).join(Warehouse, Warehouse.id == StockMove.warehouse_id).where(StockMove.kind.in_(["تحويل صادر", "تحويل وارد"]))
+            d1, d2 = self.dr.range()
+            if d1: sel = sel.where(StockMove.date >= d1, StockMove.date <= d2)
             if q: sel = sel.where(db.hit(q, Item.code) | db.hit(q, Item.name) | db.hit(q, Warehouse.name) | db.hit(q, StockMove.notes))
-            rows = [dict(id=m.id, date=m.date, code=i.code, name=i.name, w=w, k=m.kind, q=abs(m.qty or 0), b=abs(m.boxes or 0), nt=m.notes, u=m.created_by) for m, i, w in s.execute(sel.order_by(StockMove.id.desc()).limit(300))]
-        cw.fill(self.t, rows, [("date", "d"), ("code", "b"), ("name", "r"), ("w", ""), ("k", ""), ("q", "m"), ("b", "m"), ("nt", "r"), ("u", "")])
+            rows = [dict(id=m.id, date=m.date, code=i.code, name=i.name, w=w, k=m.kind, q=abs(m.qty or 0), b=abs(m.boxes or 0), nt=m.notes, u=m.created_by) for m, i, w in s.execute(sel.order_by(StockMove.id.desc()).limit(2000))]
+        cw.fill(self.t, rows, [("date", "d"), ("code", "b"), ("name", "r"), ("w", ""), ("k", ""), ("q", "n"), ("b", "n"), ("nt", "r"), ("u", "")])
         n = sum(r["status"] == tr.WAIT for r in tr.log()); self.b_req.setText(f"📋 طلبات التحويل ({n})" if n else "📋 طلبات التحويل")
