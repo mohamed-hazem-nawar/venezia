@@ -27,3 +27,4 @@ ref_screens/
 *.log
 .DS_Store
 Thumbs.db
+.avalonia-build-tasks/

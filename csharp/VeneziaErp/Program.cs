@@ -38,6 +38,7 @@ static class Program
                 case "--xlsdump": SaleTests.XlsDump(args[1], args[2], args[3..]); return;
                 case "--saleimp": SaleTests.Imp(args[1]); return;
                 case "--saleflow": Db.SetDbPath(args[1]); Session.Login("admin", "admin1234"); Environment.ExitCode = SaleTests.Flow(); return;
+                case "--fix43": Db.SetDbPath(args[1]); Session.Login("admin", "admin1234"); Environment.ExitCode = Batch43Tests.Run(); return;
                 case "--saleui": FinUiTests.SaleRun(args[1], args[2], args[3]); return;
                 case "--hrui": FinUiTests.HrRun(args[1], args[2]); return;
                 case "--repdump": HrTests.Reports(args[1], args[2], args[3]); return;

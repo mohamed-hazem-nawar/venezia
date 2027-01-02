@@ -14,6 +14,15 @@ public static partial class Fin
             using var s = new Sess(true); int n = int.TryParse(s.One("SELECT value FROM settings" + (Db.IsMssql ? " WITH (UPDLOCK, HOLDLOCK)" : "") + " WHERE [key]=@k", ("k", "io_next")) as string, out var v) ? v : 1; while (s.Num("SELECT COUNT(*) FROM stock_moves WHERE ref_no=@r", ("r", $"IO-{n}")) > 0) n++; PutSetting(s, "io_next", (n + 1).ToString()); string no = $"IO-{n}"; bool o = kind is OutCh or OutIn; string nt = string.Join(" — ", new[] { T(who), T(notes) }.Where(x => x != ""));
             foreach (var x in l) { double q = x.Qty, b = x.Boxes; if (o) { (q, b) = TakeOut(s, x.Item, wid, q, b, CountsOnly(s, wid)); q = -q; b = -b; } else Pair2(s, x.Item, ref q, ref b); Ins(s, date, x.Item, wid, q, b, kind, nt, user, "", no); } s.Commit(); Audit("إذن داخلي", no, $"{kind} — {l.Count} صنف", user); return no;
         }
+        /// <summary>إلغاء الإذن الداخلي كله (بينزل «المحذوفات»). الإضافة اللي اتصرف منها ماتتلغيش.</summary>
+        public static void CancelInternal(long wid, string no, string why, string user)
+        {
+            if (!Session.Has("warehouses")) throw new FinError("مالكش صلاحية على المخازن"); why = T(why); if (why == "") throw new FinError("اكتب سبب الإلغاء");
+            using var s = new Sess(true); var l = s.All("SELECT m.id,m.item_id,m.qty,m.boxes,i.code,i.name FROM stock_moves m JOIN items i ON i.id=m.item_id WHERE m.warehouse_id=@w AND m.ref_no=@n AND m.kind IN (@a,@b,@c,@d)", r => (id: r.Lng(0), it: r.Lng(1), q: r.Dbl(2), b: r.Dbl(3), c: r.Str(4), nm: r.Str(5)), ("w", wid), ("n", no), ("a", Internal[0]), ("b", Internal[1]), ("c", Internal[2]), ("d", Internal[3])); if (l.Count == 0) throw new FinError("الإذن مش موجود (يمكن اتلغى)");
+            foreach (var m in l) if (m.b > 0 || m.q > 0) { var (q, b) = StockOf(s, m.it, wid); if (b - m.b < -.001 || q - m.q < -.001) throw new FinError($"الصنف {m.c} اتصرف من الكمية دي — لو اتلغى الإذن رصيده هيبقى بالسالب"); }
+            foreach (var m in l) { Trash.Deleted(s, "المخازن", "إذن داخلي", $"{no} — {m.c} {m.nm}", "stock_moves", m.id, user); s.Exec("UPDATE trash SET reason=@r WHERE table_name='stock_moves' AND row_id=@i AND restored_at IS NULL", ("r", Cut(why, 300)), ("i", m.id)); s.Exec("DELETE FROM stock_moves WHERE id=@i", ("i", m.id)); }
+            s.Commit(); Audit("إلغاء إذن داخلي", no, why, user);
+        }
         public static List<Row> InternalMoves(long wid, string kind, DateOnly? a, DateOnly? b, string q)
         {
             var w = new W().And("m.warehouse_id=@w", ("w", wid)).From("m.date", a).To("m.date", b).Like(q, "i.code", "i.name", "m.ref_no", "m.notes"); if (kind != "") w.And("m.kind=@k", ("k", kind)); else w.And("m.kind IN (@k0,@k1,@k2,@k3)", ("k0", Internal[0]), ("k1", Internal[1]), ("k2", Internal[2]), ("k3", Internal[3])); using var s = new Sess();

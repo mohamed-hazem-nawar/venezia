@@ -99,6 +99,7 @@ static class Tests
         C("اتغيّر الاسم", Fin.Wh.All().Any(w => w.L("id") == nid && w.S("name") == "مخزن مخصّص 1"));
         Fin.Wh.Transfer(iid, fin, nid, 0, 10, "tester", Fin.Today, "تجربة");
         C($"رصيد المخزن المخصّص بعد التحويل = 10 ({Fin.Wh.Balance(nid)})", Eq(Fin.Wh.Balance(nid), 10));
+        bool stop = false; try { Fin.Wh.SetActive(nid, false); } catch (FinError) { stop = true; } C("مخزن فيه رصيد مايتعطلش", stop); Fin.Wh.Stocktake(iid, nid, 0, true, "tester");
         Fin.Wh.SetActive(nid, false);
         C("اتعطّل المخزن (مش ظاهر في النشطة)", Fin.Wh.All(true).All(w => w.L("id") != nid));
         Done();

@@ -62,6 +62,8 @@ public class FilterTable : Border
     readonly ListBox _list = new();
     readonly StackPanel _headerCells = new() { Orientation = Orientation.Horizontal, Spacing = 0 };
     const double ChkW = 40; readonly CheckBox _allChk = new() { HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 0, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+    /// <summary>المقاس 60*120 كان بيتعرض 120*60 في الجدول العربي — العرض بس، القيمة نفسها مابتتغيّرش.</summary>
+    static readonly FuncValueConverter<string?, string?> SizeDir = new(s => s != null && s.Length < 24 && System.Text.RegularExpressions.Regex.IsMatch(s, @"^\d[\d.]*(\s*[*xX×]\s*\d[\d.]*)+$") ? "\u200E" + s : s);
     readonly TextBlock _count = new() { Foreground = B("MutedBrush"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
 
     public event Action<string[]>? RowActivated;
@@ -303,7 +305,7 @@ public class FilterTable : Border
             {
                 var tb = new CellText { Foreground = B("InkBrush"),
                     VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
-                tb.Bind(TextBlock.TextProperty, new Binding($"Cells[{i}]"));
+                tb.Bind(TextBlock.TextProperty, new Binding($"Cells[{i}]") { Converter = SizeDir });
                 inner = tb;
             }
             var cell = new Border { Padding = new Thickness(8, 9, 8, 9),

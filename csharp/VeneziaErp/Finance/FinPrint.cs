@@ -8,7 +8,7 @@ namespace VeneziaErp;
 /// <summary>مطبوعات المالية — نفس HTML البايثون: إذن صرف نقدية، إيصال (أصل/صورة)، إيصال احترافي، نموذج 41، طباعة جدول.</summary>
 public static class FinPrint
 {
-    static string E(string? s) => WebUtility.HtmlEncode(s ?? ""); static string M(double v) => Fin.M(v); static string M0(double v) => v.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
+    static string E(string? s) => WebUtility.HtmlEncode(s ?? ""); static string M(double v) => Fin.M(v);
     /// <summary>علامة V خفيفة في نص كل صفحة ورا الكلام — لون فاتح جداً مايأثرش على القراية ولا الحبر.</summary>
     public const string Mark = "<style>.wm{position:fixed;top:50%;left:50%;width:130mm;height:130mm;transform:translate(-50%,-50%);z-index:-1;pointer-events:none}</style><svg class='wm' viewBox='0 0 200 200' aria-hidden='true'><path d='M8 20 H60 L100 128 V188 H78 Z' fill='#EFF4F5'/><path d='M192 20 H140 L100 128 V188 H122 Z' fill='#F6F3EA'/></svg>";
     /// <summary>شعار فينيسيا على المطبوعات (اختيار المستخدم رقم 1: نفس أيقونة البرنامج) — مرسوم جوه الملف من غير صور خارجية.</summary>
@@ -29,10 +29,10 @@ public static class FinPrint
     {
         if (!x.B("approved")) throw new FinError("السند لسه مش معتمد — لازم يتعمد الأول قبل الطباعة والصرف من الخزنة.");
         var L = Fin.RoutingFor("expense", x.L("id")); double tot = Fin.R(L.Sum(l => l.Amount)), est = Fin.R(L.Sum(l => l.Discount)), net = Fin.R(tot - est); string by = E(x.S("by") == "" ? "............" : x.S("by")), n = E(x.S("number")); const string td = "padding:5px;border:1px solid #333";
-        var b = string.Concat(L.Select(l => $"<tr><td style='{td}'>{E(l.Notes)}</td><td style='{td};text-align:center'>{M0(l.Amount)}</td><td style='{td}'>{E(l.Est)}</td><td style='{td};text-align:center'>{M0(l.Discount)}</td><td style='{td}'>{(l.Main == "" ? "" : E(l.Main + (l.Sub == "" ? "" : " ← " + l.Sub)))}</td><td style='{td};width:90px'>............</td></tr>")); string th = string.Concat(new[] { "البيان", "المبلغ", "بيان الاستقطاعات", "قيمة الاستقطاع", "التوجيه المحاسبي", "التوقيع" }.Select(h => $"<th style='{td};background:#EEE'>{h}</th>"));
+        var b = string.Concat(L.Select(l => $"<tr><td style='{td}'>{E(l.Notes)}</td><td style='{td};text-align:center'>{M(l.Amount)}</td><td style='{td}'>{E(l.Est)}</td><td style='{td};text-align:center'>{M(l.Discount)}</td><td style='{td}'>{(l.Main == "" ? "" : E(l.Main + (l.Sub == "" ? "" : " ← " + l.Sub)))}</td><td style='{td};width:90px'>............</td></tr>")); string th = string.Concat(new[] { "البيان", "المبلغ", "بيان الاستقطاعات", "قيمة الاستقطاع", "التوجيه المحاسبي", "التوقيع" }.Select(h => $"<th style='{td};background:#EEE'>{h}</th>"));
         return Doc($"إذن صرف {x.S("number")}", $@"<table width='100%' style='border:2px solid #111;border-collapse:collapse'><tr><td style='padding:10px;width:30%'>بتاريخ: {x.S("date")}<br><br><b>اسم المستفيد:</b> {E(x.S("notes") != "" ? x.S("notes") : x.S("category"))}</td><td style='padding:10px;text-align:center'><h2 style='margin:0'>إذن صرف نقدية</h2><div style='font-size:15pt;letter-spacing:2px'>{n}</div></td>
 <td style='padding:10px;width:30%;text-align:center'>{Logo(13)}<br><b>Ceramica VENEZIA</b><br><span style='font-size:9pt'>{E(Company())}</span></td></tr></table><table width='100%' style='border-collapse:collapse;margin-top:10px'><tr>{th}</tr>{b}</table>
-<table style='margin-top:10px;width:45%'><tr><td><b>اجمالي المبلغ المستحق</b></td><td align='left'>{M0(tot)}</td></tr><tr><td><b>اجمالي الاستقطاعات</b></td><td align='left'>{M0(est)}</td></tr><tr><td><b>صافي المبلغ المستحق</b></td><td align='left'><b>{M0(net)}</b></td></tr></table>
+<table style='margin-top:10px;width:45%'><tr><td><b>اجمالي المبلغ المستحق</b></td><td align='left'>{M(tot)}</td></tr><tr><td><b>اجمالي الاستقطاعات</b></td><td align='left'>{M(est)}</td></tr><tr><td><b>صافي المبلغ المستحق</b></td><td align='left'><b>{M(net)}</b></td></tr></table>
 <p style='text-align:center;border-top:1px dashed #333;border-bottom:1px dashed #333;padding:6px'># {Tafqeet.Of(net, "EGP")} #</p><table width='100%' style='margin-top:22px;text-align:center'><tr><td>طباعة الاذن بواسطة<br><br>{by}<br>{x.S("date")}</td><td>توقيع المستلم<br><br>............</td><td>الإدارة<br><br>{by}</td></tr></table>");
     }
     public static string Receipt(string number)

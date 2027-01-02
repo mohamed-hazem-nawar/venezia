@@ -44,9 +44,10 @@ public static partial class Fin
             name = (name ?? "").Trim(); if (name == "") throw new FinError("اكتب الاسم");
             using var s = new Sess(true);
             if (s.One("SELECT id FROM warehouses WHERE name=@n AND id<>@i", ("n", name), ("i", id)) != null) throw new FinError("الاسم ده موجود");
-            s.Exec("UPDATE warehouses SET name=@n WHERE id=@i", ("n", name), ("i", id)); s.Commit();
+            string old = s.One("SELECT name FROM warehouses WHERE id=@i", ("i", id)) as string ?? ""; s.Exec("UPDATE warehouses SET name=@n WHERE id=@i", ("n", name), ("i", id)); s.Commit(); Audit("تغيير اسم مخزن", old, name);
         }
-        public static void SetActive(long id, bool active) { using var s = new Sess(true); s.Exec("UPDATE warehouses SET active=@a WHERE id=@i", ("a", active), ("i", id)); s.Commit(); }
+        /// <summary>المخزن اللي فيه رصيد مايتعطلش (كان بيختفي من الفواتير والتحويل والرصيد لسه جواه).</summary>
+        public static void SetActive(long id, bool active) { using var s = new Sess(true); string nm = s.One("SELECT name FROM warehouses WHERE id=@i", ("i", id)) as string ?? ""; if (!active && s.All("SELECT SUM(qty),SUM(boxes) FROM stock_moves WHERE warehouse_id=@i GROUP BY item_id", r => Math.Abs(r.Dbl(0)) > .001 || Math.Abs(r.Dbl(1)) > .001, ("i", id)).Count(x => x) is > 0 and var n) throw new FinError($"«{nm}» فيه رصيد لـ {n:N0} صنف — حوّل الرصيد أو سوّيه بجرد الأول، وبعدين عطّله"); Audit(active ? "تفعيل مخزن" : "تعطيل مخزن", nm, ""); s.Exec("UPDATE warehouses SET active=@a WHERE id=@i", ("a", active), ("i", id)); s.Commit(); }
         public static List<string> ItemLabels() { using var s = new Sess(); return s.All("SELECT code,name,size,sorting FROM items ORDER BY code", r => $"{r.Str(0)} — {string.Join(" ", new[] { r.Str(1), r.Str(2), r.Str(3) }.Where(x => x != ""))}"); }
         public static (long Id, string Code, string Name) Item(string text)
         { string c = text.Split(" — ")[0].Trim(); if (c == "") throw new FinError("اختار الصنف الأول"); using var s = new Sess(); var l = s.All("SELECT id,code,name FROM items WHERE code=@c", r => (r.Lng(0), r.Str(1), r.Str(2)), ("c", c)); return l.Count > 0 ? l[0] : throw new FinError($"الصنف «{text}» مش موجود في دليل الأصناف"); }
@@ -177,6 +178,11 @@ public static partial class Fin
                 using var s = new Sess(true); s.Insert("stock_moves", ("date", Today), ("item_id", item), ("warehouse_id", wid), ("qty", R(actual - rq)), ("boxes", R(actual - c.Bal)), ("kind", "تسوية جرد"), ("invoice_id", null), ("notes", $"جرد فعلي: كان {bk:0.##} وبقى {actual:0.##}"), ("created_by", user), ("created_at", DateTime.Now), ("supplier", ""), ("ref_no", ""), ("unit_cost", 0.0)); s.Commit(); return $"اتعملت تسوية بالفرق {actual - bk:+0.##;-0.##} ✓";
             }
             double now = boxes ? c.Bal : R(c.Rows.Count > 0 ? c.Rows[^1].D("running_qty") : 0), d = R(actual - now); if (Math.Abs(d) < .001) return "الرصيد مطابق — مفيش تسوية";
+            if (boxes)       // الكراتين اتظبطت → المتر معاها
+            {
+                using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), qd = mpb > 0 ? R(actual * mpb - StockOf(s, item, wid).Q) : 0;
+                Ins(s, Today, item, wid, qd, d, "تسوية جرد", $"جرد فعلي: كان {now:0.##} وبقى {actual:0.##} كرتونة", user); s.Commit(); return $"اتعملت تسوية بالفرق {d:+0.##;-0.##} كرتونة{(qd != 0 ? $" و{qd:+0.##;-0.##} م²" : "")} ✓";
+            }
             if (!boxes)      // المتر اتظبط → الكراتين معاه
             {
                 using var s = new Sess(true); double mpb = s.Num("SELECT COALESCE(meters_per_box,0) FROM items WHERE id=@i", ("i", item)), bd = mpb > 0 ? R(actual / mpb - StockOf(s, item, wid).B) : 0;

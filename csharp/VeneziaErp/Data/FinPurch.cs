@@ -73,7 +73,8 @@ public static partial class Fin
     {
         if (lines.Count == 0) throw new FinError("ضيف سطر واحد على الأقل"); double wr = whtRate ?? WhtFor(deal); var day = date ?? Today;
         using var s = new Sess(true); var sup = s.All("SELECT tax_id FROM suppliers WHERE id=@i", r => r.Str(0), ("i", supplierId)); if (sup.Count == 0) throw new FinError("اختار المورد");
-        long? wh = s.One("SELECT MIN(id) FROM warehouses") is { } x0 ? Convert.ToInt64(x0) : null; string num = Next(s, "purchases", "PU", "pu_next"); double before = 0; var ready = new List<(long item, string code, string desc, double boxes, double qty, double cost, double total, bool generic)>();
+        string wk = kind switch { "خام" => "raw", "قطع غيار" => "spare", "زيوت" => "oils", "تعبئة" => "packaging", _ => "" };      // كان أي شراء بيتكتب عليه «مخزن الإنتاج التام»
+        long? wh = (wk == "" ? null : s.One("SELECT MIN(id) FROM warehouses WHERE kind=@k", ("k", wk)) is { } y0 and not DBNull ? y0 : null) is { } w0 ? Convert.ToInt64(w0) : s.One("SELECT MIN(id) FROM warehouses") is { } x0 ? Convert.ToInt64(x0) : null; string num = Next(s, "purchases", "PU", "pu_next"); double before = 0; var ready = new List<(long item, string code, string desc, double boxes, double qty, double cost, double total, bool generic)>();
         foreach (var ln in lines)
         {
             string raw = T(ln.Code); bool generic = raw is "" or "0"; (long id, string code, string name, double mpb) it;
@@ -117,7 +118,7 @@ public static partial class Fin
     public static string PaySupplier(long id, double amount, string user = "", DateOnly? date = null, string method = "نقدي", string? reff = "", string? notes = "")
     {
         amount = R(amount); if (amount <= 0) throw new FinError("اكتب المبلغ"); using var s = new Sess(true); if (s.One("SELECT id FROM suppliers WHERE id=@i", ("i", id)) == null) throw new FinError("اختار المورد"); string num = Next(s, "supplier_payments", "SP", "sp_next");
-        s.Insert("supplier_payments", ("number", num), ("date", date ?? Today), ("supplier_id", id), ("amount", amount), ("method", method), ("ref", T(reff)), ("notes", T(notes)), ("status", "مسجل"), ("cancel_reason", ""), ("created_by", user), ("created_at", DateTime.Now)); s.Commit(); return num;
+        s.Insert("supplier_payments", ("number", num), ("date", date ?? Today), ("supplier_id", id), ("amount", amount), ("method", method), ("ref", T(reff)), ("notes", T(notes)), ("status", "مسجل"), ("cancel_reason", ""), ("created_by", user), ("created_at", DateTime.Now)); string sn = s.One("SELECT name FROM suppliers WHERE id=@i", ("i", id)) as string ?? ""; s.Commit(); Audit("دفعة لمورد", num, $"{sn} — {M(amount)} — {method}", user); return num;
     }
     /// <summary>كشف المورد محاسبيًا: الفاتورة دائن (علينا) والدفعة مدين (دفعنا) — زي الأستاذ العام (قرار المستخدم 1-1-2027). الرصيد الموجب = علينا للمورد.</summary>
     public static List<Row> SupplierStatement(long sid, DateOnly? d1 = null, DateOnly? d2 = null)

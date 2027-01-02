@@ -171,10 +171,10 @@ public static partial class Fin
         if (!Methods.Contains(method)) throw new FinError("طريقة الدفع مش معروفة");
         if (method == "شيك" && T(reff) == "") throw new FinError("اكتب رقم الشيك");
         using var s = new Sess(true);
-        if (s.One("SELECT kind FROM customers WHERE id=@i", ("i", customerId)) is not string kind) throw new FinError("اختار العميل");
+        if (s.One("SELECT kind FROM customers WHERE id=@i", ("i", customerId)) is not string kind) throw new FinError("اختار العميل"); string cn = s.One("SELECT name FROM customers WHERE id=@i", ("i", customerId)) as string ?? "";
         string num = Next(s, "payments", "RC", "rc_next");
         InsPayment(s, num, date ?? Today, customerId, amount, kind == "export" ? "USD" : "EGP", method, T(reff), T(bank), "", due, T(notes), user, method == "شيك" ? "تحت التحصيل" : "");
-        s.Commit(); return num;
+        s.Commit(); Audit("تحصيل من عميل", num, $"{cn} — {M(amount)} {(kind == "export" ? "$" : "ج.م")} — {method}", user); return num;
     }
     static long InsPayment(Sess s, string num, DateOnly date, long cid, double amount, string cur, string method, string reff, string bank, string account, DateOnly? due, string notes, string user, string state) =>
         s.Insert("payments", ("extra", ""), ("number", num), ("date", date), ("customer_id", cid), ("amount", amount), ("currency", cur), ("method", method), ("ref", reff), ("bank", bank), ("account", account),
@@ -188,7 +188,7 @@ public static partial class Fin
         if ((s.One("SELECT status FROM payments WHERE id=@i", ("i", id)) as string ?? "ملغي") == "ملغي") throw new FinError("الإيصال ملغي بالفعل");
         var tp = s.All("SELECT p.number,c.name,p.amount,p.method,p.status FROM payments p JOIN customers c ON c.id=p.customer_id WHERE p.id=@i", r => (t: $"{r.Str(0)} — {r.Str(1)} — {M(r.Dbl(2))} {r.Str(3)}", st: r.Str(4)), ("i", id))[0]; Trash.Hidden(s, Trash.Cancel, Trash.FinSec, "إيصال تحصيل", tp.t, "payments", id, "status", tp.st, reason, user);
         s.Exec("UPDATE payments SET status=@st, cancel_reason=@r WHERE id=@i", ("st", "ملغي"), ("r", Why(reason, user)), ("i", id));
-        var n = (string)s.One("SELECT number FROM payments WHERE id=@i", ("i", id))!; s.Commit(); return n;
+        var n = (string)s.One("SELECT number FROM payments WHERE id=@i", ("i", id))!; s.Commit(); Audit("إلغاء إيصال", n, T(reason), user); return n;
     }
     /// <summary>تليفون اتكتب في الإيصال وملف العميل فاضي: بيتحفظ في ملفه (المكتوب قبل كده مابيتغيّرش).</summary>
     public static void CustomerPhone(long id, string phone) { if (T(phone) == "" || T(phone).Any(char.IsLetter)) return; using var s = new Sess(true); s.Exec("UPDATE customers SET phone=@p WHERE id=@i AND COALESCE(phone,'')=''", ("p", T(phone)), ("i", id)); s.Commit(); }
@@ -261,7 +261,8 @@ public static partial class Fin
         foreach (var r in rows)
         {
             double cost = Math.Round(r.D("cost"), 2), price = Math.Round(r.D("price"), 2), qty = Math.Round(r.D("qty"), 2);
-            double profit = Math.Round(price - cost, 2), margin = price != 0 ? Math.Round(profit / price * 100, 2) : 0;
+            bool known = cost > 0; r["known"] = known;      // من غير تكلفة مفيش ربح يتحسب — كانت بتطلع 100%
+            double profit = known ? Math.Round(price - cost, 2) : 0, margin = known && price != 0 ? Math.Round(profit / price * 100, 2) : 0;
             r["cost"] = cost; r["price"] = price; r["qty"] = qty; r["profit"] = profit; r["margin"] = margin;
             r["stock_cost"] = Math.Round(qty * cost, 2); r["stock_sale"] = Math.Round(qty * price, 2); r["stock_profit"] = Math.Round(qty * profit, 2);
         }
@@ -458,7 +459,7 @@ public static partial class Fin
 
     // ------------------------------------------------------------------ محرّك القيود والأستاذ وميزان المراجعة
     public const string AcCash = "الخزنة النقدية", AcCust = "حساب العملاء", AcSales = "حساب المبيعات", AcVat = "ضريبة القيمة المضافة المستحقة", AcBank = "البنك", AcChecks = "شيكات تحت التحصيل", AcReturns = "مرتجعات المبيعات", AcSupp = "حساب موردين",
-        AcClear = "توريدات تحت التسوية", AcWht = "خصم أ.ت.ص مستحق للضرائب", AcFx = "فروق عملة", AcCashUsd = "خزنة الدولار", AcOpen = "أرصدة أول المدة (حقوق ملكية)", AcCount = "فروق جرد المخازن", AcTransfer = "تحويلات بين المخازن";
+        AcClear = "توريدات تحت التسوية", AcWht = "خصم أ.ت.ص مستحق للضرائب", AcFx = "فروق عملة", AcCashUsd = "خزنة الدولار", AcOpen = "أرصدة أول المدة (حقوق ملكية)", AcCount = "فروق جرد المخازن", AcTransfer = "تحويلات بين المخازن", AcPending = "مصروفات بانتظار التوجيه";
     public static readonly (string Kind, string Stock, string Used)[] StockAccounts = { ("raw", "مخزون المواد الخام", "مصروفات مواد خام منصرفة"), ("spare", "مخزون قطع الغيار", "مصروفات قطع غيار منصرفة"), ("carton", "مخزون الكرتون", "مصروفات كرتون منصرف"),
         ("packaging", "مخزون التعبئة والتغليف", "مصروفات تعبئة وتغليف منصرفة"), ("oils", "مخزون الزيوت والشحومات", "مصروفات زيوت وشحومات منصرفة") };
     static readonly Dictionary<string, string> PurchaseExpense = new() { ["صيانة"] = "مصروفات صيانة وإصلاح", ["كتابة وطباعة"] = "مصروفات كتابة وطباعة", ["خدمات"] = "مصروفات خدمات" };
@@ -494,6 +495,18 @@ public static partial class Fin
     }
     /// <summary>اسم حساب البنك في الأستاذ: نفس الاسم لنفس البنك في كل الحركات (إيداع/سحب/تحويل/شيك محصّل).</summary>
     public static string BankAccount(string? bank) { string b = (bank ?? "").Trim(); return b == "" ? AcBank : b.Contains("بنك") ? b : "بنك " + b; }
+    /// <summary>يوزّع مبلغ المستند على حسابات بنوده (كان كله بيترحّل على أول بند). بند من غير حساب = «بانتظار التوجيه»، وأي فرق عن الإجمالي على أول حساب.</summary>
+    public static List<(string A, string S, double V)> SplitRouting(List<Route> l, double total, string fallback, string sub = "")
+    {
+        total = R(total); if (!l.Any(r => r.Main != "")) return new() { l.Count > 0 ? (AcPending, "", total) : (fallback, sub, total) };
+        var o = new List<(string A, string S, double V)>(); void Put(string a, string b, double v) { int i = o.FindIndex(x => x.A == a && x.S == b); if (i < 0) o.Add((a, b, R(v))); else o[i] = (a, b, R(o[i].V + v)); }
+        foreach (var r in l) if (r.Main != "") Put(r.Main, r.Sub, r.Net ?? r.Amount - r.Discount); else Put(AcPending, "", r.Net ?? r.Amount - r.Discount);
+        double d = R(total - o.Sum(x => x.V)); if (d != 0) { int i = o.FindIndex(x => x.A != AcPending); if (i < 0) Put(fallback, sub, d); else o[i] = (o[i].A, o[i].S, R(o[i].V + d)); }
+        return o.Where(x => x.V != 0).ToList();
+    }
+    /// <summary>أول يوم عليه حركة مالية — بداية «كل التواريخ».</summary>
+    public static DateOnly FirstDate()
+    { using var s = new Sess(); var l = new List<DateOnly> { Today }; foreach (var t in new[] { "invoices", "payments", "expenses", "cash_moves", "bank_moves", "supplier_payments", "journal_entries" }) foreach (var d in s.All($"SELECT MIN(date) FROM {t}", r => Date(r, 0))) if (d is { } x) l.Add(x); return l.Min(); }
     static List<Row> LedgerEntries(DateOnly? d1 = null, DateOnly? d2 = null)
     {
         var E = new List<Row>();
@@ -551,14 +564,14 @@ public static partial class Fin
         var w3 = Per(new W().And("status=@s", ("s", "مسجل")));
         foreach (var x in s.All("SELECT id,date,number,direction,amount,reason,account FROM cash_moves" + w3.Sql, r => (id: r.Lng(0), d: Date(r, 1), n: r.Str(2), dir: r.Str(3), a: r.Dbl(4), why: r.Str(5), acc: r.Str(6)), w3.Ps))
         {
-            if (linked.Contains(x.n)) continue; bool isIn = x.dir == "وارد"; var rt = (isIn ? inR : outR).GetValueOrDefault(x.id, none); string other = Or(rt.Count > 0 ? rt[0].Main : "", x.acc, "حسابات متنوعة"), osub = rt.Count > 0 ? rt[0].Sub : "";
-            if (isIn) { Add(x.d, x.n, AcCash, x.a, 0, x.why); Add(x.d, x.n, other, 0, x.a, x.why, osub); } else { Add(x.d, x.n, other, x.a, 0, x.why, osub); Add(x.d, x.n, AcCash, 0, x.a, x.why); }
+            if (linked.Contains(x.n)) continue; bool isIn = x.dir == "وارد"; var rt = (isIn ? inR : outR).GetValueOrDefault(x.id, none); var sp = SplitRouting(rt, x.a, Or(x.acc, "حسابات متنوعة"));
+            if (isIn) { Add(x.d, x.n, AcCash, x.a, 0, x.why); foreach (var (a, b, v) in sp) Add(x.d, x.n, a, 0, v, x.why, b); } else { foreach (var (a, b, v) in sp) Add(x.d, x.n, a, v, 0, x.why, b); Add(x.d, x.n, AcCash, 0, x.a, x.why); }
         }
         // 4) المصروفات المعتمدة
         var w4 = Per(new W().And("status=@s", ("s", "مسجل")).And("approved=1"));
         foreach (var x in s.All("SELECT id,date,number,category,amount,method,account FROM expenses" + w4.Sql, r => (id: r.Lng(0), d: Date(r, 1), n: r.Str(2), cat: r.Str(3), a: r.Dbl(4), m: r.Str(5), acc: r.Str(6)), w4.Ps))
         {
-            var rt = exR.GetValueOrDefault(x.id, none); Add(x.d, x.n, Or(rt.Count > 0 ? rt[0].Main : "", x.acc, x.cat, "مصروفات"), x.a, 0, $"مصروف — {x.cat}", Or(rt.Count > 0 ? rt[0].Sub : "", x.cat));
+            var rt = exR.GetValueOrDefault(x.id, none); foreach (var (a, b, v) in SplitRouting(rt, x.a, Or(x.acc, x.cat, "مصروفات"), x.cat)) Add(x.d, x.n, a, v, 0, $"مصروف — {x.cat}", Or(b, x.cat));
             Add(x.d, x.n, x.m == "نقدي" ? AcCash : AcBank, 0, x.a, $"صرف — {x.cat}");
         }
         // 5) البنوك
@@ -663,6 +676,7 @@ public static partial class Fin
     {
         string n = T(name); ov ??= ClassOverrides(); if (ov.TryGetValue(n, out var c)) return c; bool Has(params string[] w) => w.Any(n.Contains);
         if (n is AcCash or AcBank or AcCust or AcChecks) return "أصل"; if (n is AcClear or AcTransfer) return "أصل"; if (n is AcSales or AcReturns) return "إيراد"; if (n == AcVat) return "خصم"; if (n is AcCount or AcFx) return "مصروف"; if (n == AcOpen) return "حقوق ملكية";
+        if (n is "المرتبات" or "م إدارية وعمومية" or "إدارة عموم" or "وسائل نقل وانتقال" or "صيانة وإصلاحات") return "مصروف"; if (n is "مباني وإنشاءات" or "مبالغ تحت التسوية") return "أصل";      // حسابات الشجرة الجاهزة كانت «غير مصنّف» فبتوقع من قايمة الدخل
         if (ExpenseCats.Contains(n) || Has("مصروف", "مصاريف")) return "مصروف";
         if (Has("إيراد", "ايراد", "مبيعات")) return "إيراد";
         if (Has("مورد", "دائنون", "قرض", "التزام", "ضريبة", "ض.ق.م", "أ.ت.ص")) return "خصم";
@@ -727,7 +741,7 @@ public static partial class Fin
     }
 
     // ------------------------------------------------------------------ الرقابة والتدقيق
-    static readonly string[] FinActions = { "صرف نقدية", "إلغاء سند صرف", "خزنة وارد", "خزنة منصرف", "إيداع بنكي", "سحب بنكي", "شيك مرتد", "شيك محصّل", "شيك تحت التحصيل" };
+    static readonly string[] FinActions = { "صرف نقدية", "إلغاء سند صرف", "خزنة وارد", "خزنة منصرف", "إيداع بنكي", "سحب بنكي", "شيك مرتد", "شيك محصّل", "شيك تحت التحصيل", "اعتماد سند", "إلغاء اعتماد", "تحصيل من عميل", "إلغاء إيصال", "دفعة لمورد", "إلغاء دفعة" };
     public static List<Row> AuditRows(DateOnly? d1 = null, DateOnly? d2 = null, string action = "", string q = "", int limit = 1500)
     {
         var w = new W().And("(" + string.Join(" OR ", FinActions.Select((_, i) => $"action LIKE @f{i}")) + ")", FinActions.Select((a, i) => ("f" + i, (object?)(a + "%"))).ToArray());
@@ -754,14 +768,14 @@ public static partial class Fin
     {
         using var s = new Sess(); Dictionary<long, double> By(string k) => s.All("SELECT customer_id,COALESCE(SUM(total),0) FROM invoices WHERE status=@s AND kind=@k GROUP BY customer_id", r => (r.Lng(0), r.Dbl(1)), ("s", "نهائية"), ("k", k)).ToDictionary(x => x.Item1, x => x.Item2);
         var sales = By("sale"); var rets = By("return"); var pays = s.All("SELECT customer_id,COALESCE(SUM(amount),0) FROM payments WHERE status=@s GROUP BY customer_id", r => (r.Lng(0), r.Dbl(1)), ("s", "مسجل")).ToDictionary(x => x.Item1, x => x.Item2); q = T(q).ToLowerInvariant(); var rows = new List<Row>();
-        foreach (var c in s.All("SELECT id,name,old_code,tax_id,active FROM customers", r => (id: r.Lng(0), n: r.Str(1), code: r.Str(2), tax: r.Str(3), on: r.Lng(4) != 0)))
+        foreach (var c in s.All("SELECT id,name,old_code,tax_id,active,kind FROM customers", r => (id: r.Lng(0), n: r.Str(1), code: r.Str(2), tax: r.Str(3), on: r.Lng(4) != 0, usd: r.Str(5) == "export")))
         {
             double deb = R2(sales.GetValueOrDefault(c.id) - rets.GetValueOrDefault(c.id)), cre = R2(pays.GetValueOrDefault(c.id)), net = R2(deb - cre); if (deb == 0 && cre == 0) continue; if (!c.on && net == 0) continue;
             if (q != "" && !c.n.Hit(q) && !c.code.Hit(q) && !c.tax.Hit(q)) continue;
-            rows.Add(new Row { ["id"] = c.id, ["name"] = c.n + (c.on ? "" : " (موقوف)"), ["code"] = c.code, ["debit"] = deb, ["credit"] = cre, ["net"] = net, ["status"] = net > 0 ? "مدين عليه" : net < 0 ? "دائن له" : "مسدّد" });
+            rows.Add(new Row { ["id"] = c.id, ["name"] = c.n + (c.on ? "" : " (موقوف)"), ["code"] = c.code, ["debit"] = deb, ["credit"] = cre, ["net"] = net, ["usd"] = c.usd, ["cur"] = c.usd ? "$" : "ج.م", ["status"] = net > 0 ? "مدين عليه" : net < 0 ? "دائن له" : "مسدّد" });
         }
-        rows = rows.OrderByDescending(r => r.D("net")).ToList(); double td = R2(rows.Sum(r => r.D("debit"))), tc = R2(rows.Sum(r => r.D("credit")));
-        return (rows, new Row { ["debit"] = td, ["credit"] = tc, ["net"] = R2(td - tc), ["count"] = rows.Count, ["active"] = rows.Count(r => r.D("net") != 0) });
+        rows = rows.OrderBy(r => r.B("usd")).ThenByDescending(r => r.D("net")).ToList(); var eg = rows.Where(r => !r.B("usd")).ToList(); var us = rows.Where(r => r.B("usd")).ToList(); double td = R2(eg.Sum(r => r.D("debit"))), tc = R2(eg.Sum(r => r.D("credit")));      // الدولار مابيتجمعش على الجنيه
+        return (rows, new Row { ["usd_net"] = R2(us.Sum(r => r.D("net"))), ["usd_count"] = us.Count, ["debit"] = td, ["credit"] = tc, ["net"] = R2(td - tc), ["count"] = rows.Count, ["active"] = rows.Count(r => r.D("net") != 0) });
     }
     /// <summary>كشف حساب عميل — reports2.run: كل الفواتير (آجل ونقدي) قصاد التحصيل.</summary>
     public static (List<Row> Rows, double Final) CustomerStatement(long cid, DateOnly d1, DateOnly d2)
