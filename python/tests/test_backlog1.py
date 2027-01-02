@@ -413,3 +413,102 @@ def test_xlsx_with_printer_settings(tmp_path):
     w = openpyxl.Workbook(); w.active.append(["الكود"]); w.active.append([5]); p = str(tmp_path / "a.xlsx"); w.save(p)
     with zipfile.ZipFile(p, "a") as z: z.writestr("xl/printerSettings/printerSettings1.bin", b"x")
     assert tr.read_rows(p, ("الكود",))[0]["الكود"] == 5
+
+
+def _emp(s, code, name, **k):
+    from sales.models import Employee
+    e = Employee(code=code, name=name, status="active", form_emp="قسم", **k); s.add(e); s.flush(); return e.id
+
+
+def test_payrun_calc_import_export(fresh, tmp_path):
+    db, _ = fresh; import openpyxl
+    from sales import payrun as P
+    r = P.new("ot", 2026, 10, "", "u"); assert P.new("ot", 2026, 10, "", "u") == r
+    w = openpyxl.Workbook(); a = w.active; a.title = "نسخه كامله"; a.append(["كود", "الاسم", "القسم", "الأجر", "1", "", "ثالثات"]); a.append([901, "موظف أ", "ق", 2100, 10, 10, 2]); f = str(tmp_path / "o.xlsx"); w.save(f)
+    res = P.importer(r, "u")(f, False); assert not P.lines(r)
+    assert res["new"] == 1 and "مش في التسكين" in res["preview"][0]
+    with db.session() as s: e1, e2 = _emp(s, "901", "موظف أ"), _emp(s, "902", "موظف ب"); s.commit()
+    assert P.prepare(r) == 2 and P.prepare(r) == 0; l = P.lines(r)[0]; P.set_values([l["id"]], dict(base=2100)); P.set_days(l["id"], {1: (10, 0), 2: (0, 10)}); l = P.lines(r)[0]
+    assert l["gross"] == 305 and l["tax"] == 30.5 and l["net"] == 274.5                     # (10×1.35 + 10×1.7) × 2100 ÷ 210
+    P.set_tax(r, [l["id"]], "f", 0, "(القيمة - 105) × 10%", "u"); assert P.lines(r)[0]["tax"] == 20
+    P.set_tax(r, [l["id"]], "zero", 0, "", "u"); assert P.lines(r)[0]["net"] == 305
+    with pytest.raises(ValueError): P.set_tax(r, [l["id"]], "f", 0, "القيمة +* 2", "u")
+    with pytest.raises(ValueError): P.set_days(l["id"], {1: (20, 10)})
+    o = str(tmp_path / "x.xlsx"); P.export(r, "full", "all", o); b = openpyxl.load_workbook(o); assert all(x.sheet_view.rightToLeft for x in b.worksheets) and len(b.sheetnames) >= 5
+    q = P.new("ot", 2026, 11, "", "u"); P.importer(q, "u")(o, True); assert [x["net"] for x in P.lines(q) if x["net"]] == [305]           # اللي بيتصدّر بيرجع يتستورد
+    d = P.new_duty(2026, 10, "عيد", dt.date(2026, 10, 6), dt.date(2026, 10, 7), "u"); assert {x.day for x in P.duty_days()} == {6, 7}
+    P.prepare(d); P.set_values([P.lines(d)[0]["id"]], dict(base=2100, h1=14)); assert P.lines(d)[0]["gross"] == 140
+    with pytest.raises(ValueError): P.new_duty(2026, 10, "x", dt.date(2026, 10, 7), dt.date(2026, 10, 6), "u")
+
+
+def test_bonus_calc(fresh):
+    from sales import payrun as P
+    b = P.bonus(907268, 69.7, 59980.6, 0, 2250863.41); assert round(b["pct"], 2) == 9.08 and round(b["prod"]) == 125116 and round(b["grade"], 2) == 19324.52
+
+
+def test_payrun_pages(fresh, monkeypatch):
+    db, _ = fresh
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from sales import payrun as P
+    from sales.ui import payrun_ui as U, theme
+    with db.session() as s: _emp(s, "901", "أ"); _emp(s, "902", "ب"); s.commit()
+    monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(theme, "info", lambda *a, **k: None); bad = []; monkeypatch.setattr(theme, "warn", lambda p, t, *a: bad.append(t))
+    u = types.SimpleNamespace(id=1, username="u", is_admin=True); pick = lambda t: t.setCurrentCell(0, 0)
+    for k in ("ot", "bonus", "tz"):
+        p = U.RunPage(u, k); p.go(p.edit); assert bad.pop() and not P.runs(p.kind, *p.ym)
+        for e in (1, 2): P.add(p.make(), e)
+        p.reload(); assert len(p.all) == 2; t = p.T[0][1]; pick(t); r = P.run(p.rid())
+        d = U.EditDialog(p, p.sel()[0], r); d.w["amount" if k == "tz" else "base"].setValue(1000)
+        if k == "ot": d.qs.setCurrentIndex(0); d.put(); assert d.day[1][0].value() + d.day[1][1].value() > 0
+        d._ok(); p.reload(); assert k == "bonus" or max(x["net"] for x in p.all) > 0
+        d = U.TaxDialog(p, p.all[:1], r); d.m.setCurrentIndex(3); d.f.setText("القيمة ×"); d._ok(); assert d.err.text() and d.result() != 1; d.f.setText("القيمة × 5%"); d._ok(); assert d.result() == 1
+        pick(t); p.go(p.zero); p.reload(); pick(t); p.move(True); assert len(p.all) == 1; p.vw.setCurrentIndex(1); assert p.T[0][1].rowCount() == 1; pick(t); p.move(False); p.vw.setCurrentIndex(0); assert p.T[0][1].rowCount() == 2
+        if k == "ot": d = U.DayDialog(p, p.all, r); d.bx[0][1].setValue(5); d._ok(); assert d.result() == 1
+        p.wipe(); assert not p.rid() and not bad
+    c = U.CalcPage(u); c.save(); assert bad.pop(); [c.w[k].setValue(v) for k, v in dict(qty=907268, sort=69.7, glaze=59980.6, salaries=2250863.41).items()]; c.save(); assert c.t.rowCount() == 1 and "9.08" in c.big.text(); c.wipe(); assert c.t.rowCount() == 0
+    cal = U.SkipCalendar(2026, 10, "6 7", U.QCheckBox()); cal.toggle(6); assert cal.text() == "7"
+
+
+def test_fetch_items_tax_effects(fresh, monkeypatch):
+    db, _ = fresh
+    from sales import hr, paylink as L
+    from sales.models import EmployeeIncomeValue as Inc, PayrollEntry as P, TamayozEntry as T, EmployeeEffect
+    with db.session() as s:
+        e, b = _emp(s, "901", "أ"), _emp(s, "902", "ب")
+        for k, v in dict(shamel=8000, adaa=2000, tamayoz=1000, tamayoz2=1000, ins_base=5000, ins_emp=550, pay_c1=500, pay_c2=300).items(): s.add(Inc(employee_id=e, field_key=k, value=v))
+        s.commit()
+    row = lambda y, m, M=P, i=e: db.session().scalar(__import__("sqlalchemy").select(M).where(M.employee_id == i, M.year == y, M.month == m))
+    hr.payroll_ensure_month(2026, 11); assert row(2026, 11).shamel == 8000
+    hr.set_pay_managed_items([dict(key="tamayoz", label="التميز"), dict(label="علاوة", sal="shamel", in_total=True), dict(label="منحة", in_total=False, tz=True)])
+    it = hr.pay_managed_items(); assert [(i["key"], i["sal"], i["tz"]) for i in it] == [("tamayoz", "", True), ("c1", "shamel", False), ("c2", "", True)]
+    hr.set_pay_managed_items([dict(key=i["key"], label=i["label"], in_total=i["in_total"]) for i in it]); assert hr.pay_managed_items() == it           # شاشة الويب القديمة ماتمسحش التوجيه
+    assert L.link_items(False, 2026, 11, "all", "u") == (1, 500) and row(2026, 11).shamel == 8500 and L.link_items(False, 2026, 11, "all", "u")[0] == 0 and row(2026, 11).shamel == 8500
+    hr.payroll_ensure_month(2026, 12); assert row(2026, 12).shamel == 8500                  # الشهر الجديد بينزله البند مرة واحدة
+    hr.tamayoz_ensure_month(2026, 11); assert row(2026, 11, T).tamayoz_fixed == 300; hr.tamayoz_ensure_month(2026, 12); assert row(2026, 12, T).tamayoz_fixed == 300
+    hr.set_income_value(e, "pay_c1", 0); L.link_items(False, 2026, 12, "all", "u"); assert row(2026, 12).shamel == 8000 and row(2026, 11).shamel == 8500
+    # الضريبة مرة واحدة على كل اللي بيقبضه وتتقسم
+    n, tot, miss = L.link_tax(False, 2026, 12, "all", "u"); a = row(2026, 12).tax; L.link_tax(True, 2026, 12, "all", "u"); z = row(2026, 12, T).tax; full = hr.compute_income_tax(8000 + 2000 + 1000 + 300 + 1000 - 550)
+    assert a == round(full * 10000 / 12300, 2) and z == round(full * 1300 / 12300, 2) and tot == a and a > 0
+    hr.recompute_income_tax(); v = {x["key"]: x["value"] for g in hr.income_one(e)["groups"].values() for x in g}; assert v["tax_final"] == full and v["tax_salary"] == a and v["tax_tamayoz"] == z
+    g = L.gov_vals(v); assert g["tamayoz"] == 1300 and round(g["gov_tax"], 2) == round(a + z, 2)                                # من غير ضريبة تميز 2
+    from sales import hr_docs; assert "3,300.00" in hr_docs._gov_salary_cert_html(hr.income_one(e))
+    # المبلغ التأميني: بيتثبّت لقدام، وشهر قديم مايغيرش
+    i = row(2026, 12).id; hr.set_payroll_value(i, "taminat", "6,000"); hr.set_payroll_value(row(2026, 11).id, "taminat", 1); hr.payroll_ensure_month(2027, 1); assert row(2027, 1).taminat == 6000 and row(2026, 11).taminat == 1
+    with pytest.raises(ValueError): hr.set_payroll_value(i, "other", "abc")
+    # المؤثرات: صورة ثابتة، والمكتوب بالإيد بيتساب
+    with db.session() as s: [s.add(EmployeeEffect(employee_id=x, date=dt.date(2026, 12, 3), effect="غياب")) for x in (e, b)]; s.commit()
+    hr.set_payroll_value(i, "days_absence", 4); hr.payroll_link_effects(2026, 12, None, "u"); assert row(2026, 12).days_absence == 4 and row(2026, 12, P, b).days_absence == 1 and L.info("pay", 2026, 12)[1:] == ("u", 1)
+    hr.payroll_link_effects(2026, 12, None, "u", False); assert row(2026, 12).days_absence == 1 and L.info("pay", 2026, 12)[2] == 0
+    hr.penalty_add("901", "جزاء", dt.date(2026, 12, 2), 2); hr.payroll_link_penalties(2026, 12, "u"); assert row(2026, 12).admin_penalty == 2
+    hr.penalty_delete(hr.penalty_rows("جزاء", 2026, 12)[0]["id"]); hr.payroll_link_penalties(2026, 12, "u"); assert row(2026, 12).admin_penalty == 0
+    # الشاشات
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from sales.ui import hr_pages as H, theme, payrun_ui as U
+    msg = []; monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(theme, "info", lambda p, t, *a: msg.append(t)); monkeypatch.setattr(theme, "warn", lambda p, t, *a: msg.append("!" + t)); monkeypatch.setattr(U._Form, "exec", lambda d: d._ok() or d.result())
+    u = types.SimpleNamespace(id=1, username="u", is_admin=True)
+    for K, tz in ((H.MonthlyPayrollPage, False), (H.TamayozPage, True)):
+        p = K(u); p.year.setValue(2026); p.month.setCurrentIndex(11); f = p.fetch; f.pens(); f.tax(); f.its(); assert len(msg) == 3 and all("✓" in m or "جلب" in m for m in msg), msg; msg.clear(); assert "آخر جلب" in f.l.text()
+        if not tz: f.fx(); assert "✓" in msg.pop()
+    d = H.PayLabelsDialog(); assert d.rows[1][1].currentText() == "أيوه — على الشامل" and d.rows[2][2].currentIndex() == 1; d._save(); assert hr.pay_managed_items() == it

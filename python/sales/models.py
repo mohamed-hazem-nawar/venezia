@@ -1440,3 +1440,45 @@ class DailyBalance(Base):
     qty: Mapped[float] = mapped_column(Float, default=0)
     by_user: Mapped[str] = mapped_column(String(60), default="")
     at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class PayRun(Base):
+    """كشف صرف بره المرتب: إضافي / تكليف / حافز / تميز 2 و20 و3 — ومعاملاته محفوظة معاه."""
+    __tablename__ = "pay_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), default="", index=True)
+    year: Mapped[int] = mapped_column(Integer, default=0)
+    month: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(150), default="")
+    params: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime | None] = mapped_column(DateTime, default=dt.datetime.now, nullable=True)
+
+
+class PayRunLine(Base):
+    __tablename__ = "pay_run_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(Integer, index=True)
+    employee_id: Mapped[int] = mapped_column(Integer, default=0)
+    code: Mapped[str] = mapped_column(String(30), default="")
+    name: Mapped[str] = mapped_column(String(150), default="")
+    dept: Mapped[str] = mapped_column(String(150), default="")
+    cat: Mapped[str] = mapped_column(String(40), default="")
+    base: Mapped[float] = mapped_column(Float, default=0)
+    days: Mapped[str] = mapped_column(Text, default="")
+    h1: Mapped[float] = mapped_column(Float, default=0)
+    h2: Mapped[float] = mapped_column(Float, default=0)
+    h3: Mapped[float] = mapped_column(Float, default=0)
+    d_abs: Mapped[float] = mapped_column(Float, default=0)
+    d_ann: Mapped[float] = mapped_column(Float, default=0)
+    d_nopay: Mapped[float] = mapped_column(Float, default=0)
+    d_sick: Mapped[float] = mapped_column(Float, default=0)
+    d_inj: Mapped[float] = mapped_column(Float, default=0)
+    d_clin: Mapped[float] = mapped_column(Float, default=0)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    tax_mode: Mapped[str] = mapped_column(String(10), default="")
+    tax_val: Mapped[float] = mapped_column(Float, default=0)
+    tax_f: Mapped[str] = mapped_column(String(200), default="")
+    pay_method: Mapped[str] = mapped_column(String(20), default="")
+    removed: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(200), default="")

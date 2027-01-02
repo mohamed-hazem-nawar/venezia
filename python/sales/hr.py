@@ -581,7 +581,7 @@ def entitlements(search=None, factory=None, limit=6000):
                     total += v
             rows.append({"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
                          "shamel": sal.shamel, "adaa": sal.adaa, "arbah": sal.arbah, "tamayoz": sal.tamayoz,
-                         "shahri": sal.shahri, "total": total, "extra": extra, "vals": vals})
+                         "shahri": sal.shahri, "total": total, "total_tz": sum(vals[it["key"]] for it in items if it.get("tz")), "extra": extra, "vals": vals})
         return rows
 
 
@@ -2928,18 +2928,19 @@ def pay_managed_items():
     from .services import get_setting
     raw = get_setting("pay_managed_items", "")
     if not raw:
-        return [{"key": k, "label": d, "in_total": True, "income": True} for k, d in PAY_MANAGED_DEFAULT]
+        return [{"key": k, "label": d, "in_total": True, "income": True, "sal": "", "tz": k == "tamayoz"} for k, d in PAY_MANAGED_DEFAULT]
     try:
         data = json.loads(raw)
     except Exception:
-        return [{"key": k, "label": d, "in_total": True, "income": True} for k, d in PAY_MANAGED_DEFAULT]
+        return [{"key": k, "label": d, "in_total": True, "income": True, "sal": "", "tz": k == "tamayoz"} for k, d in PAY_MANAGED_DEFAULT]
     out = []
     for it in data:
         k = (it.get("key") or "").strip()
         lbl = (it.get("label") or "").strip()
         if k and lbl:
             out.append({"key": k, "label": lbl, "in_total": bool(it.get("in_total", True)),
-                        "income": bool(it.get("income", True))})
+                        "income": True, "sal": it.get("to") if it.get("to") in ("shamel", "adaa", "arbah") else "",      # بينزل على أنهي خانة في المرتب
+                        "tz": bool(it.get("tz", k == "tamayoz"))})          # بينزل في التميز قبل الضريبة
     return out
 
 
@@ -2948,6 +2949,7 @@ def set_pay_managed_items(items):
     بند من غير key بياخد key جديد (c1,c2,…) بعيد عن أسماء الأعمدة والمستخدَمة — الـkey بيثبت عشان القيم المحفوظة."""
     import json
     from .services import set_settings
+    old = {i["key"]: i for i in pay_managed_items()}
     used = {it.get("key") for it in items if it.get("key")} | _PAY_DB_COLS | {k for k, _ in PAY_FIXED}
     n = 1
     clean = []
@@ -2960,8 +2962,9 @@ def set_pay_managed_items(items):
             while f"c{n}" in used:
                 n += 1
             k = f"c{n}"; used.add(k); n += 1
+        o = old.get(k, {})                            # شاشة مابتعرضش «بينزل فين» ماتمسحش اللي متسجّل
         clean.append({"key": k, "label": lbl, "in_total": bool(it.get("in_total", True)),
-                      "income": bool(it.get("income", True))})
+                      "income": True, "to": it.get("sal", o.get("sal")) or "", "tz": bool(it.get("tz", o.get("tz", k == "tamayoz")))})
     set_settings({"pay_managed_items": json.dumps(clean, ensure_ascii=False)})
     sync_pay_to_income()
 
@@ -3003,7 +3006,7 @@ def pay_all_items():
     out = [{"key": k, "label": labels[k], "in_total": True, "fixed": True, "col": True, "income": True} for k, _ in PAY_FIXED]
     for it in pay_managed_items():
         out.append({"key": it["key"], "label": it["label"], "in_total": it["in_total"],
-                    "fixed": False, "col": it["key"] in _PAY_DB_COLS, "income": it.get("income", True)})
+                    "fixed": False, "col": it["key"] in _PAY_DB_COLS, "income": it.get("income", True), "sal": it["sal"], "tz": it["tz"]})
     return out
 
 
@@ -3366,10 +3369,29 @@ def compute_income_tax(net_monthly, cfg=None):
     return round(tax / 12, 2)
 
 
+def flow_items():
+    """بنود مضافة (علاوة 2027 مثلًا) بتنزل على الشامل/الأداء/الأرباح (sal) أو على التميز (tz)."""
+    return [i for i in pay_managed_items() if i["key"] != "tamayoz" and (i.get("sal") or i.get("tz"))]
+
+
+def item_ikey(i): return i["key"] if i["key"] in _PAY_DB_COLS else "pay_" + i["key"]
+
+
+def tax_split(d, cfg, its=None):
+    """(الضريبة، {العمود: (الدخل، نصيبه)}): بتتحسب مرة واحدة بالشرايح على كل اللي الموظف بيقبضه وتتقسم على أعمدتها."""
+    its = flow_items() if its is None else its
+    G = lambda k: (d.get(k) or 0) + sum(d.get(item_ikey(i)) or 0 for i in its if i.get("sal") == k or i.get("tz") and k == "tamayoz")
+    tx = compute_income_tax(sum(G(k) for k in cfg["taxable_keys"]) - G(cfg["insurance_key"]), cfg); w = {c: sum(G(k) for k in ks) for c, ks in cfg.get("split_map", {}).items()}; tw = sum(w.values())
+    return tx, {c: (x, round(tx * x / tw, 2) if tw else 0.0) for c, x in w.items()}
+
+
+def tax_share(d, cfg, col, its=None): return tax_split(d, cfg, its)[1].get(col, (0, 0.0))
+
+
 def recompute_income_tax(factory=None):
     """يحسب الضريبة النهائية بالمعادلة + يوزّعها على أعمدة الضريبة (M/T/T2/T20/T3)
     بالتناسب مع دخل الموظف في كل بند — تقدر تعدّلها بإيدك بعد كده."""
-    cfg = tax_config()
+    cfg = tax_config(); its = flow_items()
     split_map = cfg.get("split_map", {})
     tax_cols = ["tax_final"] + list(split_map.keys())
     with db.session() as s:
@@ -3400,15 +3422,8 @@ def recompute_income_tax(factory=None):
         n = 0
         for e in emps:
             d = vals.get(e.id, {})
-            taxable = sum((d.get(k, 0) or 0) for k in cfg["taxable_keys"])
-            net = taxable - (d.get(cfg["insurance_key"], 0) or 0)
-            tax = compute_income_tax(net, cfg)
-            setv(e.id, "tax_final", tax)
-            # التوزيع على الأعمدة اللي الموظف واخد فيها دخل
-            weights = {col: sum((d.get(k, 0) or 0) for k in keys) for col, keys in split_map.items()}
-            tw = sum(weights.values())
-            for col, w in weights.items():
-                setv(e.id, col, round(tax * w / tw, 2) if tw else 0.0)
+            tax, sh = tax_split(d, cfg, its); setv(e.id, "tax_final", tax)
+            for col, (_w, x) in sh.items(): setv(e.id, col, x)          # التوزيع على الأعمدة اللي الموظف واخد فيها دخل
             n += 1
         s.commit()
         return n
@@ -3759,7 +3774,8 @@ PAYROLL_INPUTS = [
 def payroll_ensure_month(year, month):
     """يتأكد إن فيه صف مرتب لكل موظف نشط في الشهر ده — ولو مش موجود يعمله وينسخ الأساسيات من آخر بيانات دخل."""
     from .models import PayrollEntry, EmployeeIncomeValue
-    base_keys = {"taminat": "ins_base", "shamel": "shamel", "adaa": "adaa", "arbah": "arbah"}
+    from . import paylink as L
+    _tbl = payroll_config()["_ins"]
     with db.session() as s:
         emps = s.scalars(select(Employee).where(Employee.status != "suspended_final")).all()
         ids = [e.id for e in emps]
@@ -3779,23 +3795,30 @@ def payroll_ensure_month(year, month):
                         and_(PayrollEntry.year == year, PayrollEntry.month < month)))
                     .order_by(PayrollEntry.year, PayrollEntry.month)).all():
                 prior[pe0.employee_id] = pe0     # الأحدث يكسب (مرتّب تصاعدي)
-        n = 0
+        n = 0; add = L.adds(s, False); snap = L.add_get(False, year, month)
         for e in emps:
             if e.id in have:
                 continue
             d = inc.get(e.id, {})
-            pr = prior.get(e.id)
+            pr = prior.get(e.id); base = d.get("ins_base") or (pr.taminat if pr else 0) or 0
             if pr is not None:   # تنقل بقيمتها من الشهر السابق (لو صفّرها تيجي 0)
                 comp, zam, prev = (pr.company_ins or 0), (pr.zamala or 0), (pr.prev_period or 0)
+                # حصة الشركة المحسوبة بنسبة شهرها بتتعاد بنسبة الشهر الجديد؛ والمكتوبة بالإيد بتتنقل زي ما هي
+                if comp > 0 and (pr.taminat or 0) > 0 and any(abs(comp - pr.taminat * c) < .02 for _e, c in _tbl.values()): comp = round(base * ins_rate(year, month)[1], 2)
             else:                # أول شهر: الزمالة/المدة من الدخل، والشركة فاضية لحد ما يملاها/يستوردها
                 comp, zam, prev = 0, (d.get("zamala", 0) or 0), (d.get("prev_period", 0) or 0)
             pe = PayrollEntry(employee_id=e.id, year=year, month=month,
-                              taminat=d.get("ins_base", 0) or 0, shamel=d.get("shamel", 0) or 0,
+                              taminat=base, shamel=d.get("shamel", 0) or 0,
                               adaa=d.get("adaa", 0) or 0, arbah=d.get("arbah", 0) or 0,
                               company_ins=comp, zamala=zam, prev_period=prev,
                               pay_method=getattr(e, "pay_method", "بنك") or "بنك")   # طريقة الصرف الثابتة
+            a = add.get(e.id)
+            if a:
+                v = {k: getattr(pe, k) for k in L.SAL}; L.put_add(v, False, None, a); snap[2][e.id] = a
+                for k in L.SAL: setattr(pe, k, v[k])
             s.add(pe); n += 1
         s.commit()
+    if add and n: L.add_save(False, year, month, snap[0] or L._now(), snap[1] or "تجهيز الشهر", snap[2])
     return n
 
 
@@ -3833,67 +3856,18 @@ def payroll_rows(year, month, q="", factory="all", view="active"):
 
 
 def set_payroll_value(entry_id, field, value):
-    from .models import PayrollEntry
-    with db.session() as s:
-        pe = s.get(PayrollEntry, entry_id)
-        if not pe:
-            return False
-        if field == "pay_method":
-            pe.pay_method = value
-            e = s.get(Employee, pe.employee_id)   # احفظها ثابتة على الموظف كمان
-            if e:
-                e.pay_method = value
-        elif field == "note":
-            setattr(pe, field, value)
-        elif field == "left_work":
-            pe.left_work = bool(value)
-        else:
-            try:
-                setattr(pe, field, float(value or 0))
-            except (ValueError, TypeError):
-                return False
-        s.commit()
-    return True
+    """تعديل خانة واحدة (المبلغ التأميني بيتثبّت لباقي السنة، والأيام بتتعلّم «بالإيد»)."""
+    from . import paylink
+    if field == "left_work": return bool(payroll_set_left([entry_id], bool(value)))
+    return bool(paylink.set_values(False, [entry_id], field, value))
 
 
-def payroll_link_effects(year, month, factory=None):
-    """يملا أعمدة الأيام في المرتب الشهري من المؤثرات — بحدود دورة الشهر (21 الشهر السابق → 20 الشهر).
-    زرار: المستخدم بيدوس عليه وقت ما يعوز، فيقرأ المؤثرات في لحظتها (لأنها متغيّرة)."""
-    from .models import PayrollEntry, EmployeeEffect
-    start, end = cycle_bounds(year, month)
-    with db.session() as s:
-        q = select(PayrollEntry, Employee).join(Employee, PayrollEntry.employee_id == Employee.id).where(
-            PayrollEntry.year == year, PayrollEntry.month == month)
-        if factory and factory != "all":
-            q = q.where(Employee.factory == factory)
-        pairs = s.execute(q).all()
-        eids = [e.id for _pe, e in pairs]
-        effs = {}
-        if eids:
-            for l in s.scalars(select(EmployeeEffect).where(
-                    db.many(EmployeeEffect.employee_id, eids),
-                    EmployeeEffect.date >= start, EmployeeEffect.date <= end)).all():
-                d = effs.setdefault(l.employee_id, {"غياب": 0, "مرضى": 0, "إصابة": 0,
-                                                     "بدون أجر": 0, "نصف يوم بدون أجر": 0, "عيادة": 0, "delays": 0})
-                if l.effect in d:
-                    d[l.effect] += 1
-                if (l.late_minutes or 0) > 0:
-                    d["delays"] += 1
-        n = 0
-        for pe, e in pairs:
-            d = effs.get(e.id, {})
-            pe.days_absence = d.get("غياب", 0)
-            pe.days_sick = d.get("مرضى", 0)
-            pe.days_injury = d.get("إصابة", 0)
-            pe.no_pay = d.get("بدون أجر", 0) + 0.5 * d.get("نصف يوم بدون أجر", 0)
-            pe.clinic = d.get("عيادة", 0)
-            pe.delays = d.get("delays", 0)
-            n += 1
-        s.commit()
-    return n, start, end
+def payroll_link_effects(year, month, factory=None, user="", keep_hand=True):
+    """«جلب المؤثرات» بحدود دورة الشهر (21 الشهر السابق → 20 الشهر): صورة ثابتة لحد الجلب اللي بعده."""
+    from . import paylink
+    return paylink.link_effects(year, month, factory, user, keep_hand)
 
 
-# ============================================================ المرتب الشهري: قالب + استيراد (تحديث جزئي)
 def _payroll_hnorm(s):
     """تطبيع عنوان عمود للمطابقة: شيل التطويل/المسافات/«ال»، ووحّد الألف والهمزة والتاء المربوطة."""
     t = (s or "").replace("\u0640", "").replace(" ", "")
@@ -4154,54 +4128,16 @@ def penalty_aggregate(year, month, q="", factory="all"):
     return sorted(agg.values(), key=lambda x: _s(x["code"]))
 
 
-def tamayoz_link_penalties(year, month):
-    """يربط «جزاء التميز» المسجّل يوميًا بشاشة التميز: إجمالي أيام جزاء التميز في الدورة → penalty_days.
-    يرجّع (عدد اتحدّث، أكواد عليها جزاء تميز مش موجودة في تميز الشهر)."""
-    from .models import TamayozEntry
-    agg = penalty_aggregate(year, month)
-    n = 0
-    missing = set()
-    with db.session() as s:
-        emp_by_code = {_s(c): i for c, i in s.execute(select(Employee.code, Employee.id)).all()}
-        te_by_emp = {te.employee_id: te for te in s.scalars(select(TamayozEntry).where(
-            TamayozEntry.year == year, TamayozEntry.month == month)).all()}
-        for row in agg:
-            if not row["tamayoz_days"]:
-                continue
-            eid = emp_by_code.get(_s(row["code"]))
-            te = te_by_emp.get(eid) if eid else None
-            if te is None:
-                missing.add(row["code"]); continue
-            te.penalty_days = row["tamayoz_days"]; n += 1
-        s.commit()
-    return n, sorted(missing)
+def tamayoz_link_penalties(year, month, user=""):
+    """(عدد اتحدّث، أكواد عليها جزاء تميز مش موجودة في تميز الشهر)."""
+    from . import paylink
+    r = paylink.link_penalties(year, month, True, user); return r[2], r[3]
 
 
-def payroll_link_penalties(year, month):
-    """يربط مجمع الجزاءات الداخلي بالمرتب على صفوف الشهر المفتوح (مطابقة بالكود):
-    الإجمالي بالأيام → admin_penalty (الجزاء الإداري)، والتلفيات → talafyat.
-    يرجّع (عدد جزاءات، عدد تلفيات، أكواد عليها جزاءات مش موجودة في المرتب)."""
-    from .models import PayrollEntry
-    agg = penalty_aggregate(year, month)
-    n_adm = n_tal = 0
-    missing = set()
-    with db.session() as s:
-        emp_by_code = {_s(c): i for c, i in s.execute(select(Employee.code, Employee.id)).all()}
-        pe_by_emp = {pe.employee_id: pe for pe in s.scalars(select(PayrollEntry).where(
-            PayrollEntry.year == year, PayrollEntry.month == month)).all()}
-        for row in agg:
-            eid = emp_by_code.get(_s(row["code"]))
-            pe = pe_by_emp.get(eid) if eid else None
-            if pe is None:
-                if row["days"] or row["talafyat"]:
-                    missing.add(row["code"])
-                continue
-            if row["days"]:
-                pe.admin_penalty = row["days"]; n_adm += 1
-            if row["talafyat"]:
-                pe.talafyat = row["talafyat"]; n_tal += 1
-        s.commit()
-    return n_adm, n_tal, sorted(missing)
+def payroll_link_penalties(year, month, user=""):
+    """(عدد جزاءات، عدد تلفيات، أكواد عليها جزاءات مش موجودة في المرتب)."""
+    from . import paylink
+    r = paylink.link_penalties(year, month, False, user); return r[0], r[1], r[3]
 
 
 # ---- استيراد/تصدير Excel لتابات الجزاءات (بنفس شكل ملف الجزاءات)
@@ -4374,6 +4310,7 @@ def payroll_import(year, month, path):
     يرجّع: (عدد الموظفين المتحدّثين، عدد الخلايا المتغيّرة، أكواد مش موجودة)."""
     import openpyxl
     from .models import PayrollEntry
+    from .paylink import ins_base
     colmap = _payroll_import_colmap()
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     ws = wb.active
@@ -4426,6 +4363,7 @@ def payroll_import(year, month, path):
                         setattr(pe, key, float(val))
                     except (ValueError, TypeError):
                         continue
+                    if key == "taminat": ins_base(s, pe, float(val))
                 cells += 1; emp_updated.add(code)
         s.commit()
     return (len(emp_updated), cells, missing)
@@ -4751,26 +4689,14 @@ def tamayoz_rows(year, month, q="", factory="all", view="active"):
 
 
 def set_tamayoz_value(entry_id, field, value):
-    from .models import TamayozEntry
-    with db.session() as s:
-        te = s.get(TamayozEntry, entry_id)
-        if not te:
-            return
-        if field == "pay_method":
-            te.pay_method = "مصنع" if _is_treasury(value) else "بنك"
-        elif field == "note":
-            te.note = _s(value)
-        else:
-            try:
-                setattr(te, field, float(_s(value).replace(",", "") or 0))
-            except ValueError:
-                pass
-        s.commit()
+    from . import paylink
+    paylink.set_values(True, [entry_id], field, value)
 
 
 def tamayoz_ensure_month(year, month):
     """صف تميز لكل موظف نشط — بينقل الشامل من مرتب نفس الشهر، والتميز الثابت/السابق/الضريبة من آخر شهر تميز."""
     from .models import TamayozEntry, PayrollEntry
+    from . import paylink as L
     from sqlalchemy import or_, and_
     with db.session() as s:
         emps = s.scalars(select(Employee).where(Employee.status != "suspended_final")).all()
@@ -4786,7 +4712,7 @@ def tamayoz_ensure_month(year, month):
                     or_(TamayozEntry.year < year, and_(TamayozEntry.year == year, TamayozEntry.month < month)))
                     .order_by(TamayozEntry.year, TamayozEntry.month)).all():
                 prior[te0.employee_id] = te0
-        n = 0
+        n = 0; add = L.adds(s, True); snap = L.add_get(True, year, month); olds = {}
         for e in emps:
             if e.id in have:
                 continue
@@ -4797,8 +4723,12 @@ def tamayoz_ensure_month(year, month):
                               tamayoz_prev=(pr.tamayoz_prev if pr else 0) or 0,
                               tax=(pr.tax if pr else 0) or 0,
                               pay_method=getattr(e, "pay_method", "بنك") or "بنك")
+            if pr is not None and (pr.year, pr.month) not in olds: olds[(pr.year, pr.month)] = L.add_get(True, pr.year, pr.month)[2]
+            a = add.get(e.id); v = {"tamayoz_fixed": te.tamayoz_fixed}; L.put_add(v, True, olds[(pr.year, pr.month)].get(e.id) if pr is not None else None, a); te.tamayoz_fixed = v["tamayoz_fixed"]      # الثابت منقول من الشهر اللي فات وفيه بنوده: بتتشال وينزل الجديد
+            if a: snap[2][e.id] = a
             s.add(te); n += 1
         s.commit()
+    if add and n: L.add_save(True, year, month, snap[0] or L._now(), snap[1] or "تجهيز الشهر", snap[2])
     return n
 
 

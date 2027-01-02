@@ -186,15 +186,15 @@ def _gov_salary_cert_html(one, dest="بنك التنمية والائتمان ا
     """شهادة مرتب حكومية «لمن يهمه الأمر» — بتتقدّم لجهة حكومية/بنك. مطابقة لشيت «مفردات مرتب حكومية»."""
     import datetime as _dt
     from .tafqeet import tafqeet
-    val = {it["key"]: (it["value"] or 0) for g in one["groups"].values() for it in g}
+    from .paylink import gov_vals
+    val = gov_vals({it["key"]: (it["value"] or 0) for g in one["groups"].values() for it in g})
 
     def m(x):
         return f"{(x or 0):,.2f}"
     shamel = val.get("shamel", 0); adaa = val.get("adaa", 0); arbah = val.get("arbah", 0)
     tamayoz = val.get("tamayoz", 0); ins_emp = val.get("ins_emp", 0)
     zamala = val.get("zamala", 0); prev = val.get("prev_period", 0)
-    deductions = val.get("deductions", 0)
-    tax = deductions - ins_emp - zamala - prev           # الضريبة الفعلية (زي الطباعة)
+    tax = val["gov_tax"]                                  # ضريبة المرتب والتميز العادي بس (من غير تميز 2/20/3)
     adaa_badalat = adaa + tamayoz                         # الأداء + بدلات (علاوة التميز مدمجة)
     gov_gross = shamel + adaa_badalat + arbah             # إجمالي الدخل الحكومي (بدون تميز2/20/3 والخارجية)
     gov_net = gov_gross - ins_emp - tax - zamala - prev   # صافي الأجر المنصرف

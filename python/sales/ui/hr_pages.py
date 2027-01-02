@@ -2272,7 +2272,6 @@ class MonthlyPayrollPage(QWidget):
         v.addLayout(b)
         b2 = QHBoxLayout()
         b2.addWidget(theme.btn("🗓 تجهيز الشهر", "green", self.ensure_month))
-        b2.addWidget(theme.btn("🔗 ربط بالمؤثرات", "blue", self.link_effects))
         b2.addWidget(theme.btn("🔁 ربط بالتسكين", "", self.sync_tasqeen))
         b2.addWidget(theme.btn("⤓ قالب Excel", "", self.export_template))
         b2.addWidget(theme.btn("⤒ استيراد Excel", "", self.do_import))
@@ -2287,6 +2286,8 @@ class MonthlyPayrollPage(QWidget):
         b2.addStretch()
         b2.addWidget(theme.btn("⚙ معاملات الحساب", "", self.edit_cfg))
         v.addLayout(b2)
+        from .payrun_ui import FetchBar
+        self.fetch = FetchBar(self, False); v.addWidget(self.fetch)
         b3 = QHBoxLayout()
         b3.addWidget(QLabel("طريقة الصرف للمحدَّد:"))
         self.pm = cw.combo(["بنك", "مصنع"], first=None); b3.addWidget(self.pm)
@@ -2386,6 +2387,7 @@ class MonthlyPayrollPage(QWidget):
         self._loading = False
 
     def reload(self):
+        self.fetch.paint_()
         from PySide6.QtGui import QColor
         if not self.is_admin:
             self.t.setRowCount(0); self.k.setText("🔒 المرتب الشهري سرّي — للمدير فقط."); return
@@ -2461,7 +2463,8 @@ class MonthlyPayrollPage(QWidget):
         val = self.t.item(row, col).text().strip()
         if kind == "method":
             val = "مصنع" if hr._is_treasury(val) else "بنك"
-        hr.set_payroll_value(eid, key, val)
+        try: hr.set_payroll_value(eid, key, val)
+        except ValueError as e: theme.warn(self, str(e))
         self.reload()   # يعيد حساب الأعمدة المحسوبة
 
     # ---- فيل داون (تعميم قيمة الخانة لتحت) — كليك يمين على أي خانة إدخال رقمية
@@ -2498,11 +2501,14 @@ class MonthlyPayrollPage(QWidget):
             return
         self._loading = True
         self.t.blockSignals(True)
-        for rr in rows:
-            hr.set_payroll_value(self._row_ids[rr], key, val)
+        from .. import paylink
+        err = ""
+        try: paylink.set_values(False, [self._row_ids[rr] for rr in rows], key, val)
+        except ValueError as e: err = str(e)
         self.t.blockSignals(False)
         self._loading = False
         self.reload()
+        if err: theme.warn(self, err); return
         theme.info(self, f"اتعمّمت القيمة «{val or 'فاضي'}» على {len(rows)} موظف في عمود «{self.PCOLS[col][1]}».", "تم")
 
     def ensure_month(self):
@@ -2510,23 +2516,6 @@ class MonthlyPayrollPage(QWidget):
         n = hr.payroll_ensure_month(yr, mo)
         self.reload()
         theme.info(self, f"اتجهّز شهر {self.MONTHS[mo-1]} {yr} — اتضاف {n} موظف جديد (الباقي موجود).", "تم")
-
-    def link_effects(self):
-        from PySide6.QtWidgets import QMessageBox
-        yr, mo = self._yr_mo()
-        import datetime as _dt
-        start, end = hr.cycle_bounds(yr, mo)
-        m = QMessageBox(self); m.setWindowTitle("ربط بالمؤثرات"); m.setIcon(QMessageBox.Question)
-        m.setText(f"هيتقرأ المؤثرات لدورة شهر {self.MONTHS[mo-1]} {yr}\nمن {start.strftime('%d/%m/%Y')} إلى {end.strftime('%d/%m/%Y')}\n"
-                  "ويملا أعمدة الأيام (غياب/مرضى/إصابة/بدون أجر/عيادة/تأخيرات). متأكد؟")
-        yes = m.addButton("نعم، اربط", QMessageBox.AcceptRole); m.addButton("إلغاء", QMessageBox.RejectRole)
-        m.exec()
-        if m.clickedButton() is not yes:
-            return
-        fac = "all" if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
-        n, s0, e0 = hr.payroll_link_effects(yr, mo, None if fac == "all" else fac)
-        self.reload()
-        theme.info(self, f"اتربطت المؤثرات لـ {n} موظف (من {s0.strftime('%d/%m/%Y')} لـ {e0.strftime('%d/%m/%Y')})، والخصومات اتحسبت.", "تم")
 
     def edit_cfg(self):
         PayrollCfgDialog(self).exec(); self.reload()
@@ -2842,8 +2831,7 @@ class TamayozPage(QWidget):
         v.addLayout(b)
         b2 = QHBoxLayout()
         b2.addWidget(theme.btn("🗓 تجهيز الشهر", "green", self.ensure_month))
-        b2.addWidget(theme.btn("🔗 ترحيل جزاء التميز (من التسجيل اليومي)", "blue", self.link_penalties))
-        b2.addWidget(theme.btn("⚖ احسب الضريبة (علاوة × النسبة)", "", self.apply_tax))
+        b2.addWidget(theme.btn("⚖ ضريبة بنسبة ثابتة", "", self.apply_tax))
         b2.addWidget(theme.btn("⤒ استيراد جزاء التميز (ملف)", "", self.import_penalties))
         b2.addWidget(theme.btn("⤒ استيراد بيانات التميز", "excel", self.do_import))
         b2.addWidget(theme.btn("⤓ تصدير كشف التميز", "excel", self.do_export))
@@ -2855,6 +2843,8 @@ class TamayozPage(QWidget):
         b2.addStretch()
         b2.addWidget(theme.btn("⚙ معاملات التميز", "", self.edit_cfg))
         v.addLayout(b2)
+        from .payrun_ui import FetchBar
+        self.fetch = FetchBar(self, True); v.addWidget(self.fetch)
         b3 = QHBoxLayout()
         b3.addWidget(QLabel("طريقة الصرف للمحدَّد:"))
         self.pm = cw.combo(["بنك", "مصنع"], first=None); b3.addWidget(self.pm)
@@ -2947,6 +2937,7 @@ class TamayozPage(QWidget):
         self.t.blockSignals(False); self._loading = False
 
     def reload(self):
+        self.fetch.paint_()
         from PySide6.QtGui import QColor
         if not self.is_admin:
             self.t.setRowCount(0); self.k.setText("🔒 التميز الشهري سرّي — للمدير فقط."); return
@@ -3006,7 +2997,9 @@ class TamayozPage(QWidget):
         val = self.t.item(row, col).text().strip()
         if kind == "method":
             val = "مصنع" if hr._is_treasury(val) else "بنك"
-        hr.set_tamayoz_value(self._row_ids[row], key, val); self.reload()
+        try: hr.set_tamayoz_value(self._row_ids[row], key, val)
+        except ValueError as e: theme.warn(self, str(e))
+        self.reload()
 
     def _fill_menu(self, pos):
         from PySide6.QtWidgets import QMenu
@@ -3036,9 +3029,12 @@ class TamayozPage(QWidget):
         if not rows:
             return
         self._loading = True; self.t.blockSignals(True)
-        for rr in rows:
-            hr.set_tamayoz_value(self._row_ids[rr], key, val)
+        from .. import paylink
+        err = ""
+        try: paylink.set_values(True, [self._row_ids[rr] for rr in rows], key, val)
+        except ValueError as e: err = str(e)
         self.t.blockSignals(False); self._loading = False; self.reload()
+        if err: theme.warn(self, err); return
         theme.info(self, f"اتعمّمت «{val or 'فاضي'}» على {len(rows)} موظف في «{self.TCOLS[col][1]}».", "تم")
 
     def ensure_month(self):
@@ -3056,13 +3052,6 @@ class TamayozPage(QWidget):
         msg = f"اتحدّثت أيام الجزاء لـ {n} موظف (ومبلغ الجزاء اتحسب)."
         if miss: msg += f"\n{len(miss)} كود مش موجود في تميز الشهر: {', '.join(miss[:10])}"
         theme.info(self, msg, "تم"); self.reload()
-
-    def link_penalties(self):
-        yr, mo = self._yr_mo()
-        n, miss = hr.tamayoz_link_penalties(yr, mo)
-        msg = f"اترحّل جزاء التميز لـ {n} موظف (أيام الجزاء اتحدّثت من التسجيل اليومي)."
-        if miss: msg += f"\n{len(miss)} كود عليه جزاء تميز مش موجود في تميز الشهر: {', '.join(miss[:10])}"
-        theme.info(self, msg, "تم الترحيل"); self.reload()
 
     def apply_tax(self):
         yr, mo = self._yr_mo()
@@ -3158,13 +3147,13 @@ class EntitlementsPage(QWidget):
         super().__init__(); self.user = user
         self.is_admin = bool(getattr(user, "is_admin", False))
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
-        self._items = hr.pay_all_items()
+        self._items = hr.pay_all_items(); self._tz = any(i.get("tz") and i["key"] != "tamayoz" for i in self._items)
         _bar = [theme.btn("⤓ استيراد إجمالي الدخل (Excel)", "", self.import_income),
                 theme.btn("⤓ استيراد التميز (Excel)", "", self.import_tamayoz)]
         if self.is_admin:
             _bar.insert(0, theme.btn("✏ تعديل أسامي البنود", "", self.edit_pay_labels))
         v.addWidget(cw.banner("الاستحقاقات (سرّي)",
-                              "إجمالي مرتبات واستحقاقات العاملين — الإجمالي = " + " + ".join(it["label"] for it in self._items if it["in_total"]),
+                              "إجمالي مرتبات واستحقاقات العاملين — المرتب = " + " + ".join(it["label"] for it in self._items if it["in_total"]),
                               _bar, color="#7A1026"))
         # تنبيهات تعديل المرتب
         self.alert = QLabel(""); self.alert.setWordWrap(True)
@@ -3183,11 +3172,11 @@ class EntitlementsPage(QWidget):
         _heads = ["الكود", "اسم الموظف", "القسم"]; _widths = [80, 200, 150]
         for _it in self._items:
             _heads.append(_it["label"] + ("" if _it["in_total"] else " *")); _widths.append(90)
-        _heads += ["الإجمالي", "الشهري"]; _widths += [110, 90]
+        _heads += ["المرتب"] + (["مجموع التميز"] if self._tz else []) + ["الشهري"]; _widths += [110] + ([110] if self._tz else []) + [90]
         self.t = cw.table(_heads, tuple(_widths), multi=True)
         v1.addLayout(cw.view_tools(self, self.t, "الاستحقاقات", export=False))
         v1.addWidget(self.t, 1)
-        tabs.addTab(w1, "مرتبات واستحقاقات العاملين")
+        tabs.addTab(w1, "المرتبات والاستحقاقات")
 
         # تبويب تصاريح تعديل المرتب
         w2 = QWidget(); v2 = QVBoxLayout(w2)
@@ -3203,6 +3192,11 @@ class EntitlementsPage(QWidget):
             tabs.addTab(GovSalaryCertWidget(self.user), "شهادة مرتب حكومية")
             tabs.addTab(BankLetterWidget(self.user), "جواب البنك")
             tabs.addTab(WorkHoursWidget(self.user), "حساب ساعات العمل")
+            from . import payrun_ui as _pr
+            for _n, _k in (("الإضافي الشهري", "ot"), ("التكليف", "duty"), ("الحافز الشهري", "bonus"), ("صرف التميز", "tz")): tabs.addTab(_pr.RunPage(self.user, _k), _n)
+            tabs.addTab(_pr.CalcPage(self.user), "حساب حافز الإنتاج")
+            from .fit import tab_rows
+            v.insertWidget(v.indexOf(tabs), tab_rows(tabs))
 
         self.reload(); self.reload_permits()
 
@@ -3229,7 +3223,7 @@ class EntitlementsPage(QWidget):
             _vals = [r["code"], r["name"], r["sub"]]
             for _it in self._items:
                 _vals.append(f'{float(_rv.get(_it["key"], 0) or 0):,.0f}')
-            _vals += [f'{r["total"]:,.0f}', f'{r["shahri"]:,.0f}']
+            _vals += [f'{r["total"]:,.0f}'] + ([f'{r["total_tz"]:,.0f}'] if self._tz else []) + [f'{r["shahri"]:,.0f}']
             for c, val in enumerate(_vals):
                 self.t.setItem(i, c, _cell(val))
 
@@ -3282,57 +3276,46 @@ class EntitlementsPage(QWidget):
 
 
 class PayLabelsDialog(QDialog):
-    """تعديل أسامي بنود الاستحقاقات: الـ5 الأساسية (تعديل اسم بس) + بنود إضافية
-    (إضافة/حذف، وكل بند معاه اختيار «يدخل في الإجمالي ولا لأ»)."""
+    """بنود الاستحقاقات: الثلاثة الثابتة (الاسم بس) + بنود قابلة للتعديل، وكل بند بينزل فين في المرتب والتميز."""
+    TO = [("لأ", "", False), ("أيوه — على الشامل", "shamel", True), ("أيوه — على الأداء", "adaa", True), ("أيوه — على الأرباح", "arbah", True), ("في المجموع بس", "", True)]
+
     def __init__(self, parent=None):
         super().__init__(parent); self.setWindowTitle("تعديل أسامي بنود الاستحقاقات")
-        self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(560); self.resize(620, 620)
+        self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(820); self.resize(860, 620)
         v = QVBoxLayout(self)
-        # البنود الثابتة الثلاثة
-        v.addWidget(theme.h2("البنود الثابتة (تعديل الاسم بس — دايماً داخلة في الإجمالي)"))
+        v.addWidget(theme.h2("البنود الثابتة (تعديل الاسم بس — دايماً داخلة في المرتب)"))
         v.addWidget(theme.hint("الشامل / الأداء / الأرباح — ثابتة مايتحذفوش. سيب الخانة فاضية يرجع للاسم الافتراضي."))
-        cur = hr.pay_labels(); self.ed = {}
-        f = QFormLayout()
+        cur = hr.pay_labels(); self.ed = {}; f = QFormLayout()
         for k, d in hr.PAY_FIXED:
-            e = QLineEdit(cur[k]); e.setPlaceholderText(d); self.ed[k] = e
-            f.addRow(f"{d}:", e)
-        v.addLayout(f)
-        # البنود القابلة للتعديل والحذف (التميز/التقييم + أي إضافي)
-        v.addWidget(theme.h2("بنود قابلة للتعديل والحذف"))
-        v.addWidget(theme.hint("لكل بند: «يدخل في الإجمالي» = يتجمع في إجمالي المرتب. «+ إجمالي الدخل» = يتعمله عمود مقابل في شاشة إجمالي الدخل (التوجيه). 🗑 = حذف."))
-        self.rows = []                                  # [(label_edit, in_total_cb, income_cb, key_or_None, row_widget)]
-        self.rows_box = QVBoxLayout(); self.rows_box.setSpacing(6)
-        for it in hr.pay_managed_items():
-            self._add_row(it["label"], it["in_total"], it.get("income", True), it["key"])
-        v.addLayout(self.rows_box)
-        v.addWidget(theme.btn("➕ إضافة بند", "", lambda: self._add_row("", True, True, None)))
-        v.addStretch()
+            e = QLineEdit(cur[k]); e.setPlaceholderText(d); self.ed[k] = e; f.addRow(f"{d}:", e)
+        v.addLayout(f); v.addWidget(theme.h2("بنود قابلة للتعديل والحذف"))
+        h = theme.hint("اختار فلوس البند تروح فين، وينفع أكتر من مكان. كل البنود ليها عمود في «إجمالي الدخل»: اكتب قيمة كل موظف هناك، وبعدها «⬇ جلب البنود» من المرتب الشهري أو التميز الشهري."); h.setWordWrap(True); v.addWidget(h)
+        self.rows = []; self.rows_box = QVBoxLayout(); self.rows_box.setSpacing(6)          # [(الاسم، المرتب، التميز، المفتاح، الصف)]
+        for it in hr.pay_managed_items(): self._add_row(it)
+        v.addLayout(self.rows_box); v.addWidget(theme.btn("➕ إضافة بند", "", lambda: self._add_row({}))); v.addStretch()
         h = QHBoxLayout(); h.addWidget(theme.btn("↩ أسامي ثابتة افتراضية", "", self._reset)); h.addStretch()
-        h.addWidget(theme.btn("💾 حفظ", "primary", self._save)); h.addWidget(theme.btn("إلغاء", "", self.reject))
-        v.addLayout(h)
+        h.addWidget(theme.btn("💾 حفظ", "primary", self._save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
 
-    def _add_row(self, label, in_total, income, key):
-        row = QWidget(); rl = QHBoxLayout(row); rl.setContentsMargins(0, 0, 0, 0)
-        le = QLineEdit(label); le.setPlaceholderText("اسم البند (مثلاً: العلاوة السنوية 2027)")
-        cb = QCheckBox("يدخل في الإجمالي"); cb.setChecked(bool(in_total))
-        inc = QCheckBox("+ إجمالي الدخل"); inc.setChecked(bool(income))
-        rm = theme.btn("🗑", "danger", lambda: self._remove_row(row))
-        rl.addWidget(le, 1); rl.addWidget(cb); rl.addWidget(inc); rl.addWidget(rm)
-        self.rows.append((le, cb, inc, key, row)); self.rows_box.addWidget(row)
+    def _add_row(self, it):
+        row = QWidget(); rl = QHBoxLayout(row); rl.setContentsMargins(0, 0, 0, 0); tb = it.get("key") == "tamayoz"
+        le = QLineEdit(it.get("label", "")); le.setPlaceholderText("اسم البند (مثلاً: علاوة 2027)")
+        to = QComboBox(); to.addItems([x[0] for x in (self.TO[:1] + self.TO[4:] if tb else self.TO)]); tz = QComboBox(); tz.addItems(["لأ", "أيوه — قبل الضريبة"])
+        to.setCurrentText(next((x[0] for x in self.TO if x[1] and x[1] == it.get("sal")), self.TO[4][0] if it.get("in_total") else "لأ")); tz.setCurrentIndex(int(bool(it.get("tz")))); tz.setEnabled(not tb)
+        rl.addWidget(le, 1)
+        for l, w in (("يدخل في المرتب؟", to), ("يدخل في التميز؟", tz)): rl.addWidget(QLabel(l)); rl.addWidget(w)
+        rl.addWidget(theme.btn("🗑", "danger", lambda: self._remove_row(row)))
+        self.rows.append((le, to, tz, it.get("key"), row)); self.rows_box.addWidget(row)
 
     def _remove_row(self, row):
         self.rows = [r for r in self.rows if r[4] is not row]
         row.setParent(None); row.deleteLater()
 
     def _reset(self):
-        for k, d in hr.PAY_FIXED:
-            self.ed[k].setText(d)
+        for k, d in hr.PAY_FIXED: self.ed[k].setText(d)
 
     def _save(self):
-        hr.set_pay_labels({k: e.text() for k, e in self.ed.items()})
-        items = [{"key": key, "label": le.text().strip(), "in_total": cb.isChecked(), "income": inc.isChecked()}
-                 for (le, cb, inc, key, _row) in self.rows if le.text().strip()]
-        hr.set_pay_managed_items(items)
+        hr.set_pay_labels({k: e.text() for k, e in self.ed.items()}); to = {x[0]: x for x in self.TO}
+        hr.set_pay_managed_items([{"key": key, "label": le.text().strip(), "sal": to[c.currentText()][1], "in_total": to[c.currentText()][2], "tz": z.currentIndex() == 1} for le, c, z, key, _r in self.rows if le.text().strip()])
         self.accept()
 
 
@@ -3587,7 +3570,7 @@ class PenaltiesPage(QWidget):
 
     def _link(self):
         yr, mo = self._yr_mo()
-        n_adm, n_tal, miss = hr.payroll_link_penalties(yr, mo)
+        n_adm, n_tal, miss = hr.payroll_link_penalties(yr, mo, getattr(self.user, "username", ""))
         msg = f"اترحّل للمرتب: {n_adm} جزاء إداري (بالأيام) + {n_tal} تلفيات."
         if miss:
             msg += f"\n{len(miss)} كود عليه جزاءات مش موجود في مرتب الشهر ده (اعمل «تجهيز الشهر» الأول): {', '.join(miss[:10])}"

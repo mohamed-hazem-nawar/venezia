@@ -151,6 +151,17 @@ def wrap_rows(page, width):
 def page(w): return PageScroll(w)
 
 
+def tab_rows(tabs, per=7):
+    """تابات كتير: بتتعرض في صفين ظاهرين كلهم بدل ما تستخبى ورا السهم. بترجّع الصف اللي يتحط فوق التابات."""
+    from PySide6.QtWidgets import QButtonGroup, QGridLayout, QSizePolicy
+    w = QWidget(); g = QGridLayout(w); g.setContentsMargins(0, 0, 0, 0); g.setSpacing(4); bg = QButtonGroup(w); bg.setExclusive(True); w.b = []
+    for i in range(tabs.count()):
+        b = QPushButton(tabs.tabText(i)); b.setCheckable(True); b.setCursor(Qt.PointingHandCursor); b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed); b.setToolTip(tabs.tabText(i)); bg.addButton(b, i); g.addWidget(b, i // per, i % per); w.b.append(b)
+        b.setStyleSheet("QPushButton{background:#EEF2F7;color:#334155;border:1px solid #D5DCE6;border-radius:8px;padding:7px 4px;font-weight:bold}QPushButton:checked{background:#7A1026;color:#FFFFFF;border-color:#7A1026}")
+    for c in range(per): g.setColumnStretch(c, 1)
+    bg.idClicked.connect(tabs.setCurrentIndex); tabs.currentChanged.connect(lambda i: w.b[i].setChecked(True)); w.b[tabs.currentIndex()].setChecked(True); tabs.tabBar().hide(); return w
+
+
 # ------------------------------------------------------------------ النوافذ المنبثقة
 def fit_dialog(d):
     if getattr(d, "_fit_done", False) or isinstance(d, (QMessageBox, QFileDialog, QInputDialog, QProgressDialog)): return
