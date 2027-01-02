@@ -20,7 +20,9 @@ _SIZE = re.compile(r"(?<![\d.\u200e])(\d+(?:\.\d+)?\s?[×xX*]\s?\d+(?:\.\d+)?(?:
 
 def ltr_sizes(s):
     """«50×25» جوه جدول عربي كانت بتتقري «25×50» — بنثبّت اتجاه المقاس للعرض بس (البيانات زي ما هي)."""
-    return _SIZE.sub("\u200e\\1\u200e", s) if s and any(c in s for c in "×xX*") else s
+    if not s: return s
+    if any("a" <= c.lower() <= "z" for c in s) and not any("\u0600" <= c <= "\u06ff" for c in s): return "\u200e" + s + "\u200e"      # «Co.» النقطة كانت بتطلع أول الاسم
+    return _SIZE.sub("\u200e\\1\u200e", s) if any(c in s for c in "×xX*") else s
 
 
 class CellDelegate(QStyledItemDelegate):

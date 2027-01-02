@@ -71,7 +71,7 @@ def test_sizes_and_center(app):
     t = QTableWidget(1, 1); t.setItem(0, 0, QTableWidgetItem("ديكور 50×25 أول")); w = _show(t)
     o = QStyleOptionViewItem(); t.itemDelegate().initStyleOption(o, t.model().index(0, 0))
     assert o.text == "ديكور \u200e50×25\u200e أول" and o.displayAlignment == Qt.AlignCenter and t.item(0, 0).text() == "ديكور 50×25 أول"
-    assert ltr_sizes("60x60") == "\u200e60x60\u200e" and ltr_sizes("XL") == "XL"; w.close()
+    assert ltr_sizes("60x60") == "\u200e60x60\u200e" and ltr_sizes("Co.") == "\u200eCo.\u200e" and ltr_sizes("أول") == "أول"; w.close()
 
 
 def test_print_bidi_keeps_text():

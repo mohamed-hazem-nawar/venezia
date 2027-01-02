@@ -302,7 +302,7 @@ class CpsDialog(QDialog):
         v = QVBoxLayout(self)
         t = QLabel(f"دمج {len(permits)} تصريح في إذن CPS واحد"); t.setStyleSheet("font-size:13pt;font-weight:bold"); v.addWidget(t)
         tb = sum(p["boxes"] for p in permits); tm = sum(p["meters"] for p in permits); tv = sum(p["total"] for p in permits)
-        v.addWidget(theme.hint(" / ".join(p["number"] for p in permits) + f"\nالإجمالي: {tb:,.0f} كرتونة — {tm:,.2f} م2 — $ {tv:,.2f}"))
+        v.addWidget(theme.hint(" / ".join(p["number"] for p in permits) + f"\nالإجمالي: {tb:,.0f} كرتونة — {tm:,.3f} م2 — $ {tv:,.2f}"))
         f = QFormLayout(); v.addLayout(f); self.w = {}
         countries = sorted({p.get("country") for p in permits if p.get("country")})
         for k, lbl in (("car", "رقم العربية (الجرار) *"), ("trailer", "رقم المقطورة"), ("driver", "اسم السائق *"), ("phone", "تليفون السائق"),
@@ -448,7 +448,7 @@ class ExportInvoicesPage(QWidget):
         st = [[cy.D_ISSUED], [cy.D_WAIT], [cy.D_INVOICED]][i]
         rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=st, channel="export")
         cw.fill(self.t, rows, [("number", "b"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("country", ""),
-                               (lambda r: f"{r['meters']:,.2f} م2 / {r['boxes']:,.0f}", ""), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"),
+                               (lambda r: f"{r['meters']:,.3f} م2 / {r['boxes']:,.0f}", ""), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"),
                                (lambda r: f"{r['total'] * r['rate']:,.2f}", ""), ("exit_at", "t"), ("status", "s"), ("invoice", "b")])
         cw.add_actions(self.t, rows, lambda r: [("edit", lambda: self.ship(r["id"])), ("view", lambda: self.view_inv(r["id"])),
                                                 ("print", lambda: self.print_one(r["id"])), ("box", lambda: self.packing(r["id"]))])

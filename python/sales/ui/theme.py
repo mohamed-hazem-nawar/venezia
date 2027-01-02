@@ -208,12 +208,17 @@ def hint(text):
     return l
 
 
+def _rtl(t):
+    """كل سطر في الرسالة يمشي من اليمين حتى لو بدأ بكود إنجليزي."""
+    return "\n".join("\u200f" + x if x else x for x in str(t).split("\n"))
+
+
 def info(parent, text, ttl="تنبيه"):
-    QMessageBox.information(parent, ttl, text)
+    QMessageBox.information(parent, ttl, _rtl(text))
 
 
 def warn(parent, text, ttl="تنبيه"):
-    QMessageBox.warning(parent, ttl, text)
+    QMessageBox.warning(parent, ttl, _rtl(text))
 
 
 _RISKY = ("حذف", "تحذف", "مسح", "تمسح", "تلغي", "إلغاء", "هيتلغ", "مايترجع", "مينفعش", "الغاء")
@@ -221,7 +226,7 @@ _RISKY = ("حذف", "تحذف", "مسح", "تمسح", "تلغي", "إلغاء", 
 
 def ask(parent, text, ttl="تأكيد") -> bool:
     """Enter = نعم، ماعدا الحذف والإلغاء (Enter هناك = لا)."""
-    m = QMessageBox(QMessageBox.Question, ttl, text, QMessageBox.Yes | QMessageBox.No, parent)
+    m = QMessageBox(QMessageBox.Question, ttl, _rtl(text), QMessageBox.Yes | QMessageBox.No, parent)
     m.button(QMessageBox.Yes).setText("نعم"); m.button(QMessageBox.No).setText("لا"); m.setDefaultButton(QMessageBox.No if any(x in text for x in _RISKY) else QMessageBox.Yes); m.setEscapeButton(QMessageBox.No)
     return m.exec() == QMessageBox.Yes
 

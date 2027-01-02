@@ -838,7 +838,10 @@ def live(q, run):
 
 def search_box(placeholder, on_change=None):
     q = QLineEdit(); q.setPlaceholderText(placeholder); q.setClearButtonEnabled(True); q.setMinimumHeight(38)
-    if on_change: q.textChanged.connect(on_change)
+    if on_change:                                              # وهو بيكتب: البحث بعد ربع ثانية من آخر حرف — كان بيعيد تحميل الشاشة مع كل حرف فالكتابة بتتأخر
+        from PySide6.QtCore import QTimer
+        tm = QTimer(q); tm.setSingleShot(True); tm.setInterval(250); tm.timeout.connect(lambda: on_change(q.text()))
+        q.textChanged.connect(lambda t: tm.start() if q.hasFocus() and t else (tm.stop(), on_change(t)))
     return q
 
 

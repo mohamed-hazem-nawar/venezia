@@ -579,7 +579,7 @@ def save_invoice(data: dict, lines: list, user_name="", invoice_id=None, seen=""
                 inv.status = "مسودة"           # فاتورة إذن تسليم بتبقى نهائية لما المراجعة تعتمدها (أو بعد خروج التصدير)
         calc = []
         for i, l in enumerate(clean, 1):
-            vr = _f(l.get("vat_rate", 14)); c = calc_line(l["qty"], l["unit_price"], l.get("discount_pct", 0), vr)
+            vr = 0.0 if inv.currency == "USD" else _f(l.get("vat_rate", 14)); c = calc_line(l["qty"], l["unit_price"], l.get("discount_pct", 0), vr)
             calc.append(c)
             inv.lines.append(InvoiceLine(line_no=i, item_id=l.get("item_id"), code=l["code"].strip(), gs1=l.get("gs1", ""),
                                          description=l.get("description", ""), size=l.get("size", ""), sorting=l.get("sorting", ""),

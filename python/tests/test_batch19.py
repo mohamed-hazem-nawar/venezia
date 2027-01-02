@@ -75,3 +75,20 @@ def test_edit_uses_checked_item(env):
 def test_statement_three_decimals(env):
     a, u, cid, _ = env
     _approved(cid, "cash"); r = sv.sales_statement_m2(channel="cash"); assert r["totals"]["today_total"] == 7.875 and r["rows"][0]["today"]["أول"] == 4.875
+
+
+def test_export_invoice_opens_in_dollars(env):
+    """المراجعة الحية 2-1: E-1 بـ1,097.25$ كانت بتتفتح بأسعار الجنيه وضريبة 14%، ولو اتحفظت تتبوّظ."""
+    a, u, cid, _ = env
+    from sales import export_sales as ex
+    from sales.ui.invoices_page import InvoiceEditor
+    ex.set_rate(51.35, None, "m")
+    with db.session() as s: ag = Customer(name="Mayorca Projects Co.", kind="export", country="السودان", active=True); s.add(ag); s.commit(); aid = ag.id
+    p = cy.save_permit(dict(customer_id=aid, channel="export", payment="تحويل بنكي", currency="USD", rate=51.35), [dict(code="A1", boxes=100, unit_price=2.4, vat_rate=0), dict(code="A2", boxes=10, unit_price=1.755, vat_rate=0)], "m")
+    cy.instant_approve(p, "m"); _, ds = cy.create_cps([p], "m", car="1", driver="س", country="السودان"); cy.export_issue_invoices(ds, "m")
+    with db.session() as s:
+        iid = s.get(Delivery, ds[0]).invoice_id; i = s.get(Invoice, iid); was = (i.total, i.vat, i.payment, i.currency, i.rate, i.customer_id, [(l.unit_price, l.vat_rate, l.total) for l in i.lines])
+    e = InvoiceEditor(u, iid); e.show(); QTest.qWait(80)
+    assert e._base == e._state() and e.lbl["tot"].text().endswith("$") and e.lbl["vat"].text() == "0.00" and e.pay.currentText() == "تحويل بنكي" and e.cust.currentData() == aid
+    assert e.save("مسودة", quiet=True), e.err.text()
+    with db.session() as s: i = s.get(Invoice, iid); assert (i.total, i.vat, i.payment, i.currency, i.rate, i.customer_id, [(l.unit_price, l.vat_rate, l.total) for l in i.lines]) == was

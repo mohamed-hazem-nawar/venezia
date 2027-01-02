@@ -53,7 +53,11 @@ class Unsaved:
 class InvoiceEditor(Unsaved, QDialog):
     def __init__(self, user, invoice_id=None, parent=None):
         super().__init__(parent); self.user = user; self.inv_id = invoice_id; self.rows = []; self._busy = False
-        self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14)
+        self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14); self.exp = False
+        if invoice_id:                                          # فاتورة تصدير: بالدولار ومن غير ضريبة — كانت بتتفتح بأسعار الجنيه و14%
+            with db.session() as s: i0 = s.get(Invoice, invoice_id); self.exp = bool(i0 and (i0.currency == "USD" or i0.channel == "export"))
+        if self.exp: self.vat_rate = 0.0
+        self.cur = "$" if self.exp else "ج.م"
         self.can_price = sv.can(user, "price_edit"); self.status = "مسودة"; self.number = ""
         self.resize(1400, 860); self.setWindowTitle("فاتورة مبيعات")
         self.setStyleSheet("QDialog{background:#F8FAFC}")      # خلفية فاتحة مضمونة (منع الشاشة/المربع الأسود)
@@ -90,7 +94,7 @@ class InvoiceEditor(Unsaved, QDialog):
         self.pick_cust = theme.btn("🔍 اختيار العميل (F2)", "", self.choose_customer)
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
-        self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"])
+        self.pay = QComboBox(); self.pay.addItems(["تحويل بنكي", "مقدم", "آجل"] if self.exp else ["آجل", "نقدي"])
         self.wh = QComboBox()
         with db.session() as s:
             for w in s.scalars(select(Warehouse).where(Warehouse.active == True).order_by(Warehouse.id)): self.wh.addItem(w.name, w.id)  # noqa
@@ -159,13 +163,15 @@ class InvoiceEditor(Unsaved, QDialog):
 
         if invoice_id: self.load(invoice_id)
         else: self.add_row(); self.b_print.setEnabled(False); self.b_xls.setEnabled(False)
+        if self.exp:
+            for w in (self.add_cust, self.b_imp_lines): w.hide()      # دول للمحلي بس
         self.update_customer(); self._mark()
 
     # ---------------- بيانات
     def load_customers(self, select_id=None):
         self.cust.clear()
         with db.session() as s:
-            for c in s.scalars(select(Customer).where(Customer.active == True, Customer.kind != "export").order_by(Customer.name)):  # noqa
+            for c in s.scalars(select(Customer).where(Customer.active == True, Customer.kind == "export" if self.exp else Customer.kind != "export").order_by(Customer.name)):  # noqa
                 self.cust.addItem(c.name + (f"  ({c.nickname})" if c.nickname and c.nickname != c.name else "") + (f"  [{c.tax_id}]" if c.tax_id else ""), c.id)
         self.cust.setCurrentIndex(-1)
         if select_id: self.cust.setCurrentIndex(self.cust.findData(select_id))
@@ -202,7 +208,7 @@ class InvoiceEditor(Unsaved, QDialog):
             self.cust.setCurrentIndex(self.cust.findData(inv.customer_id))
             if self.cust.currentIndex() < 0:                                   # عميل متوقف
                 c = s.get(Customer, inv.customer_id); self.cust.addItem(c.name, c.id); self.cust.setCurrentIndex(self.cust.count() - 1)
-            self.date.setDate(QDate(inv.date.year, inv.date.month, inv.date.day)); self.pay.setCurrentText(inv.payment)
+            self.date.setDate(QDate(inv.date.year, inv.date.month, inv.date.day)); self.pay.addItem(inv.payment) if inv.payment and self.pay.findText(inv.payment) < 0 else None; self.pay.setCurrentText(inv.payment)
             self.wh.setCurrentIndex(max(0, self.wh.findData(inv.warehouse_id))); self.notes.setText(inv.notes)
             lines = list(inv.lines)
         self._busy = True
@@ -254,14 +260,18 @@ class InvoiceEditor(Unsaved, QDialog):
     def put(self, r, c, text):
         self._busy = True; self.t.item(r, c).setText(text); self._busy = False
 
+    def _usd(self, it):
+        from .. import export_sales as ex
+        return it.price_usd or ex.export_price_for(it)[0] or 0
+
     def fill_item(self, r, item_id):
         with db.session() as s:
             it = s.get(Item, item_id)
             d = " ".join(x for x in (it.kind, it.name, it.color) if x)
             self.rows[r] = dict(item_id=it.id, gs1=it.gs1, description=d, color=it.color, mpb=it.meters_per_box)
             self.put(r, C_CODE, it.code); self.put(r, C_DESC, d); self.put(r, 3, it.size); self.put(r, 4, it.sorting)
-            self.put(r, C_PRICE, fmt(it.price)); self.put(r, C_DISC, "0")
-            price_ok = self.can_price or not it.price
+            self.put(r, C_PRICE, price(self._usd(it) if self.exp else it.price)); self.put(r, C_DISC, "0")
+            price_ok = self.can_price or self.exp or not it.price
             f = self.t.item(r, C_PRICE).flags()
             self._busy = True
             self.t.item(r, C_PRICE).setFlags(f | Qt.ItemIsEditable if price_ok else f & ~Qt.ItemIsEditable)
@@ -322,7 +332,7 @@ class InvoiceEditor(Unsaved, QDialog):
             if l["code"].strip() and l["qty"] > 0: calc.append(sv.calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]))
         t = sv.calc_totals(calc)
         self.lbl["sub"].setText(fmt(t["subtotal"])); self.lbl["disc"].setText(("− " + fmt(t["discount"])) if t["discount"] else "0.00")
-        self.lbl["net"].setText(fmt(t["net"])); self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " ج.م")
+        self.lbl["net"].setText(fmt(t["net"])); self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " " + self.cur)
         n = sum(1 for l in self.line_data() if l["code"].strip()); miss = [l["code"] for l in self.line_data() if l["code"].strip() and not (l.get("gs1") or "").strip()]
         self.items_title.setText(f"الأصناف  ({n} صنف)")
         self.b_gs1.setVisible(bool(miss) and self.status in ("مسودة", "نهائية"))

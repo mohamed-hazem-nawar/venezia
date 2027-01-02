@@ -54,7 +54,7 @@ class PermitEditor(Unsaved, QDialog):
 
         body = QHBoxLayout(); body.setSpacing(16); root.addLayout(body, 1)
         main = QVBoxLayout(); main.setSpacing(14); body.addLayout(main, 3)
-        sidew = QWidget(); sidew.setFixedWidth(side_width(330)); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(14); body.addWidget(sidew)
+        sidew = QWidget(); sidew.setFixedWidth(300 if self.export else side_width(330)); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(14); body.addWidget(sidew)
 
         df, dl = theme.card(); dl.addWidget(theme.h2("بيانات التصريح"))
         g = QGridLayout(); g.setHorizontalSpacing(14); g.setVerticalSpacing(6)
