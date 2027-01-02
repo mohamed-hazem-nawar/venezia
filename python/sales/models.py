@@ -853,6 +853,20 @@ class EmployeeBalance(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, onupdate=dt.datetime.now)
 
 
+class LeaveYear(Base):
+    """رصيد الإجازات لكل سنة لوحدها — employee_balances فيها آخر سنة بس."""
+    __tablename__ = "leave_years"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(Integer, index=True)
+    year: Mapped[int] = mapped_column(Integer, default=0)
+    annual: Mapped[float] = mapped_column(Float, default=0)
+    casual: Mapped[float] = mapped_column(Float, default=0)
+    carry: Mapped[bool] = mapped_column(Boolean, default=False)          # رحّل باقي السنة اللي قبلها فوقه
+    used_a: Mapped[float] = mapped_column(Float, default=0)             # مستخدم من بره البرنامج
+    used_c: Mapped[float] = mapped_column(Float, default=0)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
 class EmployeeSalary(Base):
     """مرتب الموظف — سرّي، يظهر في قسم الاستحقاقات فقط.
     الإجمالي = الشامل + الأداء + الأرباح + التميز. الشهري لوحده (مش داخل الإجمالي)."""

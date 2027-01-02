@@ -265,26 +265,12 @@ def cycle_label(year, month):
     return f"{AR[month]} {year} (21 {AR[pm]} – 20 {AR[month]})"
 
 
-def _balance(s, emp_id):
-    b = s.scalar(select(EmployeeBalance).where(EmployeeBalance.employee_id == emp_id))
-    if not b:
-        b = EmployeeBalance(employee_id=emp_id, annual_total=0, casual_total=0, year=dt.date.today().year)
-        s.add(b); s.flush()
-    return b
-
-
 def effects_summary(emp_id):
     """ملخص الموظف: الرصيد، المخصوم، المتبقي، إجمالي التأخيرات (من كل السجل)."""
-    with db.session() as s:
-        b = _balance(s, emp_id)
-        logs = s.scalars(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id)).all()
-        annual_used = sum(ANNUAL_EFFECTS.get(l.effect, 0) for l in logs)
-        casual_used = sum(CASUAL_EFFECTS.get(l.effect, 0) for l in logs)
-        late = sum(l.late_minutes for l in logs)
-        return {"annual_total": b.annual_total, "casual_total": b.casual_total,
-                "annual_used": annual_used, "casual_used": casual_used,
-                "annual_left": b.annual_total - annual_used, "casual_left": b.casual_total - casual_used,
-                "late_total": late}
+    from . import leaves
+    v = leaves.year_of(emp_id, dt.date.today().year)
+    with db.session() as s: late = s.scalar(select(func.sum(EmployeeEffect.late_minutes)).where(EmployeeEffect.employee_id == emp_id)) or 0
+    return {"annual_total": v.at, "casual_total": v.ct, "annual_used": v.au, "casual_used": v.cu, "annual_left": v.al, "casual_left": v.cl, "late_total": late}
 
 
 def cycle_rows(emp_id, year, month):
@@ -403,21 +389,16 @@ def leave_exhausted_ack_html(emp_id, date=None):
 </tr></table></body></html>"""
 
 
-def add_balance(emp_id, annual=0, casual=0):
-    with db.session() as s:
-        b = _balance(s, emp_id)
-        b.annual_total += float(annual or 0)
-        b.casual_total += float(casual or 0)
-        s.commit()
+def add_balance(emp_id, annual=0, casual=0, year=None):
+    from . import leaves
+    leaves.set_balance(emp_id, float(annual or 0), float(casual or 0), add=True, year=year or 0)
 
 
 def set_balance(emp_id, annual=None, casual=None, year=None):
-    with db.session() as s:
-        b = _balance(s, emp_id)
-        if annual is not None: b.annual_total = float(annual)
-        if casual is not None: b.casual_total = float(casual)
-        if year is not None: b.year = int(year)
-        s.commit()
+    """رصيد السنة الكلي (شامل المرحّل): بيتسجّل رصيد السنة من غير ترحيل فوقه."""
+    from . import leaves
+    v = leaves.year_of(emp_id, year or dt.date.today().year)
+    leaves.set_balance(emp_id, v.at if annual is None else float(annual), v.ct if casual is None else float(casual), year=year or 0, carry=False)
 
 
 def find_employees(q, limit=30):
@@ -1399,25 +1380,9 @@ def import_tamayoz(path):
 
 
 # ====== أرصدة الإجازات ======
-def leave_balances(search=None, limit=20000):
-    from .models import EmployeeBalance
-    with db.session() as s:
-        q = select(Employee, EmployeeBalance).outerjoin(EmployeeBalance, EmployeeBalance.employee_id == Employee.id).where(
-            Employee.status == "active")
-        if search:
-            like = f"%{search.strip()}%"
-            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
-        rows = []; used = {}      # المستخدم لكل الموظفين باستعلام واحد (بدل استعلام لكل موظف)
-        for eid, eff, n in s.execute(select(EmployeeEffect.employee_id, EmployeeEffect.effect, func.count(EmployeeEffect.id)).where(
-                EmployeeEffect.effect.in_(list(set(ANNUAL_EFFECTS) | set(CASUAL_EFFECTS)))).group_by(EmployeeEffect.employee_id, EmployeeEffect.effect)).all():
-            u = used.setdefault(eid, [0, 0]); u[0] += ANNUAL_EFFECTS.get(eff, 0) * n; u[1] += CASUAL_EFFECTS.get(eff, 0) * n
-        for e, b in s.execute(q.order_by(Employee.code).limit(limit)).all():
-            at = b.annual_total if b else 0
-            ct = b.casual_total if b else 0
-            au, cu = used.get(e.id, (0, 0))
-            rows.append({"code": e.code, "name": e.name, "dept": e.sub_form_emp,
-                         "annual_total": at, "annual_left": at - au, "casual_total": ct, "casual_left": ct - cu})
-        return rows
+def leave_balances(search=None, limit=20000, year=0):
+    from . import leaves
+    return leaves.balances(search, year, limit)
 
 
 # ====== إذن خروج وعودة ======
@@ -2338,8 +2303,6 @@ def missing_cards_count(only_active=True):
 
 
 # ====== صحيفة الإجازات ومطابقة الرصيد ======
-DEFAULT_ANNUAL = 30.0   # الرصيد السنوي الافتراضي
-DEFAULT_CASUAL = 7.0    # الرصيد العارض الافتراضي
 LEAVE_TYPES = {"يوم سنوي": "annual", "نصف يوم سنوي": "annual", "عارضة": "casual",
                "مرضى": "sick", "إصابة": "injury", "بدون أجر": "unpaid", "نصف يوم بدون أجر": "unpaid"}
 
@@ -2349,50 +2312,15 @@ def _ar_day(d):
 
 
 def leave_sheet(emp_id, year, scope="annual_casual"):
-    """صحيفة إجازات موظف لسنة: الكروت + جدول الأيام (التاريخ/اليوم/النوع/الوردية/المسجّل)."""
-    from .models import EmployeeBalance
-    d1 = dt.date(year, 1, 1); d2 = dt.date(year, 12, 31)
-    with db.session() as s:
-        emp = s.get(Employee, emp_id)
-        if not emp:
-            return None
-        b = s.scalar(select(EmployeeBalance).where(EmployeeBalance.employee_id == emp_id))
-        annual_total = (b.annual_total if b and b.annual_total else DEFAULT_ANNUAL)
-        casual_total = (b.casual_total if b and b.casual_total else DEFAULT_CASUAL)
-        logs = s.scalars(select(EmployeeEffect).where(
-            EmployeeEffect.employee_id == emp_id, EmployeeEffect.date >= d1, EmployeeEffect.date <= d2,
-            EmployeeEffect.effect.in_(list(LEAVE_TYPES.keys()))).order_by(EmployeeEffect.date)).all()
-        annual_used = sum(ANNUAL_EFFECTS.get(l.effect, 0) for l in logs)
-        casual_used = sum(CASUAL_EFFECTS.get(l.effect, 0) for l in logs)
-        half = sum(1 for l in logs if l.effect == "نصف يوم سنوي")
-        rows = []
-        for l in logs:
-            kind = LEAVE_TYPES.get(l.effect, "")
-            if scope == "annual_casual" and kind not in ("annual", "casual"):
-                continue
-            rows.append({"date": l.date, "day": _ar_day(l.date), "type": l.effect,
-                         "shift": l.shift or "الوردية الأولى", "by": l.created_by or "System"})
-        return {"id": emp.id, "code": emp.code, "name": emp.name, "dept": emp.form_emp, "sub": emp.sub_form_emp,
-                "national_id": emp.national_id, "year": year,
-                "annual_total": annual_total, "casual_total": casual_total,
-                "annual_used": annual_used, "casual_used": casual_used, "half": half,
-                "annual_left": annual_total - annual_used, "casual_left": casual_total - casual_used,
-                "total_used": annual_used + casual_used, "rows": rows}
+    """صحيفة إجازات موظف لسنة واحدة (لأكتر من سنة: leaves.sheet)."""
+    from . import leaves
+    x = leaves.sheet(emp_id, year, year, scope == "all")
+    return x and dict(x, annual_total=x["at"], casual_total=x["ct"], annual_used=x["au"], casual_used=x["cu"], annual_left=x["al"], casual_left=x["cl"], total_used=x["au"] + x["cu"])
 
 
 def leave_reconcile(emp_id, year, note="", user=""):
-    """إقرار مطابقة وترحيل الرصيد — يسجّل الرصيد الحالي في سجل الإقرارات."""
-    from .models import LeaveReconcile
-    sheet = leave_sheet(emp_id, year, "all")
-    if not sheet:
-        return False
-    with db.session() as s:
-        s.add(LeaveReconcile(employee_id=emp_id, emp_code=sheet["code"], emp_name=sheet["name"],
-                             dept=sheet["dept"], year=year, annual=sheet["annual_left"],
-                             casual=sheet["casual_left"], note=note or "إقرار مطابقة الرصيد", by_user=user))
-        s.commit()
-    log_action("مطابقة إجازات", f"{sheet['code']} — {sheet['name']}", f"سنة {year}", user=user or None)
-    return True
+    from . import leaves
+    return leaves.reconcile(emp_id, year, year, note, user)
 
 
 def leave_reconciles(year=None, search=None, limit=400):
@@ -2418,15 +2346,9 @@ def delete_reconcile(rid):
 
 
 def leave_year_summary(emp_id, y1, y2):
-    """ملخص السنوات: سنوي + عارض مستخدم لكل سنة في المدى."""
-    out = []
-    for y in range(y1, y2 + 1):
-        sh = leave_sheet(emp_id, y, "all")
-        if sh:
-            out.append({"year": y, "annual_used": sh["annual_used"], "casual_used": sh["casual_used"],
-                        "total": sh["annual_used"] + sh["casual_used"],
-                        "annual_left": sh["annual_left"], "casual_left": sh["casual_left"]})
-    return out
+    """ملخص السنوات: سنوي + عارض مستخدم وباقي لكل سنة في المدى."""
+    from . import leaves
+    return [{"year": r["year"], "annual_used": r["au"], "casual_used": r["cu"], "total": r["au"] + r["cu"], "annual_left": r["al"], "casual_left": r["cl"]} for r in (leaves.sheet(emp_id, y1, y2) or {}).get("years", [])]
 
 
 # ====== تحليل التسكين: مشتقّات الرقم القومي + الداش بورد ======
@@ -5205,139 +5127,11 @@ def leave_entitlement(emp, ref=None):
 
 
 def year_balance_rows(scope="all", value="", year=None):
-    """صفوف توزيع أرصدة أول السنة لنطاق: كل موظف + رصيده الحالي + الباقي (للترحيل) + استحقاقه القانوني."""
-    ids = employees_in_scope(scope, value, only_active=True)
-    year = year or dt.date.today().year
-    d1 = dt.date(year, 1, 1); d2 = dt.date(year, 12, 31)
-    out = []
-    with db.session() as s:
-        for eid in ids:
-            e = s.get(Employee, eid)
-            if not e:
-                continue
-            b = s.scalar(select(EmployeeBalance).where(EmployeeBalance.employee_id == eid))
-            at = b.annual_total if b else 0; ct = b.casual_total if b else 0
-            logs = s.scalars(select(EmployeeEffect).where(
-                EmployeeEffect.employee_id == eid, EmployeeEffect.date >= d1, EmployeeEffect.date <= d2,
-                EmployeeEffect.effect.in_(list(LEAVE_TYPES.keys())))).all()
-            a_used = sum(ANNUAL_EFFECTS.get(l.effect, 0) for l in logs)
-            c_used = sum(CASUAL_EFFECTS.get(l.effect, 0) for l in logs)
-            elig, reason, yrs, age = leave_entitlement(e)
-            out.append({"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
-                        "factory": e.factory, "annual": at, "casual": ct,
-                        "annual_left": at - a_used, "casual_left": ct - c_used,
-                        "years": yrs, "age": age, "eligible_30": elig, "reason": reason,
-                        "suggested_annual": annual_tier(yrs, elig), "suggested_casual": LEAVE_CASUAL_DAYS})
-    return out
+    """صفوف توزيع أول السنة لنطاق: رصيد السنة الجديدة لو نزل + الباقي من year + المقترح بالخدمة والسن."""
+    from . import leaves
+    return leaves.year_balances(employees_in_scope(scope, value, only_active=True), year or dt.date.today().year)
 
 
-def apply_year_balances(emp_ids, annual=None, casual=None, mode="set", user=""):
-    """توزيع/تعديل أرصدة لمجموعة موظفين. mode: set=تعيين، add=إضافة، deduct=خصم. يرجّع العدد."""
-    n = 0
-    for eid in emp_ids:
-        if mode == "add":
-            add_balance(eid, annual or 0, casual or 0)
-        elif mode == "deduct":
-            add_balance(eid, -(annual or 0), -(casual or 0))
-        else:
-            set_balance(eid, annual if annual is not None else None, casual if casual is not None else None)
-        n += 1
-    try:
-        log_action("توزيع أرصدة إجازات", f"{n} موظف — {mode}", user=user or None)
-    except Exception:
-        pass
-    return n
-
-
-def leave_balance_template(path, scope="all", value="", year=None):
-    """قالب Excel لاستيراد أرصدة الإجازات: كود + اسم + قسم + المقترح + سنوي/عارضة (فاضيين للملء). RTL."""
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment
-    year = year or (dt.date.today().year + 1 if dt.date.today().month >= 11 else dt.date.today().year)
-    rows = year_balance_rows(scope, value, year=year - 1)
-    wb = openpyxl.Workbook(); ws = wb.active; ws.title = f"أرصدة {year}"
-    ws.append(["كود الموظف", "اسم الموظف (للمعلومية)", "القسم (للمعلومية)",
-               "المقترح سنوي (للمعلومية)", "رصيد سنوي", "رصيد عارضة"])
-    for r in rows:
-        ws.append([r["code"], r["name"], r["dept"] or "", r["suggested_annual"], None, None])
-    if ws.max_row == 1:
-        ws.append(["1001", "اسم الموظف", "القسم", 21, 21, 7])
-    try: ws.sheet_view.rightToLeft = True
-    except Exception: pass
-    fill = PatternFill("solid", fgColor="0F766E")
-    for c in ws[1]:
-        c.font = Font(bold=True, color="FFFFFF"); c.fill = fill; c.alignment = Alignment(horizontal="center")
-    for i, w in enumerate((16, 30, 20, 18, 14, 14), start=1):
-        ws.column_dimensions[chr(64 + i)].width = w
-    ws.freeze_panes = "A2"
-    wb.save(path); return path
-
-
-def plan_leave_import(path, year=None):
-    """يقرأ ملف الأرصدة ويرجّع خطة التغيير **بدون أي حفظ** — للمعاينة قبل التأكيد.
-    يرجّع {'changes':[{id,code,name,old_annual,old_casual,new_annual,new_casual}], 'not_found':[كود], 'empty':عدد}."""
-    import openpyxl
-    year = year or dt.date.today().year
-
-    def _num(v):
-        try:
-            if v is None or _s(v).strip() == "": return None
-            return float(str(v).replace(",", "").strip())
-        except Exception:
-            return None
-
-    wb = openpyxl.load_workbook(path, data_only=True); ws = wb.active
-    rows = list(ws.iter_rows(values_only=True))
-    changes = []; not_found = []; empty = 0
-    if not rows:
-        return {"changes": changes, "not_found": not_found, "empty": empty}
-    hdr = [_norm(_s(c)) for c in rows[0]]
-
-    def idx(*names):
-        for n in names:
-            nn = _norm(n)
-            for j, h in enumerate(hdr):
-                if h and h.startswith(nn): return j
-        return None
-
-    i_code = idx("كود"); i_ann = idx("رصيد سنوي", "سنوي"); i_cas = idx("رصيد عارضة", "عارضة")
-    with db.session() as s:
-        for r in rows[1:]:
-            if not r or i_code is None or r[i_code] in (None, ""): continue
-            code = _s(r[i_code]).strip()
-            if not code or code.startswith("مثال"): continue
-            emp = s.scalar(select(Employee).where(Employee.code == code))
-            if not emp:
-                not_found.append(code); continue
-            ann = _num(r[i_ann]) if i_ann is not None else None
-            cas = _num(r[i_cas]) if i_cas is not None else None
-            if ann is None and cas is None:
-                empty += 1; continue
-            b = s.scalar(select(EmployeeBalance).where(EmployeeBalance.employee_id == emp.id))
-            oa = b.annual_total if b else 0.0; oc = b.casual_total if b else 0.0
-            changes.append({"id": emp.id, "code": code, "name": emp.name,
-                            "old_annual": oa, "old_casual": oc,
-                            "new_annual": ann if ann is not None else oa,
-                            "new_casual": cas if cas is not None else oc})
-    return {"changes": changes, "not_found": not_found, "empty": empty}
-
-
-def apply_leave_import(changes, year=None, user=""):
-    """يحفظ خطة الاستيراد بعد تأكيد المستخدم. يرجّع عدد الموظفين المحدَّثين."""
-    year = year or dt.date.today().year
-    n = 0
-    for c in changes:
-        set_balance(c["id"], c["new_annual"], c["new_casual"], year=year)
-        n += 1
-    try:
-        log_action("استيراد أرصدة إجازات", f"{n} موظف — سنة {year}", user=user or None)
-    except Exception:
-        pass
-    return n
-
-
-def import_leave_balances(path, year=None, user=""):
-    """استيراد مباشر (قراءة + حفظ) — للاستخدام البرمجي. الواجهة بتستعمل plan ثم apply للمعاينة."""
-    plan = plan_leave_import(path, year=year)
-    n = apply_leave_import(plan["changes"], year=year, user=user)
-    return (n, len(plan["not_found"]) + plan["empty"])
+def apply_year_balances(emp_ids, annual=None, casual=None, mode="set", user="", year=0, carry=None):
+    from . import leaves
+    return leaves.apply([(i, annual, casual) for i in emp_ids], mode, user, year, carry)

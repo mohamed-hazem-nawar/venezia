@@ -11,7 +11,7 @@ LOCK = "مالكش صلاحية {0} في «{1}» — المدير بيفتحها
 # نوع الشاشة الداخلية (تاب) → الجدول اللي صفوفها منه
 TAB_TABLE = {"_MovesTab": "stock_moves", "_BinCardTab": "stock_moves", "_ItemMovementTab": "stock_moves", "_CustodyTab": "custodies", "_BalancesTab": "items", "_PenaltyEntryTab": "penalty_entries", "CashboxReceiptWidget": "cashbox_receipts",
              "CheckoutPage": "employee_effects"}
-ATTR_TABLE = {("LeaveSheetPage", "rt"): "leave_reconciles", ("LeaveSheetPage", "t"): "employee_effects", ("WarehousePage", "t1"): "permits", ("PricesPage", "lt"): "price_log", ("ShiftsPage", "del_t"): "employee_shift_days",
+ATTR_TABLE = {("LeaveSheetPage", "rt"): "leave_reconciles", ("LeaveSheetPage", "t"): "employee_effects", ("LeaveSheetPage", "yt"): "", ("ListTab", "t"): "", ("MatchTab", "t"): "", ("BulkTab", "t"): "", ("WarehousePage", "t1"): "permits", ("PricesPage", "lt"): "price_log", ("ShiftsPage", "del_t"): "employee_shift_days",
               ("ShiftsPage", "nt"): "employees", ("MovementAbsencePage", "bt"): "employees", ("MovementAbsencePage", "t"): "employee_effects", ("PenaltiesPage", "agg_t"): "employees", ("PenaltiesPage", "rem_t"): "employees",
               ("EntitlementsPage", "t"): "employees", ("EntitlementsPage", "pt"): "", ("ExportPriceListPage", "miss"): ""}
 

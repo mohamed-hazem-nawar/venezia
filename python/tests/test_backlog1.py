@@ -512,3 +512,39 @@ def test_fetch_items_tax_effects(fresh, monkeypatch):
         p = K(u); p.year.setValue(2026); p.month.setCurrentIndex(11); f = p.fetch; f.pens(); f.tax(); f.its(); assert len(msg) == 3 and all("✓" in m or "جلب" in m for m in msg), msg; msg.clear(); assert "آخر جلب" in f.l.text()
         if not tz: f.fx(); assert "✓" in msg.pop()
     d = H.PayLabelsDialog(); assert d.rows[1][1].currentText() == "أيوه — على الشامل" and d.rows[2][2].currentIndex() == 1; d._save(); assert hr.pay_managed_items() == it
+
+
+def test_leave_years(fresh, tmp_path, monkeypatch):
+    db, _ = fresh; import openpyxl
+    from sales import hr, leaves as L
+    from sales.models import EmployeeBalance, EmployeeEffect, LeaveYear
+    Y = dt.date.today().year; day = lambda y, d, e="يوم سنوي", i=1: EmployeeEffect(employee_id=i, date=dt.date(y, 1, d), effect=e)
+    with db.session() as s: a, b = _emp(s, "901", "أ", hire_date=dt.date(Y - 12, 1, 1)), _emp(s, "902", "ب"); s.add(EmployeeBalance(employee_id=a, annual_total=14, casual_total=7, year=Y - 1)); s.add_all([day(Y - 1, d) for d in range(1, 5)] + [day(Y, 1, "نصف يوم سنوي"), day(Y, 2, "عارضة")]); s.commit()
+    # رصيد قديم من غير leave_years: السنة اللي فاتت 14−4=10، والسنة دي بتكمّل بالباقي (ومابتخصمش إجازات السنة اللي فاتت مرتين)
+    v = L.year_of(a, Y); assert (v.at, v.al, v.ct, v.cl, v.row, v.year) == (10, 9.5, 7, 6, False, Y - 1)
+    L.set_balance(a, 14, 7, year=Y, carry=True); v = L.year_of(a, Y); assert (v.oa, v.ka, v.at, v.al, v.ct) == (14, 10, 24, 23.5, 14) and hr.leave_balances("901")[0]["annual_left"] == 23.5
+    with db.session() as s: e = s.scalars(__import__("sqlalchemy").select(EmployeeBalance)).one(); assert (e.annual_total, e.year) == (24, Y) and s.query(LeaveYear).count() == 2
+    L.set_balance(a, 14, 7, year=Y - 1, ua=6); assert L.year_of(a, Y - 1).al == 8 and L.year_of(a, Y).ka == 8              # مستخدم من بره البرنامج، والترحيل اتحسب لوحده
+    with pytest.raises(ValueError, match="مسجّل له"): L.set_balance(a, 14, 7, year=Y - 1, ua=3)
+    with pytest.raises(ValueError, match="مفيش حاجة اتحفظت"): L.adjust([a, b], False, -2, Y, "", "u")
+    assert L.year_of(a, Y).oa == 14; L.adjust([a], False, -2, Y, "تسوية", "u"); L.adjust([b], True, 3, Y, "", "u"); assert L.year_of(a, Y).oa == 12 and L.year_of(b, Y).ct == 3
+    r = L.match("901", Y - 1, Y); assert [(x["ot"], x["ka"], x["au"], x["al"], x["na"]) for x in r] == [(21, 0, 6, 8, 8), (19, 8, .5, 19.5, None)]
+    assert L.reconcile(a, Y - 2, Y, "", "u") == 2 and len(L.reconciles(Y, Y, a)) == 1 and "من سنة" in L.sheet_html(a, Y - 1, Y) and "ملاحظة: س" in L.sheet_html(a, Y, Y, False, "س")
+    with pytest.raises(ValueError, match="مفيش رصيد"): L.reconcile(a, Y - 20, Y - 19, "", "u")
+    x = L.year_balances([a, b], Y)[0]; assert x["sug"] == 23 and x["al"] == 19.5
+    hr.set_balance(a, 30, 7); assert L.year_of(a, Y).at == 30; hr.set_balance(a, 0, 0); assert L.year_of(a, Y).at == 0
+    # القالب بيرجع زي ما هو، وخانة «يترحّل» والأخطاء
+    L.set_balance(a, 14, 7, year=Y, carry=True); p = str(tmp_path / "l.xlsx"); assert L.template(p, "", Y - 1, Y) == 2; was = L.match("", Y - 1, Y); im = L.importer(Y, "u"); res = im(p, False); assert res["updated"] == 2 and not res["errors"]; im(p, True); assert L.match("", Y - 1, Y) == was
+    w = openpyxl.Workbook(); h = w.active; h.append(["كود الموظف", "السنة", "إجمالي الرصيد", "يترحّل الباقي؟"]); [h.append(z) for z in (["902", Y - 1, 21, ""], ["902", Y, 30, "لا"], ["999", Y, 21, ""], ["901", Y, "س", ""], ["901", Y, 21, "يمكن"])]; w.save(p); res = im(p, True)
+    assert res["updated"] == 2 and len(res["errors"]) == 3; v = L.year_of(b, Y); assert (v.oa, v.oc, v.ka) == (23, 7, 0) and L.year_of(b, Y - 1).oa == 14
+    # الشاشات
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from sales.ui import leave_ui as U, theme
+    from sales.ui.new41 import _Form
+    msg, doc = [], []; monkeypatch.setattr(theme, "ask", lambda *a, **k: True); monkeypatch.setattr(theme, "info", lambda p, t, *a: msg.append(t)); monkeypatch.setattr(theme, "warn", lambda p, t, *a: msg.append("!" + t)); monkeypatch.setattr(_Form, "exec", lambda d: d._ok() or d.result()); monkeypatch.setattr(U.tt, "print_html", lambda p, t, h, **k: doc.append(t))
+    u = types.SimpleNamespace(id=1, username="u", is_admin=True); pg = U.LeaveBalancesPage(u); l, m, k = (pg.tabs.widget(i) for i in range(3)); assert l.t.rowCount() == 2 and m.t.rowCount() == 6 and k.t.rowCount() == 2
+    f = U.BalForm(l, a, Y, "u"); f.t.setValue(21); f.c.setValue(22); f._ok(); assert "أكبر" in f.err.text(); f.c.setValue(7); f._ok(); assert "اتسجّل" in f.msg
+    k.q.setText("901"); k.reload(); k.t.item(0, 0).setCheckState(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.Checked); k.q.setText("902"); k.reload(); assert set(k.keep) == {a}; k.y.setCurrentText(str(Y + 1)); k.apply(); assert "1 موظف" in msg[-1] and L.year_of(a, Y + 1).oa == 14 and not L.year_of(b, Y + 1).row
+    s = U.LeaveSheetPage(u); s.go(s.need)(); assert msg[-1].startswith("!"); s.load(a); assert s.yt.rowCount() == 3 and s.t.rowCount() == 6; s.go(lambda: s.rec(a, *s.yy))(); assert doc and "مطابقة" in msg[-1]; s.block(); assert hr.is_leave_blocked(a); s.block()
+    assert U.LeaveBalancesPage(types.SimpleNamespace(id=2, username="v", is_admin=False, perms="")).tabs.count() == 2
