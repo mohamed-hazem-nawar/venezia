@@ -209,29 +209,34 @@ def directory(status=None, factory=None, search=None, limit=400):
         return s.scalars(q).all()
 
 
-def set_status(emp_id, status, note=""):
+ST_AR = {"active": "على رأس العمل", "suspended_temp": "موقوف مؤقتًا", "suspended_final": "موقوف نهائي"}
+
+
+def set_status(emp_id, status, note="", user=""):
     with db.session() as s:
         emp = s.get(Employee, emp_id)
-        if emp:
-            emp.status = status
-            if note:
-                emp.status_note = note
-            s.commit()
+        if not emp or emp.status == status: return
+        was = emp.status; emp.status = status; tgt = f"{emp.code} — {emp.name}"
+        if note: emp.status_note = note
+        s.commit()
+    log_action("حالة موظف", tgt, f"{ST_AR.get(was, was)} ← {ST_AR.get(status, status)}" + (f" — {note}" if note else ""), user=user or None)
 
 
-def transfer_employee(emp_id, factory=None, dept=None, sub=None):
+def transfer_employee(emp_id, factory=None, dept=None, sub=None, user=""):
     """نقل موظف واحد من قسم/مصنع لآخر (نقل فردي)."""
     with db.session() as s:
         emp = s.get(Employee, emp_id)
         if not emp:
             return False
+        was = (emp.factory or "", emp.form_emp or "")
         if factory:
             emp.factory = _s(factory)
-        if dept:
+        if dept and _s(dept) != (emp.form_emp or ""):          # نفس القسم: القسم الفرعي يفضل زي ما هو
             emp.form_emp = _s(dept)
             emp.sub_form_emp = _s(sub) if sub else _s(dept)
-        s.commit()
-        return True
+        now = (emp.factory or "", emp.form_emp or ""); tgt = f"{emp.code} — {emp.name}"; s.commit()
+    if now != was: log_action("نقل موظف", tgt, f"{' / '.join(was)} ← {' / '.join(now)}", user=user or None)
+    return True
 
 
 # ====== المؤثرات (الدورة الشهرية 21 → 20) ======
@@ -257,6 +262,12 @@ def cycle_bounds(year, month):
     py = year if month > 1 else year - 1
     start = _dt.date(py, pm, 21)
     return start, end
+
+
+def cycle_of(d=None):
+    """(السنة، الشهر) بتوع الدورة اللي اليوم ده جواها: من يوم 21 الدورة بتبقى بتاعة الشهر الجاي."""
+    d = d or dt.date.today()
+    return (d.year, d.month) if d.day <= 20 else (d.year + d.month // 12, d.month % 12 + 1)
 
 
 def cycle_label(year, month):
@@ -621,7 +632,7 @@ def employee_by_card(card_code):
         if not e:
             return None
         return {"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
-                "factory": e.factory, "card_code": e.card_code, "shift": e.shift}
+                "factory": e.factory, "card_code": e.card_code, "shift": e.shift, "status": e.status}
 
 
 # ====== محطات الحضور + ضرب الكارت ======
@@ -641,39 +652,40 @@ def save_station(code, name, factory="", sid=None):
         s.commit()
 
 
-def swipe_card(card_code, station="", kind="حضور"):
-    """ضربة كارت: تربط بالموظف وتسجّل الحركة. يرجّع بيانات الموظف أو None."""
-    emp = employee_by_card(card_code)
-    already = False
+def _overnight(g): return bool(g) and _hhmm_to_min(g["exit_close"]) < _hhmm_to_min(g["entry_open"])
+
+
+def swipe_plan(emp_id, shift, now=None):
+    """(النوع، يوم الشغل) للضربة دلوقتي. الوردية اللي بتعدّي نص الليل: خروج الصبح بتاع وردية إمبارح،
+    والضربة جوه نافذة الانصراف = انصراف حتى لو أول ضربة في اليوم (ناسي كارت الحضور)."""
+    now = now or dt.datetime.now(); g = gate_settings().get(shift); m = now.hour * 60 + now.minute; day = now.date()
+    if g:
+        w = lambda a, b: (lambda lo, hi: lo <= m <= hi if lo <= hi else m >= lo or m <= hi)(_hhmm_to_min(g[a]), _hhmm_to_min(g[b]))
+        if _overnight(g) and m < _hhmm_to_min(g["entry_open"]): day -= dt.timedelta(days=1)
+        if w("entry_open", "entry_close"): return "حضور", day
+        if w("exit_open", "exit_close"): return "انصراف", day
     with db.session() as s:
-        sw = CardSwipe(card_code=card_code, station=station, kind=kind,
-                       employee_id=emp["id"] if emp else None, shift=emp["shift"] if emp else "")
-        s.add(sw)
-        # سجّل حضور في المؤثرات لو عرفنا الموظف — ولو اتسجّل قبل كده النهارده: مسبقًا
+        l = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date == day, EmployeeEffect.effect == "حضور"))
+        return ("انصراف" if l and l.log_in else "حضور"), day
+
+
+def swipe_card(card_code, station="", kind="", now=None):
+    """ضربة كارت: تربط بالموظف وتسجّل الحركة على يوم الشغل بتاعها. يرجّع بيانات الموظف أو None.
+    kind فاضي = تلقائي. already = اتسجّل قبل كده، clash = اليوم متسجّل عليه مؤثر تاني (غياب/إجازة) فالحضور مااتسجّلش."""
+    now = now or dt.datetime.now(); emp = employee_by_card(card_code); already, clash, hm = False, "", now.strftime("%H:%M")
+    if emp and emp.get("status") not in (None, "", "active"): raise ValueError(f"{emp['name']} ({emp['code']}) {ST_AR.get(emp['status'], 'موقوف')} — راجع شؤون العاملين")
+    auto, day = swipe_plan(emp["id"], emp["shift"], now) if emp else ("حضور", now.date()); kind = kind or auto
+    with db.session() as s:
+        s.add(CardSwipe(card_code=card_code, station=station, kind=kind, employee_id=emp["id"] if emp else None, shift=emp["shift"] if emp else "", swipe_at=now))
+        ex = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp["id"], EmployeeEffect.date == day)) if emp else None
         if emp and kind == "حضور":
-            today = dt.date.today()
-            ex = s.scalar(select(EmployeeEffect).where(
-                EmployeeEffect.employee_id == emp["id"], EmployeeEffect.date == today))
-            if not ex:
-                _now = dt.datetime.now().strftime("%H:%M")
-                # احتساب التأخير تلقائيًا لحظة الضربة (من ساعة بدء الاحتساب للوردية)
-                _late = late_minutes_for(emp["shift"], _now)
-                s.add(EmployeeEffect(employee_id=emp["id"], date=today, effect="حضور",
-                                     shift=emp["shift"], log_in=_now, late_minutes=_late))
-            else:
-                already = True
-        elif emp and kind == "انصراف":
-            # ضربة انصراف تسجّل وقت الخروج على سجل حضور اليوم (عشان «من بالداخل الآن» يعرف إنه خرج)
-            today = dt.date.today()
-            ex = s.scalar(select(EmployeeEffect).where(
-                EmployeeEffect.employee_id == emp["id"], EmployeeEffect.date == today,
-                EmployeeEffect.effect == "حضور"))
-            if ex:
-                ex.out_time = dt.datetime.now().strftime("%H:%M")
+            if not ex: s.add(EmployeeEffect(employee_id=emp["id"], date=day, effect="حضور", shift=emp["shift"], log_in=hm, late_minutes=late_minutes_for(emp["shift"], hm)))      # التأخير بيتحسب لحظة الضربة
+            elif ex.effect != "حضور": clash = ex.effect
+            elif not ex.log_in: ex.log_in = hm                 # متحضّر يدوي من غير وقت
+            else: already = True
+        elif emp and ex and ex.effect == "حضور": ex.out_time = hm      # عشان «من بالداخل الآن» يعرف إنه خرج
         s.commit()
-    if emp:
-        emp = dict(emp); emp["already"] = already
-    return emp
+    return dict(emp, already=already, clash=clash, kind=kind, day=day) if emp else None
 
 
 def recent_swipes(limit=50, station=None):
@@ -1152,6 +1164,8 @@ def save_employee(data, emp_id=None, seen=""):
             if s.scalar(select(Employee).where(Employee.code == code)):
                 raise ValueError(f"الكود {code} متسجّل قبل كده")
             e = Employee(code=code); s.add(e)
+        with s.no_autoflush:                                    # القديم المتسجّل غلط مايمنعش تعديل باقي البيانات
+            if "national_id" in data and _s(data["national_id"]).strip() != (e.national_id or ""): data["national_id"] = check_nid(data["national_id"], emp_id, s)
         for k in ("name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no",
                   "insurance_job", "education", "specialty", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo", "status"):
             if k in data:
@@ -1438,7 +1452,7 @@ def exits_list(date=None, limit=300):
         q = select(EmployeeExit, Employee).join(Employee, Employee.id == EmployeeExit.employee_id)
         if date:
             q = q.where(EmployeeExit.date == date)
-        return [{"id": x.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp, "date": x.date,
+        return [{"id": x.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp or e.form_emp, "date": x.date,
                  "reason": x.reason, "kind": x.kind, "out": x.out_time, "back": x.back_time}
                 for x, e in s.execute(q.order_by(EmployeeExit.created_at.desc()).limit(limit)).all()]
 
@@ -1588,7 +1602,7 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
         gaps = []
         if _mobile_quality(e.mobile) != "سليم":
             gaps.append("الموبايل")
-        if not _s(e.national_id) or len(_s(e.national_id)) != 14:
+        if len(_s(e.national_id)) != 14 or not b or not 14 <= (age or 0) <= 90:
             gaps.append("الرقم القومي")
         if not _s(e.insurance_no):
             gaps.append("الرقم التأميني")
@@ -1606,7 +1620,7 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
     cards = missing_cards(only_active=True)
     if factory and factory != "all":
         cards = [c for c in cards if c["factory"] == factory]
-    absence = [r for r in absence_report(today.year, today.month, absence_min, factory) if r["over"]]
+    absence = [r for r in absence_report(*cycle_of(today), absence_min, factory) if r["over"]]
     return {
         "pension": pension, "missing_data": missing, "contracts": contracts,
         "missing_cards": cards, "absence": absence,
@@ -2229,7 +2243,7 @@ def attendance_today(day, search=None):
         if search:
             like = f"%{search.strip()}%"
             q = q.where(or_(db.hit(like, Employee.name), db.hit(like, Employee.code)))
-        return [{"id": l.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp, "shift": l.shift,
+        return [{"id": l.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp or e.form_emp, "shift": l.shift,
                  "log_in": l.log_in, "out_time": l.out_time} for l, e in s.execute(q.order_by(Employee.code)).all()]
 
 
@@ -2294,10 +2308,11 @@ def audit_actions():
 
 def live_presence(day=None):
     """من بالداخل الآن: اللي حضر النهاردة وماسجّلش خروج — مجمّع لكل مصنع."""
-    day = day or dt.date.today()
+    now = dt.datetime.now(); live = day is None; day = day or now.date()
+    night = [k for k, g in gate_settings().items() if _overnight(g) and now.hour * 60 + now.minute < _hhmm_to_min(g["entry_open"])] if live else []      # وردية إمبارح الليلية لسه جوه
     with db.session() as s:
-        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
-            EmployeeEffect.date == day, EmployeeEffect.effect == "حضور")
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(EmployeeEffect.effect == "حضور", or_(
+            EmployeeEffect.date == day, (EmployeeEffect.date == day - dt.timedelta(days=1)) & EmployeeEffect.shift.in_(night) & (func.coalesce(EmployeeEffect.log_in, "") != "") & (func.coalesce(EmployeeEffect.out_time, "") == "")))
         inside, left = [], []
         by_fac = {}
         for l, e in s.execute(q.order_by(Employee.factory, Employee.code)).all():
@@ -2402,6 +2417,25 @@ def nid_birthdate(nid):
         return dt.date(cen + int(s[1:3]), int(s[3:5]), int(s[5:7]))
     except ValueError:
         return None
+
+
+def check_nid(nid, emp_id=None, s=None):
+    """الرقم القومي: 14 رقم، وتاريخ الميلاد اللي جواه معقول، ومش متسجّل لموظف تاني. فاضي = مسموح."""
+    n = _s(nid).strip()
+    if not n: return n
+    if len(n) != 14 or not n.isdigit(): raise ValueError(f"الرقم القومي لازم يكون 14 رقم بالظبط (دخلت {len(n)})")
+    b = nid_birthdate(n)
+    if not b or b > dt.date.today() or (dt.date.today() - b).days < 14 * 365: raise ValueError("الرقم القومي مش مظبوط — تاريخ الميلاد اللي جواه غلط، راجعه من البطاقة")
+    if s is not None:
+        x = s.scalar(select(Employee).where(Employee.national_id == n, Employee.id != (emp_id or 0)))
+        if x: raise ValueError(f"الرقم القومي ده متسجّل للموظف {x.name} ({x.code})")
+    return n
+
+
+def check_mobile(m):
+    m = norm_mobile(m)
+    if m and (len(m) != 11 or not m.isdigit() or not m.startswith("01")): raise ValueError(f"رقم الموبايل لازم يكون 11 رقم ويبدأ بـ01 (دخلت «{m}»)")
+    return m
 
 
 def nid_gender(nid):
@@ -2744,6 +2778,7 @@ def employees_in_scope(scope, value="", only_active=True):
         if only_active:
             q = q.where(Employee.status == "active")
         v = _s(value).strip()
+        if scope not in ("all", "", None) and not v: raise ValueError("اكتب القيمة (المصنع / القسم / الكود) — من غيرها كان هيتطبّق على كل الموظفين")
         if scope == "factory" and v and v != "all":
             q = q.where(Employee.factory == v)
         elif scope == "dept" and v:
@@ -2792,9 +2827,19 @@ def preview_bulk_effect(day, scope, value, only_empty=True, only_active=True):
         return rows
 
 
+def bulk_targets(scope, value, changes, only_active=True):
+    """الموظفين اللي التعديل الجماعي هيغيّرهم فعلًا: [(id، كود، اسم)] — بيتعرضوا قبل التنفيذ.
+    التفعيل أو الإيقاف الجماعي مابيلمسش الموقوف نهائي (المحذوفين) — ده بيتعمل واحد واحد."""
+    ids = employees_in_scope(scope, value, only_active=only_active); ch = {k: v for k, v in (changes or {}).items() if v not in (None, "")}
+    if not ids or not ch: return []
+    with db.session() as s:
+        return [(e.id, e.code, e.name) for e in s.scalars(select(Employee).where(db.many(Employee.id, ids)).order_by(Employee.code))
+                if any((getattr(e, k, None) or "") != v for k, v in ch.items()) and not (ch.get("status") and e.status == "suspended_final")]
+
+
 def bulk_employee_update(scope, value, changes, only_active=True):
     """تعديل جماعي لحقول الموظفين في نطاق. changes = dict اسم الحقل→القيمة. بيرجّع العدد."""
-    ids = employees_in_scope(scope, value, only_active=only_active)
+    ids = [x[0] for x in bulk_targets(scope, value, changes, only_active)]
     allowed = {"factory", "form_emp", "sub_form_emp", "shift", "contract", "status"}
     changes = {k: v for k, v in (changes or {}).items() if k in allowed and v not in (None, "")}
     if not ids or not changes:
@@ -4955,23 +5000,9 @@ def payroll_import_paymethod(path, year=None, month=None):
 
 
 def auto_swipe_kind(emp_id):
-    """تحديد نوع الضربة تلقائياً: أول ضربة في اليوم = حضور، وبعد تسجيل الحضور = انصراف."""
-    from .models import CardSwipe
-    import datetime as _dt
-    today = _dt.date.today()
-    start = _dt.datetime.combine(today, _dt.time.min)
-    end = _dt.datetime.combine(today, _dt.time.max)
-    with db.session() as s:
-        swipes = s.scalars(select(CardSwipe).where(
-            CardSwipe.employee_id == emp_id,
-            CardSwipe.swipe_at >= start, CardSwipe.swipe_at <= end)).all()
-    has_in = any(sw.kind == "حضور" for sw in swipes)
-    has_out = any(sw.kind == "انصراف" for sw in swipes)
-    if not has_in:
-        return "حضور"
-    if not has_out:
-        return "انصراف"
-    return "انصراف"
+    """نوع الضربة التلقائي دلوقتي (swipe_plan)."""
+    with db.session() as s: sh = s.scalar(select(Employee.shift).where(Employee.id == emp_id)) or ""
+    return swipe_plan(emp_id, sh)[0]
 
 
 def card_miss_report(start, end, factory="all"):
@@ -4983,21 +5014,25 @@ def card_miss_report(start, end, factory="all"):
     import datetime as _dt
     today = _dt.date.today()
     start_dt = _dt.datetime.combine(start, _dt.time.min)
-    end_dt = _dt.datetime.combine(end, _dt.time.max)
-    rows = []
+    end_dt = _dt.datetime.combine(end + _dt.timedelta(days=1), _dt.time.max)      # خروج الليلية بيبقى اليوم اللي بعده
+    gs = gate_settings(); rows = []; n = _dt.datetime.now(); nowm = n.hour * 60 + n.minute
+    def work_day(sw):
+        g = gs.get(sw.shift); m = sw.swipe_at.hour * 60 + sw.swipe_at.minute
+        return sw.swipe_at.date() - _dt.timedelta(days=1) if _overnight(g) and m < _hhmm_to_min(g["entry_open"]) else sw.swipe_at.date()
     with db.session() as s:
-        swipes = {}   # (emp_id, date) -> set(kinds)
+        swipes = {}   # (emp_id, يوم الشغل) -> set(kinds)
         for sw in s.scalars(select(CardSwipe).where(
                 CardSwipe.swipe_at >= start_dt, CardSwipe.swipe_at <= end_dt,
                 CardSwipe.employee_id.isnot(None))).all():
-            swipes.setdefault((sw.employee_id, sw.swipe_at.date()), set()).add(sw.kind)
+            swipes.setdefault((sw.employee_id, work_day(sw)), set()).add(sw.kind)
         stmt = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
             EmployeeEffect.date >= start, EmployeeEffect.date <= end, EmployeeEffect.effect == "حضور")
         if factory and factory != "all":
             stmt = stmt.where(Employee.factory == factory)
         for l, e in s.execute(stmt.order_by(Employee.factory, Employee.code, EmployeeEffect.date)).all():
-            if l.date >= today:
-                continue
+            g = gs.get(l.shift or e.shift)
+            if l.date >= today or (l.date == today - _dt.timedelta(days=1) and _overnight(g) and nowm <= _hhmm_to_min(g["exit_close"])):
+                continue                                        # اليوم لسه مكملش (والليلية لسه ماخرجتش)
             kinds = swipes.get((e.id, l.date), set())
             me = "حضور" not in kinds
             mx = "انصراف" not in kinds

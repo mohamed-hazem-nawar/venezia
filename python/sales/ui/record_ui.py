@@ -58,7 +58,7 @@ class RecordForm(QDialog):
             elif k == R.B: w = QCheckBox("نعم"); w.setChecked(bool(val))
             elif k == R.N: w = QDoubleSpinBox(); w.setButtonSymbols(QDoubleSpinBox.NoButtons); w.setRange(0, 1e12); w.setDecimals(4 if isinstance(val, float) and round(val, 2) != val else 2); w.setGroupSeparatorShown(True); w.setValue(float(val or 0))
             elif k == R.I: w = QSpinBox(); w.setButtonSymbols(QSpinBox.NoButtons); w.setRange(0, 2_000_000_000); w.setValue(int(val or 0))
-            elif k == R.D: w = QLineEdit(str(val)); w.setPlaceholderText("سنة-شهر-يوم  مثلاً 2026-12-29"); w.setInputMask("")
+            elif k == R.D: w = QLineEdit("/".join(reversed(str(val).split("-"))) if val else ""); w.setPlaceholderText("يوم/شهر/سنة  مثلاً 29/12/2026")
             elif o: w = QComboBox(); w.setEditable(True); w.addItems([str(y) for y in o]); w.setCurrentText(str(val))
             else: w = QLineEdit(str(val))
             self.w[x["key"]] = w; f.addRow(x["label"] + (" *" if x["need"] else ""), w)
@@ -97,6 +97,8 @@ def _own_edit(page, user, table, rid, info):
         if not exp:
             from .customers_page import CustomerDialog; return CustomerDialog(page, rid)
         from .export_pages import AgentDialog; return AgentDialog(page, rid)
+    if table == "employees":                                    # نفس فورمة الدليل — كانت فورمة تانية من غير مراجعة للأرقام
+        from .hr_pages import EmployeeDialog; return EmployeeDialog(page, emp_id=rid, user=user)
     if table == "users":
         from .admin_pages import UserDialog; return UserDialog(page, rid)
     if table == "permits":
@@ -321,6 +323,7 @@ def attach(page, screen, user):
         if screen == "المخازن (كل المخازن)": perm = _wh_tab(t, page) or perm
         a = Actions(page, t, screen, user, table, perm, own if attr == "t" else None); t._rec = a; a.ro = cls in RO_TABS
         if (cls, attr) in ATTR_TABLE and not table: a.table = ""
+        if attr == "t" and a.own is None and callable(getattr(page, "rec_remove", None)): a.own = page
         tools = getattr(t, "_tools_bar", None); b = bar(a)
         if tools is not None: tools.insertLayout(0, b)
         else:

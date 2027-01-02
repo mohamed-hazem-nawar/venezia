@@ -349,7 +349,7 @@ class _FilterDialog(QDialog):
     def __init__(self, parent, colname, values, allowed):
         super().__init__(parent)
         self.setWindowTitle("تصفية: " + colname); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(320); self.setMinimumHeight(440)
-        self._all = sorted(set(values), key=fkey); self._desc = False
+        self._all = sorted(set(values), key=fkey); self._desc = False; self.sort = None
         allow = set(allowed) if allowed is not None else None
         self._checked = {v: (allow is None or v in allow) for v in self._all}
         v = QVBoxLayout(self)
@@ -399,7 +399,7 @@ class _FilterDialog(QDialog):
     def _on_item(self, it):
         self._checked[it.data(Qt.UserRole)] = (it.checkState() == Qt.Checked); self._sync_all()
 
-    def _sort(self, desc): self._desc = desc; self._rebuild()
+    def _sort(self, desc): self.sort = desc; self.reject()      # زي الإكسل: بيرتّب الجدول نفسه ويقفل
 
     def _toggle_all(self):
         state = self.all.checkState() != Qt.Unchecked        # بيأثر على القيم الظاهرة (المطابقة للبحث) بس
@@ -430,8 +430,27 @@ def _header_filter_menu(t, col):
     colname = getattr(t, "_orig_headers", {}).get(col) or (t.horizontalHeaderItem(col).text() if t.horizontalHeaderItem(col) else "")
     cur = getattr(t, "_colfilters", {}).get(col)
     dlg = _FilterDialog(t, colname, vals, cur)
-    if dlg.exec():
-        _set_col_filter(t, col, dlg.result())
+    ok = dlg.exec()
+    if dlg.sort is not None: sort_rows(t, col, dlg.sort)
+    elif ok: _set_col_filter(t, col, dlg.result())
+
+
+TOTALS = ("الإجمالي", "الإجماليات", "اجمالي", "إجمالي", "المجموع")
+
+
+def sort_rows(t, col, desc=False):
+    """ترتيب الصفوف في العرض بس: أرقام الصفوف زي ما هي فالأزرار وبيانات الشاشة مابتتلخبطش. صف الإجمالي يفضل آخر الجدول."""
+    vh = t.verticalHeader(); n = t.rowCount(); tx = lambda r, c: t.item(r, c).text().strip() if t.item(r, c) else ""
+    last = [r for r in range(max(n - 2, 0), n) if any(tx(r, c).startswith(TOTALS) for c in range(min(t.columnCount(), 3)))]; body = [r for r in range(n) if r not in last]
+    blank = [r for r in body if tx(r, col) == ""]; full = sorted((r for r in body if tx(r, col) != ""), key=lambda r: fkey(tx(r, col)), reverse=desc)
+    vh.blockSignals(True); t.setUpdatesEnabled(False)
+    try:
+        for i, r in enumerate(full + blank + last):            # الفاضي دايمًا في الآخر
+            v = vh.visualIndex(r)
+            if v != i: vh.moveSection(v, i)
+    finally: vh.blockSignals(False); t.setUpdatesEnabled(True)
+    t._sorted = (col, desc); t.updateGeometries(); t.viewport().update()
+    if getattr(t, "_lazy", None): fill_visible(t)
 
 
 def _set_col_filter(t, col, allowed):
@@ -501,7 +520,7 @@ def view_tools(page, table, title, *extra_reset, export=True):
         page._vt_export = theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(page, table, title)); bar.addWidget(page._vt_export)
     try:
         _f2 = QShortcut(QKeySequence("F2"), page, activated=pick)
-        _f2.setContext(Qt.WidgetWithChildrenShortcut)   # أولوية على بحث النافذة العام لما الفوكس جوه الصفحة — يمنع تعارض F2
+        _f2._tbl = table; _f2.setContext(Qt.WidgetWithChildrenShortcut)   # أولوية على بحث النافذة العام لما الفوكس جوه الصفحة — يمنع تعارض F2
     except Exception: pass
     return bar
 
@@ -801,12 +820,12 @@ def lazy_cells(t, col, build):
 def fill_visible(t):
     z = getattr(t, "_lazy", None)
     if not z or not t.rowCount(): return
-    a = max(t.rowAt(0), 0); h = max(t.viewport().height(), 400); r = a; y = 0
-    while r < t.rowCount() and y < h + 200:
-        if not t.isRowHidden(r):
-            y += t.rowHeight(r)
-            if r not in z["done"]: z["done"].add(r); t.setCellWidget(r, z["col"], z["build"](r))
-        r += 1
+    vh = t.verticalHeader(); n = t.rowCount(); h = max(t.viewport().height(), 400); i = max(vh.visualIndex(t.rowAt(0)), 0) if t.rowAt(0) >= 0 else 0; y = 0      # بترتيب العرض (الجدول ممكن يكون مترتّب)
+    while i < n and y < h + 200:
+        r = vh.logicalIndex(i); i += 1
+        if r < 0 or t.isRowHidden(r): continue
+        y += t.rowHeight(r)
+        if r not in z["done"]: z["done"].add(r); t.setCellWidget(r, z["col"], z["build"](r))
 
 
 def add_actions(t, rows, make, id_key="id"):

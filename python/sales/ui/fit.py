@@ -5,6 +5,7 @@
   وأي نافذة أكبر من الشاشة بيطلع لها سكرول وأزرار الحفظ تفضل ظاهرة تحت.
 """
 import re
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, QLocale, QIdentityProxyModel, SIGNAL, SLOT
 from PySide6.QtWidgets import (QApplication, QScrollArea, QFrame, QWidget, QTableView, QHeaderView, QDialog, QVBoxLayout,
                                QHBoxLayout, QComboBox, QAbstractSpinBox, QDialogButtonBox, QPushButton, QMessageBox, QFileDialog,
@@ -105,7 +106,7 @@ def fit_columns(t):
             continue
         w = max(head, t.sizeHintForColumn(c) + 8, MIN_COL)
         if has_w: w = max(w, *(x.sizeHint().width() + 8 for x in (t.indexWidget(m.index(r, c)) for r in range(rows)) if x is not None))
-        base[c] = min(w, max(MAX_COL, head))
+        base[c] = w if has_w else min(w, max(MAX_COL, head))      # عمود الزراير مايتقطعش
     free = [c for c in cols if c not in fixed] or cols
     extra = vw - sum(base.values())
     if extra > 0:                                               # نرفع الأعمدة الأصغر الأول لحد ما يتساووا، وبعدها الكل سوا
@@ -344,6 +345,8 @@ def fit_dialog(d):
         if foot is not None:
             f = QHBoxLayout(); f.setContentsMargins(m.left(), 8, m.right(), 10); out.addLayout(f)
             f.addWidget(foot) if isinstance(foot, QWidget) else f.addLayout(foot)
+        er = getattr(d, "err", None)                           # سبب رفض الحفظ كان بينزل آخر الفورمة ومابيبانش: مكانه فوق زرار الحفظ
+        if foot is not None and isinstance(er, QLabel) and inner.isAncestorOf(er): er.setWordWrap(True); er.setContentsMargins(m.left(), 2, m.right(), 2); out.insertWidget(1, er)
         d._fit_scroll = sc
         if d.maximumHeight() < 16777215: d.setMaximumHeight(max(d.maximumHeight(), 200))
         d.setMinimumSize(min(d.minimumWidth(), mw), min(d.minimumHeight(), mh))
@@ -403,6 +406,16 @@ def enter(o):
     return True
 
 
+def f2_target(w):
+    """أقرب F2 للمكان اللي واقفين فيه: الجدول/التاب ← الشاشة ← البرنامج."""
+    key = QKeySequence(Qt.Key_F2)
+    while w is not None:
+        l = [x for x in w.findChildren(QShortcut, options=Qt.FindDirectChildrenOnly) if x.key() == key and x.isEnabled()]
+        if l: return next((x for x in l if getattr(x, "_tbl", None) is not None and x._tbl.isVisible()), l[0])
+        w = None if w.isWindow() else w.parentWidget()
+    return None
+
+
 class _Watcher(QObject):
     def eventFilter(self, o, ev):
         k = ev.type()
@@ -422,6 +435,11 @@ class _Watcher(QObject):
             if k == QEvent.Type.MouseButtonDblClick or getattr(o, "_fresh", False): o._fresh = False; QTimer.singleShot(0, o, o.selectAll)     # أول ضغطة = الرقم كله متعلّم، فالكتابة تستبدله
         elif k == QEvent.Type.FocusIn and isinstance(o, QAbstractSpinBox) and not isinstance(o, QDateTimeEdit) and o.lineEdit() is not None:
             o.lineEdit()._fresh = ev.reason() == Qt.MouseFocusReason
+        elif k in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and ev.key() == Qt.Key_F2 and isinstance(o, QWidget) and not ev.modifiers():
+            sc = f2_target(o)                                   # F2 كان متسجّل في الشاشة وفي البرنامج مع بعض فمابيعملش حاجة
+            if sc is None: return False
+            if k == QEvent.Type.ShortcutOverride: ev.accept(); return True
+            sc.activated.emit(); return True
         elif k == QEvent.Type.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(o, (QLineEdit, QAbstractSpinBox, QComboBox)):
             return enter(o)
         elif k == QEvent.Type.Resize:

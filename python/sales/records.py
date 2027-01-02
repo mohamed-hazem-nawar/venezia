@@ -189,6 +189,7 @@ def _show(s, k, v):
     if isinstance(v, float): return f"{v:,.3f}" if k in ("meters_per_box", "qty", "meters") and abs(v * 100 - round(v * 100)) > 1e-6 else f"{v:,.2f}"
     if isinstance(v, dt.datetime): return f"{v:%d/%m/%Y %H:%M}"
     if isinstance(v, dt.date): return f"{v:%d/%m/%Y}"
+    if k == "status" and v in ("active", "suspended_temp", "suspended_final"): return {"active": "على رأس العمل", "suspended_temp": "موقوف مؤقتًا", "suspended_final": "موقوف نهائي"}[v]
     if k == "receiver_type": return {"B": "شركة (B)", "P": "شخص (P)", "F": "أجنبي (F)"}.get(v, str(v))
     return _CHANNEL.get(v, str(v)) if k in ("channel", "kind") else str(v)
 
@@ -299,6 +300,9 @@ def update(table, rid, values, user_name=""):
             if (isinstance(f["options"], list) or f["options"] == "PENALTY_KINDS") and v != old and v not in _options(f): raise ValueError(f"«{f['label']}» لازم يكون: " + " / ".join(_options(f)))
             if isinstance(v, str) and getattr(c.type, "length", None) and len(v) > c.type.length: raise ValueError(f"«{f['label']}» أطول من {c.type.length} حرف")
             if v == old or (v in ("", None) and old in ("", None)): continue
+            if model is M.Employee and k in ("national_id", "mobile") and v:
+                from . import hr
+                with s.no_autoflush: v = hr.check_nid(v, rid, s) if k == "national_id" else hr.check_mobile(v)
             if (c.unique or (model in (M.Station, M.Recipe, M.DesignCard, M.Supplier) and k == "code")) and v and s.scalar(select(func.count()).select_from(model).where(getattr(model, k) == v, model.id != rid)): raise ValueError(f"«{f['label']}» «{v}» متسجّل لسجل تاني")
             diff.append((f["label"], _show(s, k, old), _show(s, k, v))); setattr(o, k, v)
         if not diff: return 0

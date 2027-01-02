@@ -83,13 +83,21 @@ def _print_doc_wm(printer, body_html, watermark=True, stamp=True, margin=18, fon
     painter.end()
 
 
+def shown_rows(view):
+    """الصفوف الظاهرة بس (اللي الفلتر مخبّيها كانت بتتطبع وتتصدّر) وبترتيب العرض."""
+    rows = range(view.model().rowCount())
+    if not hasattr(view, "isRowHidden") or not hasattr(view, "verticalHeader"): return list(rows)
+    vh = view.verticalHeader(); rows = [r for r in rows if not view.isRowHidden(r)]
+    return sorted(rows, key=vh.visualIndex) if vh.sectionsMoved() else rows
+
+
 def _grid(view):
     """بيقرا الجدول زي ما هو ظاهر (بعد البحث والفلترة والترتيب)"""
     m = view.model(); cols = [c for c in range(m.columnCount()) if not view.isColumnHidden(c)]
     from ..records import clean_head
     name = {c: clean_head(m.headerData(c, Qt.Horizontal)) for c in cols}; cols = [c for c in cols if name[c] not in ("العمليات", "إجراءات", "الإجراءات") and (name[c] or c != getattr(view, "_act_col", -1))]
     head = [name[c] for c in cols]                             # من غير علامة الفلتر ولا عمود الأزرار — عشان الملف يرجع يستورد
-    rows = [[m.index(r, c).data(Qt.DisplayRole) for c in cols] for r in range(m.rowCount())]
+    rows = [[m.index(r, c).data(Qt.DisplayRole) for c in cols] for r in shown_rows(view)]
     return head, rows
 
 

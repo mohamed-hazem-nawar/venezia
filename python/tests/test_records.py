@@ -39,6 +39,7 @@ def test_every_plain_record_edit_remove_restore(env, model):
     t = model.__tablename__; rid = env["emp"] if model is M.Employee else _make(model, env); i = R.info(t, rid)
     assert i["pairs"] and not i["no_edit"] or not R.SPEC[model][1]
     vals = {f["key"]: next((x for x in f["options"] if x != f["value"]), "") if f["options"] else NEW[f["kind"]] for f in i["fields"] if f["key"] != "active"}
+    if model is M.Employee: vals.update(national_id="29001010100017", mobile="01012345678")      # بقوا بيتراجعوا قبل الحفظ
     if vals:
         assert R.update(t, rid, vals, "admin") == len(vals)
         again = {f["key"]: f["value"] for f in R.info(t, rid)["fields"]}

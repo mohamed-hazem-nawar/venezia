@@ -223,6 +223,12 @@ class EmployeeDirectoryPage(QWidget):
     _SCOPE = {"الكل": "all", "مصنع": "factory", "قسم": "dept", "قسم فرعي": "sub", "كود موظف": "code", "أكواد (قائمة)": "codes"}
     _FIELD = {"المصنع": "factory", "القسم": "form_emp", "القسم الفرعي": "sub_form_emp", "الوردية": "shift", "نوع العقد": "contract"}
 
+    def _bulk_ok(self, r, ch, only_active, what):
+        """قبل أي تعديل جماعي: العدد والأسماء، والموافقة عليهم."""
+        l = hr.bulk_targets(self._SCOPE.get(r["scope"], "all"), r["value"], ch, only_active)
+        if not l: theme.info(self, "مفيش موظفين هيتغيّروا في النطاق ده." + ("\n(الموقوف نهائي مابيتغيّرش جماعي — من زرار الصف بس.)" if "status" in ch else "")); return False
+        return theme.ask(self, f"{what} لـ {len(l):,} موظف" + (" — كل الموظفين" if r["scope"] == "الكل" else "") + "؟\n\n" + "\n".join(f"• {c} — {n}" for _i, c, n in l[:8]) + (f"\n… و{len(l) - 8:,} كمان" if len(l) > 8 else ""))
+
     def bulk_transfer(self):
         if not getattr(self, "_can_bulk", False):
             return
@@ -236,8 +242,9 @@ class EmployeeDirectoryPage(QWidget):
         if not r or not r.get("newval"):
             return
         try:
-            n = hr.bulk_employee_update(self._SCOPE.get(r["scope"], "all"), r["value"],
-                                        {self._FIELD.get(r["target"], ""): r["newval"]})
+            ch = {self._FIELD.get(r["target"], ""): r["newval"]}
+            if not self._bulk_ok(r, ch, True, f"تغيير «{r['target']}» لـ«{r['newval']}»"): return
+            n = hr.bulk_employee_update(self._SCOPE.get(r["scope"], "all"), r["value"], ch)
         except Exception as e:
             theme.warn(self, str(e)[:200], "خطأ"); return
         theme.info(self, f"تم تعديل {n} موظف", "تم"); self.reload()
@@ -255,6 +262,7 @@ class EmployeeDirectoryPage(QWidget):
             return
         new_status = "active" if r["status"] == "تفعيل" else "suspended_temp"
         try:
+            if not self._bulk_ok(r, {"status": new_status}, False, r["status"]): return
             n = hr.bulk_employee_update(self._SCOPE.get(r["scope"], "all"), r["value"],
                                         {"status": new_status}, only_active=False)
         except Exception as e:
@@ -350,7 +358,15 @@ class EmployeeDirectoryPage(QWidget):
         DocumentsDialog(self, eid).exec()
 
     def _set_id(self, eid, status):
-        hr.set_status(eid, status); self.reload()
+        e = hr.employee_brief(eid); nm = f"{e['code']} — {e['name']}"; u = getattr(self.user, "username", "")
+        if status == "active":
+            if theme.ask(self, f"يرجع «{nm}» على رأس العمل؟"): hr.set_status(eid, status, user=u); self.reload()
+            return
+        from PySide6.QtWidgets import QInputDialog
+        why, ok = QInputDialog.getText(self, "إيقاف موظف", f"إيقاف «{nm}» مؤقتًا؟\nمش هيظهر في الحضور ولا في كشوف اللي على رأس العمل لحد ما يرجع.\n\nالسبب:")
+        if not ok: return
+        if not why.strip(): theme.warn(self, "اكتب سبب الإيقاف"); return
+        hr.set_status(eid, status, why.strip(), u); self.reload()
 
     def _transfer(self, eid, cur_f, cur_d, nm):
         """نقل موظف واحد من قسم/مصنع لآخر (فردي)."""
@@ -370,7 +386,7 @@ class EmployeeDirectoryPage(QWidget):
         nf, nd = cf.currentText().strip(), cd.currentText().strip()
         if not nf and not nd:
             return
-        hr.transfer_employee(eid, nf, nd)
+        hr.transfer_employee(eid, nf, nd, user=getattr(self.user, "username", ""))
         theme.info(self, f"تم نقل «{nm}» إلى: {nd or nf}", "تم"); self._load_factories(); self.reload()
 
     def _set(self, status):
@@ -533,7 +549,7 @@ class EmployeeDialog(QDialog):
         self.nat.setText(e["national_id"]); self.ins.setText(e["insurance_no"]); self.insjob.setText(e["insurance_job"])
         self.edu.setText(e["education"]); self.specialty.setText(e.get("specialty", "")); self.marital.setCurrentText(e["marital"] or "")
         self.gov.setCurrentText(""); self.addr.setText(e["address"]); self.box_no.setText(e["box_no"]); self.phone.setText(e["phone"])
-        self.mobile.setText(e.get("mobile", "") or e.get("phone", ""))   # لو رقم قديم اتسجّل في التليفون، يظهر في الموبايل
+        self.mobile.setText(e.get("mobile", "") or e.get("phone", "")); self._mob0 = self.mobile.text().strip()   # لو رقم قديم اتسجّل في التليفون، يظهر في الموبايل
         self._show_derived()
         self.gate.setChecked(bool(e.get("managers_gate")))
         if e["photo"] and os.path.exists(e["photo"]):
@@ -580,12 +596,7 @@ class EmployeeDialog(QDialog):
                 self.err.setText("لازم الكود والاسم."); return
             for k, l in (("hire_date_old", "تاريخ التعيين القديم"), ("insurance_date", "تاريخ الالتحاق بالتأمينات")):
                 if data[k] and data[k] > dt.date.today().isoformat(): self.err.setText(f"{l} تاريخ لسه ماجاش."); return
-            nat = data["national_id"].strip()
-            if nat and (len(nat) != 14 or not nat.isdigit()):
-                self.err.setText(f"الرقم القومي لازم يكون 14 رقم بالظبط (دخلت {len(nat)})."); return
-            mob = hr.norm_mobile(data["mobile"])
-            if mob and (len(mob) != 11 or not mob.isdigit()):
-                self.err.setText(f"رقم الموبايل لازم يكون 11 رقم بالظبط (دخلت {len(mob)})."); return
+            mob = hr.check_mobile(data["mobile"]) if data["mobile"] != getattr(self, "_mob0", None) else data["mobile"]
             data["mobile"] = mob
             gv = self.gov.currentText().strip()                 # مالهاش خانة في القاعدة — كانت بتضيع: بتتكتب في أول العنوان
             if gv and gv not in data["address"]: data["address"] = " - ".join(x for x in (gv, data["address"]) if x)
@@ -672,6 +683,7 @@ class CardRegistrationPage(QWidget):
     def save(self):
         if not self.emp:
             return
+        if not self.card.text().strip(): theme.warn(self, "اضرب الكارت أو ولّد كود الأول.\n(عشان تفك كارت متسجّل: اختاره من الجدول ودوس «مسح».)"); return
         ok, msg = hr.set_card(self.emp["id"], self.card.text().strip(), getattr(self.user, "username", ""))
         theme.info(self, msg, "تم" if ok else "تنبيه")
         if ok:
@@ -681,6 +693,11 @@ class CardRegistrationPage(QWidget):
         d = MissingCardsDialog(self)
         if d.exec() and d.picked:
             self.picker.pick_by_id(d.picked)
+
+    def rec_remove(self, rid):
+        """زرار المسح هنا بيفك الكارت بس (كان بيوقّف الموظف نفسه)."""
+        e = hr.employee_brief(rid)
+        if theme.ask(self, f"فك الكارت من «{e['code']} — {e['name']}»؟\nالموظف نفسه مابيتأثرش."): hr.set_card(rid, "", getattr(self.user, "username", "")); self.reload_recent()
 
     def _update_missing(self):
         n = hr.missing_cards_count()
@@ -695,8 +712,9 @@ class CardRegistrationPage(QWidget):
             rows = s.scalars(select(Employee).where(Employee.card_code != "").order_by(Employee.id.desc()).limit(50)).all()
             for e in rows:
                 i = self.t.rowCount(); self.t.insertRow(i)
-                for c, val in enumerate([e.code, e.name, e.sub_form_emp, e.card_code]):
+                for c, val in enumerate([e.code, e.name, e.sub_form_emp or e.form_emp, e.card_code]):
                     it = QTableWidgetItem(str(val)); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, c, it)
+                self.t.item(i, 0).setData(Qt.UserRole, e.id)
         self._update_missing()
 
     def refresh(self): self.reload_recent()
@@ -745,7 +763,7 @@ class EmployeeEffectsPage(QWidget):
         head.addWidget(theme.h2("مؤثرات الموظفين")); head.addStretch()
         head.addWidget(theme.btn("🚩 غياب أكثر من 5 أيام", "danger", self.absence_alert))
         head.addWidget(theme.btn("💾 حفظ التعديلات", "green", self.save_changes))
-        head.addWidget(theme.btn("✚ إضافة مؤثرات", "", self.add_effects))
+        head.addWidget(theme.btn("✚ تسجيل مؤثر لفترة", "", self.add_effects))
         head.addWidget(theme.btn("⏱ اعتبره في الميعاد (مسح تأخير اليوم المحدد)", "", self.forgive_late))
         head.addWidget(theme.btn("📖 دليل الحركات", "", self.guide))
         head.addWidget(theme.btn("🔁 مراجعة", "", self.review))
@@ -771,9 +789,9 @@ class EmployeeEffectsPage(QWidget):
         for m in range(1, 13):
             pm = m - 1 or 12
             self.month.addItem(f"{AR_MONTHS[m]} (21 {AR_MONTHS[pm]} – 20 {AR_MONTHS[m]})", m)
-        self.month.setCurrentIndex(today.month - 1)
+        cy, cm = hr.cycle_of(today); self.month.setCurrentIndex(cm - 1)              # من يوم 21 الدورة بتاعة الشهر الجاي
         self.year = QComboBox(); [self.year.addItem(str(y), y) for y in range(today.year - 1, today.year + 2)]
-        self.year.setCurrentText(str(today.year))
+        self.year.setCurrentText(str(cy))
         cyc.addWidget(QLabel("دورة شهر:")); cyc.addWidget(self.month)
         cyc.addWidget(QLabel("السنة:")); cyc.addWidget(self.year)
         cyc.addWidget(theme.btn("👁 عرض", "primary", self.reload_cycle))
@@ -802,7 +820,8 @@ class EmployeeEffectsPage(QWidget):
     def add_effects(self):
         if not self.emp_id:
             theme.info(self, "اختار موظف الأول."); return
-        theme.info(self, "استخدم عمود «الحركة المطلوبة» في الجدول لتسجيل مؤثرات، أو شاشة «تسجيل المؤثرات والجزاءات» لفترة كاملة.", "إضافة مؤثرات")
+        d = QDialog(self); d.setWindowTitle("تسجيل مؤثر لفترة"); d.setLayoutDirection(Qt.RightToLeft); d.setMinimumWidth(820); v = QVBoxLayout(d); v.setContentsMargins(0, 0, 0, 0)
+        p = EffectsRegisterPage(self.user); v.addWidget(p); p.picker.q.setText(self.i_code.text()); p.picker.search(); d.exec(); self._refresh_kpis(); self.reload_cycle()
 
     def forgive_late(self):
         """تعذير تأخير اليوم المحدد — نعتبره جه في ميعاد الوردية بالظبط (تأخير = صفر)."""
@@ -890,7 +909,7 @@ class EmployeeEffectsPage(QWidget):
             self.t.setItem(i, 4, _cell(r["shift"] or ""))
             sp = QSpinBox(); sp.setRange(0, 600); sp.setValue(r["late"])
             self.t.setCellWidget(i, 5, sp)
-            self.editors[i] = (d, combo, sp, r["late"] or 0)
+            self.editors[i] = (d, combo, sp, r["late"] or 0); combo.setProperty("was", combo.currentData() or "")
 
     def save_changes(self):
         if not self.emp_id:
@@ -899,12 +918,14 @@ class EmployeeEffectsPage(QWidget):
         for i, (d, combo, sp, orig_late) in self.editors.items():
             shift = self.t.item(i, 4).text() if self.t.item(i, 4) else ""
             late_changed = sp.value() != (orig_late or 0)
-            if combo.currentData():  # في تغيير حركة
-                hr.set_effect(self.emp_id, d, combo.currentData(), shift=shift, late=sp.value(), user=getattr(self.user, "username", ""))
+            if combo.currentData() and combo.currentData() != combo.property("was"):  # اليوم اللي اتغيّر بس — كان بيعيد حفظ كل الأيام باسم اللي فاتح
+                try: hr.set_effect(self.emp_id, d, combo.currentData(), shift=shift, late=sp.value(), user=getattr(self.user, "username", ""))
+                except ValueError as e: theme.warn(self, f"{d:%d/%m/%Y}: {e}"); continue
                 n += 1
             elif late_changed:       # اتغيّر التأخير بس (حتى لو صفر = تعذير «جه في الميعاد»)
                 hr.set_delay(self.emp_id, d, sp.value(), getattr(self.user, "username", ""))
                 n += 1
+        if not n: theme.info(self, "مفيش تعديلات تتحفظ."); return
         self._refresh_kpis(); self.reload_cycle()
         theme.info(self, f"اتحفظ {n} تعديل.", "تم")
 
@@ -1781,7 +1802,7 @@ class AttendanceKioskPage(QWidget):
         v.addWidget(self.result)
 
         # بطاقة بيانات الموظف وعدّاداته (تظهر مع كل ضربة)
-        self.card_info = QFrame(); self.card_info.setStyleSheet("QFrame{background:#F8FAFC;border:2px solid #0E7490;border-radius:12px}")
+        self.card_info = QFrame(); self.card_info.setObjectName("cinfo"); self.card_info.setStyleSheet("QFrame#cinfo{background:#F8FAFC;border:2px solid #0E7490;border-radius:12px}")
         ci = QHBoxLayout(self.card_info); ci.setContentsMargins(18, 12, 18, 12)
         self.ci_name = QLabel("—"); self.ci_name.setStyleSheet("font-size:16pt;font-weight:bold;color:#0E7490;background:transparent")
         self.ci_meta = QLabel(""); self.ci_meta.setStyleSheet("color:#475569;background:transparent;font-size:11pt")
@@ -1810,7 +1831,7 @@ class AttendanceKioskPage(QWidget):
         self.reload()
 
     def _stat(self, label, color, bg):
-        box = QFrame(); box.setStyleSheet(f"QFrame{{background:{bg};border-radius:10px}}"); box.setMinimumWidth(110)
+        box = QFrame(); box.setObjectName("cstat"); box.setStyleSheet(f"QFrame#cstat{{background:{bg};border-radius:10px;border:none}}"); box.setMinimumWidth(110)
         lv = QVBoxLayout(box); lv.setContentsMargins(14, 8, 14, 8)
         num = QLabel("0"); num.setAlignment(Qt.AlignCenter); num.setStyleSheet(f"font-size:22pt;font-weight:bold;color:{color};background:transparent")
         lb = QLabel(label); lb.setAlignment(Qt.AlignCenter); lb.setStyleSheet(f"color:{color};background:transparent;font-size:10pt")
@@ -1886,11 +1907,16 @@ class AttendanceKioskPage(QWidget):
                 self._show_info(known)
                 self.swipe.clear(); self.swipe.setFocus(); return
         kind = self.kind.currentText()
-        if kind == "تلقائي":   # أول ضربة = حضور، بعدها = انصراف
-            kind = hr.auto_swipe_kind(known["id"]) if known else "حضور"
-        emp = hr.swipe_card(code, self.station.currentData(), kind)
+        try: emp = hr.swipe_card(code, self.station.currentData(), "" if kind == "تلقائي" else kind)
+        except ValueError as e:
+            self.result.setText(f"⛔ {e}"); self.result.setStyleSheet("font-size:13pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEE2E2;color:#991B1B")
+            self.card_info.setVisible(False); self.swipe.clear(); self.swipe.setFocus(); return
         if emp:
-            if emp.get("already"):
+            kind = emp["kind"]
+            if emp.get("clash"):
+                self.result.setText(f'⚠ {emp["name"]} — متسجّل عليه «{emp["clash"]}» النهارده، الحضور مااتسجّلش. راجع شؤون العاملين.')
+                self.result.setStyleSheet("font-size:13pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEE2E2;color:#991B1B")
+            elif emp.get("already"):
                 self.result.setText(f'ℹ تم التسجيل مسبقًا — {emp["name"]}')
                 self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEF3C7;color:#92400E")
             else:
@@ -2027,9 +2053,9 @@ class StationsDialog(QDialog):
                 self.t.setItem(i, c, _cell(val))
 
     def save(self):
-        if self.code.text().strip() and self.name.text().strip():
-            hr.save_station(self.code.text().strip(), self.name.text().strip(), self.fac.currentText())
-            self.code.clear(); self.name.clear(); self.reload()
+        if not self.code.text().strip() or not self.name.text().strip(): theme.warn(self, "اكتب كود المكنة واسمها"); return
+        hr.save_station(self.code.text().strip(), self.name.text().strip(), self.fac.currentText())
+        self.code.clear(); self.name.clear(); self.reload()
 
 
 # ====================================================================== نسيان ضرب الكارت
@@ -4257,7 +4283,8 @@ class MovementAbsencePage(QWidget):
     def preview_bulk(self):
         sc, val = self._scope_value()
         self._pending = (self.by_day.date().toPython(), sc, val, self.by_onlyempty.isChecked())
-        rows = hr.preview_bulk_effect(self._pending[0], sc, val, self._pending[3])
+        try: rows = hr.preview_bulk_effect(self._pending[0], sc, val, self._pending[3])
+        except ValueError as e: theme.warn(self, str(e)); self.by_apply.setEnabled(False); return
         self.by_info.setText(f"عدد اللي هتتطبّق عليهم «{self.by_move.currentText()}»: {len(rows):,} موظف")
         cw.fill(self.bt, [dict(p=n, **r) for n, r in enumerate(rows, 1)],
                 [("p", ""), ("code", ""), ("name", "r"), ("dept", ""), ("factory", ""), ("current", "")])
@@ -4331,7 +4358,7 @@ class AlertsPage(QWidget):
     def _tab(self, title, headers, widths, export_name):
         w = QWidget(); lv = QVBoxLayout(w)
         t = cw.table(headers, widths, multi=False); t.setItemDelegate(BgCellDelegate(t)); t.setAlternatingRowColors(False)
-        lv.addWidget(t, 1)
+        lv.addLayout(cw.view_tools(w, t, title, export=False)); lv.addWidget(t, 1)
         b = QHBoxLayout(); b.addStretch()
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, t, export_name)))
         b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, t, title))); lv.addLayout(b)
@@ -5031,8 +5058,7 @@ class LivePresencePage(QWidget):
                     ("سجّلوا خروج", d["n_left"], "#D97706"),
                     ("عدد المصانع", len(d["factories"]), "#0E7490")])
         facs = d["factories"][:4]
-        self.fac_k.set([(f["factory"], f["inside"], "#0E7490") for f in facs] +
-                       [("", 0, "#CBD5E1")] * (4 - len(facs)))
+        self.fac_k.set([(f["factory"], f["inside"], "#0E7490") for f in facs])
         m = self.mode.currentText()
         rows = d["inside"] if m == "بالداخل الآن" else (d["left"] if m == "اللي خرجوا" else d["inside"] + d["left"])
         cw.fill(self.t, rows, [("code", ""), ("name", "r"), ("factory", ""), ("dept", ""),
