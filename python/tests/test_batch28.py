@@ -43,3 +43,9 @@ def test_query_period(tmp_path, monkeypatch):
 def test_dispatch_totals_visible(tmp_path, monkeypatch):
     ids, u, L, T = _hr(tmp_path, monkeypatch); from sales.ui import hr_pages as H
     p = H.SecurityDispatchPage(u); assert isinstance(p.t.itemDelegate(), H.BgCellDelegate)
+
+
+def test_payroll_warns_when_income_missing(tmp_path, monkeypatch):
+    ids, u, L, T = _hr(tmp_path, monkeypatch); from sales.models import EmployeeSalary; from sales.ui.hr_pages import MonthlyPayrollPage
+    with db.session() as s: s.add(EmployeeSalary(employee_id=ids[0], shamel=5000.5)); s.commit()
+    p = MonthlyPayrollPage(u); p.ensure_month(); assert "1 موظف ليهم شامل" in L["info"][-1] and "1 — م1" in L["info"][-1]

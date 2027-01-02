@@ -3899,6 +3899,12 @@ def payroll_ensure_month(year, month):
     return n
 
 
+def payroll_no_income(year, month):
+    """موظفين ليهم شامل في فورمة الموظف والمرتب الشهري عندهم فاضي (المرتب بياخد من «إجمالي الدخل» بس)."""
+    from .models import PayrollEntry as P
+    with db.session() as s: return [f"{c} — {n}" for c, n in s.execute(select(Employee.code, Employee.name).join(P, P.employee_id == Employee.id).join(EmployeeSalary, EmployeeSalary.employee_id == Employee.id).where(P.year == year, P.month == month, func.coalesce(P.shamel, 0) == 0, func.coalesce(EmployeeSalary.shamel, 0) > 0).order_by(Employee.code))]
+
+
 def payroll_rows(year, month, q="", factory="all", view="active"):
     """صفوف المرتب الشهري (إدخال + محسوب) للشهر المحدّد.
     view: active = النشطين بس (المحذوفين مستثنين)، removed = المحذوفين احتياطي بس، all = الكل."""

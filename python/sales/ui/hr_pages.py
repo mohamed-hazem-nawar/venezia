@@ -2589,7 +2589,8 @@ class MonthlyPayrollPage(QWidget):
         yr, mo = self._yr_mo()
         n = hr.payroll_ensure_month(yr, mo)
         self.reload()
-        theme.info(self, f"اتجهّز شهر {self.MONTHS[mo-1]} {yr} — اتضاف {n} موظف جديد (الباقي موجود).", "تم")
+        l = hr.payroll_no_income(yr, mo)
+        theme.info(self, f"اتجهّز شهر {self.MONTHS[mo-1]} {yr} — اتضاف {n} موظف جديد (الباقي موجود)." + (f"\n\n⚠ {len(l)} موظف ليهم شامل في فورمة الموظف ومرتبهم هنا فاضي — المرتب بياخد من «الاستحقاقات ← إجمالي الدخل»:\n" + "\n".join(l[:8]) + (f"\n… و{len(l) - 8} كمان" if len(l) > 8 else "") if l else ""), "تم")
 
     def edit_cfg(self):
         PayrollCfgDialog(self).exec(); self.reload()
