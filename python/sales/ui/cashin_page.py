@@ -28,7 +28,7 @@ class RoutingPick(QWidget):
         self.main.setInsertPolicy(QComboBox.NoInsert); self.main.lineEdit().setPlaceholderText("اختر أو اكتب الحساب الرئيسي")
         self.sub = QComboBox(); self.sub.setEditable(True); self.sub.setMinimumHeight(34)
         self.sub.setInsertPolicy(QComboBox.NoInsert); self.sub.lineEdit().setPlaceholderText("اختر أو اكتب الحساب الفرعي")
-        self._fill_main(); self.main.currentTextChanged.connect(self._fill_sub)
+        self._fill_main(); self.main.currentTextChanged.connect(self._main_changed)
         g.addWidget(QLabel("ت ح رئيسي"), 0, 0); g.addWidget(self.main, 0, 1)
         g.addWidget(theme.btn("➕", "green", self._add_main), 0, 2)
         g.addWidget(QLabel("ت ح فرعي"), 1, 0); g.addWidget(self.sub, 1, 1)
@@ -42,6 +42,11 @@ class RoutingPick(QWidget):
                 self._map[m["name"]] = [x["name"] for x in m.get("subs", [])]
         except Exception:
             self._map = {}
+
+    def _main_changed(self, *_):
+        """غيّر الرئيسي: الفرعي القديم لو مش تحته بيتمسح (كان بيتسجّل «إيرادات / عملاء أجل»)."""
+        self._fill_sub(); m = self.main.currentText().strip()
+        if m in self._map and self.sub.currentText().strip() not in self._map[m]: self.sub.setCurrentText("")
 
     def _fill_main(self):
         cur = self.main.currentText()
@@ -117,7 +122,8 @@ class CashInPage(QWidget):
         self.phone = QLineEdit(); self.phone.setMinimumHeight(34); self.phone.setPlaceholderText("تليفون العميل")
         self.natid = QLineEdit(); self.natid.setMinimumHeight(34); self.natid.setPlaceholderText("رقم العميل / الرقم القومي")
         self.notes = QLineEdit(); self.notes.setMinimumHeight(34); self.notes.setPlaceholderText("البيان / ملاحظات")
-        self.cur = QComboBox(); self.cur.addItems(["جنيه مصري", "دولار"]); self.cur.setMinimumHeight(34)
+        self.cur = QComboBox(); self.cur.addItems(["جنيه مصري", "دولار"]); self.cur.setMinimumHeight(34); self.cur.setEnabled(False); self.cur.setToolTip("العملة بتتحدد من العميل: وكيل التصدير دولار، والباقي جنيه")
+        self.cust.currentIndexChanged.connect(self._on_cust)
         fields.addWidget(QLabel("التاريخ"), 0, 0); fields.addWidget(self.date, 0, 1)
         fields.addWidget(QLabel("المبلغ"), 0, 2); fields.addWidget(self.amount, 0, 3)
         fields.addWidget(QLabel("اسم العميل"), 1, 0); fields.addWidget(self.cust, 1, 1)
@@ -153,17 +159,27 @@ class CashInPage(QWidget):
         self.cust.clear(); self.cust.addItem("", None)
         with db.session() as s:
             for c in s.scalars(select(Customer).where(Customer.active == True).order_by(Customer.kind, Customer.name)):  # noqa
-                self.cust.addItem(c.name + (f"  — {c.old_code}" if c.old_code else ""), c.id)
+                self.cust.addItem(" ".join(c.name.split()) + (f"  — {c.old_code}" if c.old_code else "") + ("  ($)" if c.kind == "export" else ""), c.id)
         self.cust.setCurrentIndex(0)
+
+    def _on_cust(self, *_):
+        """العميل بيحدد النوع والعملة والتليفون لوحدهم."""
+        cid = self.cust.currentData()
+        if not cid or not hasattr(self, "routing"): return
+        with db.session() as s: c = s.get(Customer, cid); exp, ph = c.kind == "export", c.phone or ""
+        if ph: self.phone.setText(ph)
+        k = self.kind_group.checkedId()
+        if k != 3 and exp != (k == 2): self.kind_group.button(2 if exp else 0).setChecked(True)
 
     def _on_kind(self, *_):
         k = self.kind_group.checkedId()
         other = (k == 3)  # حسابات أخرى
         # للعملاء: التوجيه بيتحط تلقائي (حساب العملاء)؛ لحسابات أخرى: المستخدم يوجّه بنفسه
         self.routing.setEnabled(other)
-        self.cust.setEnabled(not other)
-        self.phone.setEnabled(not other); self.natid.setEnabled(not other)
-        if not other:
+        self.cust.lineEdit().setPlaceholderText("اسم اللي بيدفع أو الجهة (شخص، موظف، شركة…)" if other else "اكتب اسم العميل أو كوده…")
+        self.cur.setCurrentIndex(1 if k == 2 else 0)
+        if other: self.routing.clear()
+        else:
             self.routing.main.setCurrentText("حساب العملاء")
             self.routing.sub.setCurrentText("عملاء تصدير" if k == 2 else ("عملاء نقدي" if k == 1 else "عملاء أجل"))
 
@@ -172,6 +188,7 @@ class CashInPage(QWidget):
     def clear_form(self):
         self.amount.setValue(0); self.cust.setCurrentIndex(0); self.phone.clear(); self.natid.clear(); self.notes.clear()
         self.date.setDate(QDate.currentDate())
+        if self.kind_group.checkedId() == 3: self.routing.clear()
 
     # ---------- حفظ ----------
     def save(self):
@@ -183,10 +200,15 @@ class CashInPage(QWidget):
         try:
             if k == 3:  # حسابات أخرى → وارد كاش عام
                 if not main: theme.warn(self, "اختر التوجيه المحاسبي (ح رئيسي)"); return
-                num = fin.add_cash("وارد", amount, self.notes.text().strip() or main, self.user.username, d, routing=routing, account=main)
+                who = self.cust.currentText().split("  — ")[0].strip(); nt = self.notes.text().strip()
+                num = fin.add_cash("وارد", amount, " — ".join(x for x in (who, nt) if x) or main, self.user.username, d, ref=self.natid.text().strip(), routing=routing, account=main,
+                                   extra=dict(payer=who, phone=self.phone.text().strip(), nat=self.natid.text().strip(), desc=nt))
             else:       # تحصيل من عميل
                 cid = self.cust.currentData()
                 if not cid: theme.warn(self, "اختر العميل"); return
+                with db.session() as s:
+                    c = s.get(Customer, cid); ph = self.phone.text().strip()
+                    if ph and not (c.phone or "") and not any(x.isalpha() for x in ph): c.phone = ph; s.commit()      # تليفون جديد لعميل مالوش: بيتحفظ عنده
                 num = col.add_payment(cid, amount, self.user.username, d, "نقدي", self.natid.text().strip(), "", None, self.notes.text().strip())
                 if routing:
                     from ..models import Payment as _P
@@ -200,22 +222,23 @@ class CashInPage(QWidget):
     def reload(self, *_):
         d1, d2 = self.dr.range(); self.rows = fin.cash_receipts(d1, d2, self.q.text())
         for r in self.rows:
-            rt = fin.routing_for("payment", r["id"]) if isinstance(r["id"], int) else []
-            r["main"] = rt[0]["main"] if rt else (r.get("source") == "تحصيل عميل" and "حساب العملاء" or "")
+            rt = fin.routing_for("payment", r["id"]) if isinstance(r["id"], int) else fin.routing_for("cashin", r["cid"])
+            r["main"] = rt[0]["main"] if rt else ("حساب العملاء" if r.get("source") == "تحصيل عميل" else r.get("account", ""))
             r["sub"] = rt[0]["sub"] if rt else ""
-        cw.fill(self.t, self.rows, [("party", "r"), ("number", "b"), ("date", "d"), ("amount", "m"), ("method", ""),
-                                    ("main", ""), ("sub", ""), (lambda r: r.get("by", self.user.username), "")])
+        cw.fill(self.t, self.rows, [("party", "r"), ("number", "b"), ("date", "d"), (lambda r: f"{r['amount']:,.2f}" + (" $" if r["currency"] == "USD" else ""), ""), ("method", ""),
+                                    ("main", ""), ("sub", ""), ("by", "")])
         cw.add_actions(self.t, self.rows, lambda r: [("print", lambda: self._print_row(r))])
-        total = sum(r["amount"] for r in self.rows)
-        self.k.set([("إجمالي الوارد المعروض", f"{total:,.2f}", COLOR), ("عدد الإيصالات", len(self.rows), theme.PRIMARY),
-                    ("رصيد الخزنة الحالي", f"{fin.cash_balance():,.2f}", "#0F172A"), ("النهارده", f"{sum(r['amount'] for r in self.rows if r['date'] == dt.date.today()):,.2f}", theme.AMBER)])
+        egp = [r for r in self.rows if r["currency"] != "USD"]; usd = sum(r["amount"] for r in self.rows if r["currency"] == "USD")
+        total = sum(r["amount"] for r in egp)
+        self.k.set([("إجمالي الوارد المعروض" + (f" + {usd:,.2f} $" if usd else ""), f"{total:,.2f}", COLOR), ("عدد الإيصالات", len(self.rows), theme.PRIMARY),
+                    ("رصيد الخزنة الحالي", f"{fin.cash_balance():,.2f}", "#0F172A"), ("النهارده", f"{sum(r['amount'] for r in egp if r['date'] == dt.date.today()):,.2f}", theme.AMBER)])
 
     def _print_row(self, r):
         if str(r.get("source")) == "تحصيل عميل" and isinstance(r["id"], int):
             print_receipt(self, r["number"])
         else:
             from .finance_pages import print_cash_receipt
-            print_cash_receipt(self, r)
+            print_cash_receipt(self, dict(r, party=r.get("payer") or r["party"], desc=(r.get("desc") if r.get("payer") else "") or " / ".join(x for x in (r["main"], r["sub"]) if x)))
 
     def _print_cur(self):
         rid = cw.current_id(self.t); r = next((x for x in self.rows if x["id"] == rid), None)

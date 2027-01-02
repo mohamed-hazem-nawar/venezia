@@ -28,8 +28,8 @@ class AuditPage(QWidget):
         self.act.currentIndexChanged.connect(self.reload); b.addWidget(self.act)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الرقابة والتدقيق"))); v.addLayout(b)
-        self.t = cw.table(["نوع الحركة", "رقم المستند", "الموظف المسؤول", "التفاصيل", "التاريخ والوقت", "الجهاز"],
-                          (160, 120, 150, 320, 150, 120), multi=True)
+        self.t = cw.table(["التاريخ والوقت", "نوع الحركة", "رقم المستند", "الموظف المسؤول", "التفاصيل", "الجهاز"],
+                          (150, 160, 120, 150, 320, 120), multi=True)
         v.addLayout(cw.view_tools(self, self.t, "الرقابة والتدقيق", export=False))
         v.addWidget(self.t, 1); self.reload()
 
@@ -37,8 +37,7 @@ class AuditPage(QWidget):
 
     def reload(self, *_):
         d1, d2 = self.dr.range(); self.rows = fin.audit_rows(d1, d2, self.act.currentData() or "", self.q.text())
-        cw.fill(self.t, self.rows, [("action", "b"), ("target", ""), ("user", "r"), ("details", "r"),
-                                    (lambda r: f"{r['at']:%d/%m/%Y %H:%M}" if r["at"] else "", ""), ("computer", "")])
+        cw.fill(self.t, self.rows, [(lambda r: f"{r['at']:%d/%m/%Y %H:%M}" if r["at"] else "", ""), ("action", "b"), ("target", ""), ("user", "r"), ("details", "r"), ("computer", "")])
         k = fin.audit_stats(d1, d2)
         self.k.set([("إجمالي الحركات", k["total"], AUDIT_COLOR), ("إنشاء سندات", k["create"], theme.GREEN), ("إلغاء/حذف", k["cancel"], theme.RED)])
 

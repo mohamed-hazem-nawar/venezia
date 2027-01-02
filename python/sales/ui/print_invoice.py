@@ -65,6 +65,7 @@ def bidi(html: str) -> str:
     from .fit import ltr_sizes
     A, L, G = "\u0600-\u06ff", "0-9A-Za-z", r"[\s:،.\-–—/()·%+]*"
     def one(t):
+        t = re.sub(f"(\\([^()]*[{A}][^()]*[{L}])(\\))", "\\1\u200f\\2", t)            # «(نموذج 41)» القوس الأخير كان بيتقلب
         t = re.sub(f"(?<=[{A}])({G})(?=[{L}])", "\\1\u200f", t); t = re.sub(f"(?<=[{L}%)])(\\s{G})(?=[{A}])", "\u200f\\1", t)
         return ltr_sizes(re.sub(f"([{A}][\\s:]+)$", "\\1\u200f", t))
     out, skip = [], False

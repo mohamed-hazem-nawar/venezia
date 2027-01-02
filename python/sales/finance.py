@@ -168,6 +168,22 @@ def routing_for(doc_type, doc_id) -> list[dict]:
                      discount=r.discount, net=r.net, notes=r.notes, est_bayan=r.est_notes or "") for r in rows]
 
 
+AC_PENDING = "مصروفات بانتظار التوجيه"
+
+
+def split_routing(lines, total, fallback, sub="") -> list[tuple]:
+    """يوزّع مبلغ المستند على حسابات بنوده: [(الحساب، الفرعي، المبلغ)]. كان كله بيترحّل على حساب أول بند.
+    البند اللي من غير حساب على «مصروفات بانتظار التوجيه» لحد ما يتوجّه، وأي فرق عن إجمالي المستند بيتحط على fallback."""
+    total = _r2(total)
+    if not any(r["main"] for r in lines): return [(AC_PENDING if lines else fallback, "" if lines else sub, total)]
+    out = {}
+    for r in lines:
+        k = (r["main"], r["sub"] or "") if r["main"] else (AC_PENDING, ""); out[k] = _r2(out.get(k, 0) + (r["net"] or 0))
+    d = _r2(total - sum(out.values()))
+    if d: k = next((x for x in out if x[0] != AC_PENDING), (fallback, sub)); out[k] = _r2(out[k] + d)
+    return [(a, b, v) for (a, b), v in out.items() if v]
+
+
 def routing_total(doc_type, doc_id) -> float:
     return _r2(sum(r["net"] for r in routing_for(doc_type, doc_id)))
 
@@ -271,8 +287,9 @@ def expenses_list(d1=None, d2=None, q="", category="", include_deleted=False) ->
 
 
 # ----------------------------------------------------------------- الخزنة
-def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=None, account="", routing=None):
-    amount = round(float(amount or 0), 2)
+def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=None, account="", routing=None, extra=None):
+    """extra: بيانات اللي دفع {payer, phone, nat, desc} — بتطلع في الإيصال."""
+    amount = round(float(amount or 0), 2); reason = (reason or "").strip()[:120]
     if amount <= 0: raise ValueError("اكتب المبلغ")
     if direction not in ("وارد", "منصرف"): raise ValueError("النوع")
     if not (reason or "").strip(): raise ValueError("اكتب السبب")
@@ -280,6 +297,9 @@ def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=
         _pfx, _key = (_pref(s, "ci_prefix", "CM"), "ci_next") if direction == "وارد" else ("CM", "cm_next")
         m = CashMove(number=number or _next(s, CashMove, _pfx, _key), date=date or dt.date.today(), direction=direction,
                      amount=amount, reason=reason.strip(), ref=(ref or "").strip(), account=(account or "").strip(), created_by=user_name)
+        if extra and any(extra.values()):
+            from . import custom_fields as cf
+            m.extra = cf.dump({k: v for k, v in extra.items() if v})
         s.add(m); s.commit(); num = m.number; mid = m.id
     if routing: save_routing("cashin" if direction == "وارد" else "cashout", mid, routing)
     _audit(f"خزنة {direction}", num, f"{amount:,.2f} — {reason.strip()}", user_name)
@@ -314,6 +334,13 @@ def cash_balance(until=None) -> float:
             cin = cin.where(CashMove.date <= until); cout = cout.where(CashMove.date <= until)
             jcash = jcash.where(JournalEntry.date <= until)
         return round(f(pin) + f(cin) + f(jcash) - f(exp) - f(cout) - f(sup), 2)
+
+
+def first_date() -> dt.date:
+    """أول يوم عليه حركة مالية — بداية «كل التواريخ»."""
+    from .models import SupplierPayment, JournalEntry
+    with db.session() as s: l = [s.scalar(select(func.min(x.date))) for x in (Invoice, Payment, Expense, CashMove, BankMove, SupplierPayment, JournalEntry)]
+    return min([d for d in l if d] + [dt.date.today()])
 
 
 def cash_ledger(d1, d2) -> list[dict]:
@@ -351,7 +378,7 @@ def _pay_rows(methods, d1, d2, q):
         if d2: st = st.where(Payment.date <= d2)
         if q:
             like = f"%{q}%"; st = st.join(Customer).where(or_(db.hit(like, Payment.number), db.hit(like, Payment.ref), db.hit(like, Customer.name)))
-        return [dict(id=p.id, number=p.number, date=p.date, party=p.customer.name, amount=p.amount, method=p.method, ref=p.ref, bank=p.bank, notes=p.notes) for p in s.scalars(st.limit(5000))]
+        return [dict(id=p.id, number=p.number, date=p.date, party=p.customer.name, amount=p.amount, method=p.method, ref=p.ref, bank=p.bank, notes=p.notes, currency=p.currency or "EGP", by=p.created_by or "") for p in s.scalars(st.limit(5000))]
 
 
 def cash_receipts(d1=None, d2=None, q=""):
@@ -362,7 +389,11 @@ def cash_receipts(d1=None, d2=None, q=""):
         if d1: st = st.where(CashMove.date >= d1)
         if d2: st = st.where(CashMove.date <= d2)
         if q: st = st.where(or_(db.hit(q, CashMove.number), db.hit(q, CashMove.reason)))
-        rows += [dict(id="C" + str(m.id), number=m.number, date=m.date, party=m.reason, amount=m.amount, method="كاش", ref=m.ref, source="إضافة كاش", notes="") for m in s.scalars(st)]
+        from . import custom_fields as cf
+        for m in s.scalars(st):
+            x = cf.read(m); who = x.get("payer", "")
+            rows.append(dict(id="C" + str(m.id), cid=m.id, number=m.number, date=m.date, party=m.reason, amount=m.amount, method="كاش", ref=m.ref, source="إضافة كاش", notes="", currency="EGP", by=m.created_by or "",
+                             account=m.account or "", payer=who if who and m.reason.startswith(who) else "", phone=x.get("phone", ""), desc=x.get("desc", "")))
     return sorted(rows, key=lambda r: r["date"], reverse=True)
 
 
@@ -394,9 +425,7 @@ def bank_receipts(d1=None, d2=None, q=""):
 
 def credit_cash_receipts(d1=None, d2=None, q=""):
     """وارد الصندوق - عملاء آجل: التحصيل النقدي من العملاء (بيقلّل مديونيتهم)"""
-    with db.session() as s:
-        agents = {c.id for c in s.scalars(select(Customer).where(Customer.kind != "export"))}
-    return [r for r in _pay_rows(["نقدي"], d1, d2, q)]
+    return [r for r in _pay_rows(["نقدي"], d1, d2, q) if r["currency"] == "EGP"]
 
 
 # ====================================================================== شجرة التوجيه الحسابي
@@ -688,6 +717,9 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
                       debit=round(float(debit or 0), 2), credit=round(float(credit or 0), 2), desc=desc))
 
     with db.session() as s:
+        routes = {}                                         # كل التوجيهات مرة واحدة (كانت استعلام لكل سند)
+        for r in s.scalars(select(RoutingLine).order_by(RoutingLine.sort, RoutingLine.id)):
+            routes.setdefault((r.doc_type, r.doc_id), []).append(dict(main=(r.main_account or "").strip(), sub=(r.sub_account or "").strip(), net=r.net))
         rate = _month_rates(); book = {}                    # عميل بالدولار: [الرصيد بالدولار، قيمته بالجنيه]
         def fx_cust(cid, usd, r):
             """قيمة الحركة على حساب العميل بالجنيه: اللي بيقفل رصيد قديم بيتقفل بسعره القديم، والباقي بسعر اليوم. الفرق = فروق عملة."""
@@ -780,14 +812,13 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
         linked = {n for n in s.scalars(select(BankMove.cash_move_number)) if n}
         for m in s.scalars(stc):
             if m.number in linked: continue
-            rt = routing_for("cashin" if m.direction == "وارد" else "cashout", m.id)
-            other = (rt[0]["main"] if rt else "") or (m.account or "") or "حسابات متنوعة"
-            osub = rt[0]["sub"] if rt else ""
+            rt = [r for r in routes.get(("cashin" if m.direction == "وارد" else "cashout", m.id), []) if r["main"]]
+            parts = split_routing(rt, m.amount, (m.account or "") or "حسابات متنوعة")
             if m.direction == "وارد":
                 add(m.date, m.number, AC_CASH, m.amount, 0, m.reason, "")
-                add(m.date, m.number, other, 0, m.amount, m.reason, osub)
+                for other, osub, v in parts: add(m.date, m.number, other, 0, v, m.reason, osub)
             else:
-                add(m.date, m.number, other, m.amount, 0, m.reason, osub)
+                for other, osub, v in parts: add(m.date, m.number, other, v, 0, m.reason, osub)
                 add(m.date, m.number, AC_CASH, 0, m.amount, m.reason, "")
 
         # 4) المصروفات المعتمدة: مدين حساب المصروف / دائن الخزنة أو البنك
@@ -795,11 +826,10 @@ def _ledger_entries(d1=None, d2=None) -> list[dict]:
         if d1: ste = ste.where(Expense.date >= d1)
         if d2: ste = ste.where(Expense.date <= d2)
         for e in s.scalars(ste):
-            rt = routing_for("expense", e.id)
-            acc = (rt[0]["main"] if rt else "") or (e.account or "") or (e.category or "مصروفات")
-            asub = (rt[0]["sub"] if rt else "") or (e.category or "")
+            rt = routes.get(("expense", e.id), [])
             credit_acc = AC_CASH if e.method == "نقدي" else AC_BANK
-            add(e.date, e.number, acc, e.amount, 0, f"مصروف — {e.category}", asub)
+            for acc, asub, v in split_routing(rt, e.amount, (e.account or "") or (e.category or "مصروفات"), e.category or ""):
+                add(e.date, e.number, acc, v, 0, f"مصروف — {e.category}", asub or e.category or "")
             add(e.date, e.number, credit_acc, 0, e.amount, f"صرف — {e.category}", "")
 
         # 5) البنوك (إيداع خزنة←بنك / سحب): بين الخزنة والبنك
@@ -1034,7 +1064,9 @@ def account_class(name, _ov=None) -> str:
     ov = _ov if _ov is not None else _account_class_overrides()
     if n in ov:
         return ov[n]
-    fixed = {AC_CASH: "أصل", AC_BANK: "أصل", AC_CUST: "أصل", AC_CHECKS: "أصل", AC_SALES: "إيراد", AC_VAT: "خصم", AC_CLEAR: "أصل", AC_TRANSFER: "أصل", AC_COUNT: "مصروف", AC_FX: "مصروف", AC_OPEN: "حقوق ملكية", AC_RETURNS: "إيراد"}
+    fixed = {AC_CASH: "أصل", AC_BANK: "أصل", AC_CUST: "أصل", AC_CHECKS: "أصل", AC_SALES: "إيراد", AC_VAT: "خصم", AC_CLEAR: "أصل", AC_TRANSFER: "أصل", AC_COUNT: "مصروف", AC_FX: "مصروف", AC_OPEN: "حقوق ملكية", AC_RETURNS: "إيراد",
+             "المرتبات": "مصروف", "م إدارية وعمومية": "مصروف", "إدارة عموم": "مصروف", "وسائل نقل وانتقال": "مصروف", "صيانة وإصلاحات": "مصروف",        # حسابات الشجرة الجاهزة كانت «غير مصنّف» فبتوقع من قايمة الدخل
+             "مباني وإنشاءات": "أصل", "مبالغ تحت التسوية": "أصل"}
     if n in fixed:
         return fixed[n]
     if n in EXPENSE_CATS or "مصروف" in n or "مصاريف" in n:
@@ -1178,7 +1210,7 @@ def dispose_asset(asset_id, reason, user_name=""):
 
 # ----------------------------------------------------------------- الرقابة والتدقيق (سجل حركات الخزنة)
 _FIN_ACTIONS = ("صرف نقدية", "إلغاء سند صرف", "خزنة وارد", "خزنة منصرف", "إيداع بنكي", "سحب بنكي",
-                "شيك مرتد", "شيك محصّل", "شيك تحت التحصيل")
+                "شيك مرتد", "شيك محصّل", "شيك تحت التحصيل", "اعتماد سند", "إلغاء اعتماد", "تحصيل من عميل", "إلغاء إيصال", "دفعة لمورد", "إلغاء دفعة")
 
 
 def audit_rows(d1=None, d2=None, action="", q="", fin_only=True, limit=1500):
@@ -1206,5 +1238,5 @@ def audit_actions():
 
 def audit_stats(d1=None, d2=None):
     rows = audit_rows(d1, d2, limit=100000)
-    return dict(total=len(rows), create=sum(1 for r in rows if r["action"] in ("صرف نقدية", "خزنة وارد", "خزنة منصرف")),
+    return dict(total=len(rows), create=sum(1 for r in rows if r["action"] in ("صرف نقدية", "خزنة وارد", "خزنة منصرف", "تحصيل من عميل", "دفعة لمورد")),
                 cancel=sum(1 for r in rows if "إلغاء" in r["action"]))

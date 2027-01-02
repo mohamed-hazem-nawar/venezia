@@ -184,6 +184,7 @@ class ChecksPage(QWidget):
         for t, k in self.VIEWS: self.st.addItem(t, k)
         self.st.currentIndexChanged.connect(self.reload); b.addWidget(self.st); v.addLayout(b)
         b2 = QHBoxLayout()
+        if sv.has_perm(user, "collections"): b2.addWidget(theme.btn("➕ شيك جديد", "primary", lambda: new_payment(self, "شيك")))
         if self.can:
             b2.addWidget(theme.btn("✓ تحصّل", "green", lambda: self._set("محصّل")))
             b2.addWidget(theme.btn("✗ ارتد (يرجع على العميل)", "danger", lambda: self._set("مرتد")))
@@ -393,7 +394,7 @@ class CashboxPage(QWidget):
     def reload(self, *_):
         bal = fin.cash_balance(); st = fin.checks_stats()
         d1, d2 = self.dr.range()
-        if not d1: d1 = dt.date.today() - dt.timedelta(days=7)
+        if not d1: d1 = fin.first_date()                         # «كل التواريخ» كانت بتعرض آخر 7 أيام بس
         if not d2: d2 = dt.date.today()
         led = fin.cash_ledger(d1, d2); self._led = led
         cw.fill(self.t, [dict(id=i, **r) for i, r in enumerate(led)],
@@ -426,8 +427,8 @@ class _MoneyView(QWidget):
         b = QHBoxLayout(); self.q = cw.search_box("بحث…", self.reload); b.addWidget(self.q, 1)
         self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         b2 = QHBoxLayout()
-        if getattr(type(self), "CAN_ADD", False):
-            b2.addWidget(theme.btn("➕ تحصيل جديد", "primary", self.new_collection))
+        if getattr(type(self), "ADD", "") and sv.has_perm(user, "collections"):
+            b2.addWidget(theme.btn("➕ تحصيل جديد", "primary", lambda: new_payment(self, type(self).ADD)))
         b2.addWidget(theme.btn("🖨 إيصال (أصل + صورة)", "", self.print_receipt))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         if getattr(type(self), "IMPORTER", None):
@@ -461,18 +462,9 @@ class _MoneyView(QWidget):
             from . import cf_widgets as _cfw
             from ..models import Payment as _Pay
             _cfw.fill_grid(self.t, type(self).CF_ENTITY, _Pay, [r.get("id") for r in self.rows], len(self.COLS) + 1)
-        tot = sum(r.get("amount", 0) for r in self.rows)
-        self.k.set([("الإجمالي", f"{tot:,.2f}", self.COLOR), ("عدد الحركات", len(self.rows), theme.PRIMARY), ("", "", theme.MUTED)])
-        self.sum.setText(f"{len(self.rows)} حركة — {tot:,.2f} ج.م")
-
-    def new_collection(self):
-        d = NewCollectionDialog(self.user, parent=self)
-        if d.exec():
-            self.reload()
-            if theme.ask(self, f"تم التحصيل برقم {d.number}.\nتطبع الإيصال دلوقتي؟", "تحصيل جديد"):
-                from .. import finance as _fin
-                row = next((r for r in self.rows if r.get("ref") == d.number or r.get("number") == d.number), None)
-                print_cash_receipt(self, row or {"number": d.number})
+        tot = sum(r.get("amount", 0) for r in self.rows if r.get("currency", "EGP") == "EGP"); usd = sum(r.get("amount", 0) for r in self.rows if r.get("currency", "EGP") != "EGP")
+        self.k.set([("الإجمالي", f"{tot:,.2f}", self.COLOR), ("عدد الحركات", len(self.rows), theme.PRIMARY), ("بالدولار", f"{usd:,.2f} $", theme.MUTED)])
+        self.sum.setText(f"{len(self.rows)} حركة — {tot:,.2f} ج.م" + (f" + {usd:,.2f} $" if usd else ""))
 
     def print_receipt(self):
         rid = cw.current_id(self.t)
@@ -481,49 +473,11 @@ class _MoneyView(QWidget):
         print_cash_receipt(self, self.rows[rid])
 
 
-class NewCollectionDialog(QDialog):
-    """تحصيل جديد من عميل: بيعمل إيصال تحصيل (بيقلّل مديونية العميل)."""
-    def __init__(self, user, default_method="نقدي", parent=None):
-        super().__init__(parent); self.user = user
-        self.setWindowTitle("تحصيل جديد"); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(460)
-        v = QVBoxLayout(self); v.addWidget(theme.h2("تحصيل جديد من عميل"))
-        f = QFormLayout()
-        self.cust = QComboBox(); self.cust.setEditable(True)
-        from ..models import Customer
-        from .. import db as _db
-        with _db.session() as s:
-            for c in s.query(Customer).filter(Customer.active == True).order_by(Customer.name):  # noqa
-                self.cust.addItem(f"{c.name}" + (f" ({c.old_code})" if c.old_code else ""), c.id)
-        self.cust.setCurrentIndex(-1)
-        rowc = QHBoxLayout(); rowc.addWidget(self.cust, 1); rowc.addWidget(theme.btn("🔍 بحث (F2)", "", self._pick)); f.addRow("العميل", rowc)
-        self.amount = _spin(); f.addRow("المبلغ", self.amount)
-        self.method = QComboBox(); self.method.addItems(["نقدي", "تحويل بنكي", "شيك"]); self.method.setCurrentText(default_method); f.addRow("طريقة الدفع", self.method)
-        self.bank = QLineEdit(); self.bank.setPlaceholderText("اسم البنك (للتحويل/الشيك)"); f.addRow("البنك", self.bank)
-        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
-        self.ref = QLineEdit(); f.addRow("مرجع / رقم الشيك", self.ref)
-        self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
-        v.addLayout(f)
-        v.addWidget(theme.hint("التحصيل بيقلّل مديونية العميل، والنقدي بيدخل الخزنة."))
-        self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
-        h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ التحصيل", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
-
-    def _pick(self):
-        items = [(self.cust.itemText(i), self.cust.itemData(i)) for i in range(self.cust.count())]
-        d = cw.PickFromList(self, "اختار العميل", items, "ابحث باسم العميل أو كوده…")
-        if d.exec() and d.picked is not None:
-            idx = self.cust.findData(d.picked)
-            if idx >= 0: self.cust.setCurrentIndex(idx)
-
-    def save(self):
-        from .. import collections as col
-        cid = self.cust.currentData()
-        if not cid: self.err.setText("اختار العميل"); return
-        try:
-            self.number = col.add_payment(cid, self.amount.value(), self.user.username, self.date.date().toPython(),
-                                          self.method.currentText(), self.ref.text(), self.bank.text(), notes=self.notes.text())
-        except ValueError as e:
-            self.err.setText(str(e)); return
-        self.accept()
+def new_payment(page, method):
+    """إيصال تحصيل جديد من شاشة المقبوضات/الشيكات/الآجل بالطريقة بتاعة الشاشة."""
+    from .collections_page import PaymentDialog
+    d = PaymentDialog(page.user, page); d.method.setCurrentText(method)
+    if d.exec(): page.reload(); theme.info(page, f"اتسجّل الإيصال {d.number} ✓", "تم")
 
 
 class CashInPage(_MoneyView):
@@ -541,14 +495,14 @@ class CashOutPage(_MoneyView):
 
 
 class BankReceiptsPage(_MoneyView):
-    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY; CF_ENTITY = "payment"; IMPORTER = "import_bank"
+    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY; CF_ENTITY = "payment"; IMPORTER = "import_bank"; ADD = "تحويل بنكي"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).bank_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 300, "r"),
             ("البنك", "bank", 160, ""), ("مرجع التحويل", "ref", 130, ""), ("المبلغ", "amount", 130, "m")]
 
 
 class CreditCashPage(_MoneyView):
-    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"
+    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"; ADD = "نقدي"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
             ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
@@ -622,18 +576,18 @@ class AccountTreePage(QWidget):
 
     def rename(self):
         it, nid = self._sel()
-        if not it: return
+        if not it: theme.info(self, "اختار الحساب الأول."); return
         name, ok = QInputDialog.getText(self, "إعادة تسمية", "الاسم الجديد:", text=it.text(0))
         if ok and name.strip(): fin.rename_account(nid, name); self.reload()
 
     def toggle(self):
         it, nid = self._sel()
-        if not it: return
+        if not it: theme.info(self, "اختار الحساب الأول."); return
         fin.toggle_account(nid, it.text(2) != "نشط"); self.reload()
 
     def remove(self):
         it, nid = self._sel()
-        if not it: return
+        if not it: theme.info(self, "اختار الحساب الأول."); return
         extra = " (ومعاه كل حساباته الفرعية)" if it.parent() is None and it.childCount() else ""
         if theme.ask(self, f"تحذف «{it.text(0)}»{extra}؟\nالحركات القديمة مش هتتأثر (بتحتفظ باسم التوجيه)."):
             fin.delete_account(nid); self.reload()
@@ -668,7 +622,6 @@ class CustomerWithdrawalsPage(QWidget):
         # تبويب 1: فواتير المبيعات
         w1 = QWidget(); v1 = QVBoxLayout(w1); v1.setContentsMargins(0, 6, 0, 0)
         b2 = QHBoxLayout(); b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
-        b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "مسحوبات العملاء")))
         b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "حساب مسحوبات العملاء", self.dr.text()))); v1.addLayout(b2)
         self.t = cw.table(["رقم الفاتورة", "التاريخ", "اسم العميل", "الكراتين", "الأمتار م²", "الإجمالي قبل الضريبة", "الضريبة 14%",
                            "الصافي شامل الضريبة", "الدفع"], (120, 100, 240, 90, 100, 150, 120, 160), multi=True)
@@ -676,8 +629,6 @@ class CustomerWithdrawalsPage(QWidget):
         self.tabs.addTab(w1, "فواتير المبيعات")
         # تبويب 2: تفاصيل أصناف الفواتير
         w2 = QWidget(); v2 = QVBoxLayout(w2); v2.setContentsMargins(0, 6, 0, 0)
-        b3 = QHBoxLayout(); b3.addStretch()
-        b3.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.ti, "تفاصيل أصناف الفواتير"))); v2.addLayout(b3)
         self.ti = cw.table(["رقم الفاتورة", "التاريخ", "اسم العميل والرقم الضريبي", "كود الصنف", "اسم الصنف", "المقاس", "الفرز",
                             "الكراتين", "الأمتار م²", "السعر", "القيمة قبل الضريبة", "ض.ق.م 14%", "الإجمالي شامل الضريبة", "المصدر"],
                            (110, 95, 230, 120, 200, 80, 70, 80, 90, 90, 130, 100, 150, 110), multi=True)
@@ -762,12 +713,12 @@ class CustomerStatementPage(QWidget):
         b = QHBoxLayout(); self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setMinimumHeight(34); self.cust.setMinimumWidth(320)
         with __import__("sales.db", fromlist=["x"]).session() as s:
             for c in s.scalars(_sel(Customer).order_by(Customer.name)):          # الموقوف كمان — حسابه لازم يفضل متاح
-                self.cust.addItem(c.name + (f" — {c.old_code}" if c.old_code else "") + ("" if c.active else " (موقوف)"), c.id)
+                self.cust.addItem(" ".join(c.name.split()) + (f" — {c.old_code}" if c.old_code else "") + ("" if c.active else " (موقوف)"), c.id)
         self.cust.setCurrentIndex(-1); self.cust.lineEdit().setPlaceholderText("اكتب اسم العميل…")
         b.addWidget(QLabel("العميل")); b.addWidget(self.cust); self.dr = cw.DateRange(90, on_change=self.reload); b.addWidget(self.dr)
         b.addWidget(theme.btn("عرض", "primary", self.reload)); b.addStretch()
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كشف الحساب")))
-        b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "كشف حساب العميل", self.cust.currentText())))
+        b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "كشف حساب العميل", getattr(self, "_sub", ""))))
         from .new41 import CertDialog
         b.addWidget(theme.btn("📜 شهادة مسحوبات", "", lambda: CertDialog(self.user, self.cust.currentData(), self).exec())); v.addLayout(b)
         self.cust.currentIndexChanged.connect(self.reload)
@@ -779,12 +730,13 @@ class CustomerStatementPage(QWidget):
     def reload(self, *_):
         cid = self.cust.currentData()
         if not cid: return
-        d1, d2 = self.dr.range(); d1 = d1 or dt.date.today().replace(month=1, day=1); d2 = d2 or dt.date.today()
-        try: head, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=self.cust.currentData() and self.cust.currentText().split(" — ")[0])
+        d1, d2 = self.dr.range(); d1 = d1 or fin.first_date(); d2 = d2 or dt.date.today()
+        try: head, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=f"#{cid}")          # برقم العميل — الاسم ممكن يتكرر
         except Exception as e: theme.warn(self, str(e)); return
         data = [dict(a=r[0], b=r[1], c=r[2], d=r[3], e=r[4], f=r[5], _i=i) for i, r in enumerate(rows)]
         cw.fill(self.t, data, [("a", ""), ("b", ""), ("c", "r"), ("d", "m"), ("e", "m"), ("f", "m")], id_key="_i")
-        self.lbl.setText(f"الرصيد النهائي: {tot[5]}")
+        cur = "$" if "($)" in head[2] else "ج.م"; self._sub = f"{' '.join(self.cust.currentText().split())} — من {d1:%d/%m/%Y} إلى {d2:%d/%m/%Y} — مدين {tot[3]:,.2f} — دائن {tot[4]:,.2f} — الرصيد {tot[5]:,.2f} {cur}"
+        self.lbl.setText(f"إجمالي المدين {tot[3]:,.2f} — إجمالي الدائن {tot[4]:,.2f} — الرصيد النهائي {tot[5]:,.2f} {cur}")
 
 
 class CustomerStatementDialog(QDialog):
@@ -794,9 +746,9 @@ class CustomerStatementDialog(QDialog):
         self.setLayoutDirection(Qt.RightToLeft); self.resize(880, 580)
         v = QVBoxLayout(self); v.addWidget(theme.h2(f"كشف حساب: {customer_name}"))
         self._t = cw.table(["التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"], (100, 100, 300, 120, 120, 130))
-        d1 = dt.date.today().replace(month=1, day=1); d2 = dt.date.today(); final = ""
+        d1 = fin.first_date(); d2 = dt.date.today(); final = ""
         try:
-            _h, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=customer_name)
+            _h, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=f"#{customer_id}")
             data = [dict(a=r[0], b=r[1], c=r[2], d=r[3], e=r[4], f=r[5], _i=i) for i, r in enumerate(rows)]
             cw.fill(self._t, data, [("a", ""), ("b", ""), ("c", "r"), ("d", "m"), ("e", "m"), ("f", "m")], id_key="_i")
             final = tot[5] if tot else ""
@@ -819,19 +771,20 @@ class CustomerBalancesPage(QWidget):
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث بالاسم / الكود / الرقم الضريبي…", self.reload); b.addWidget(self.q, 1)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "أرصدة العملاء"))); v.addLayout(b)
-        self.t = cw.table(["العميل", "الكود", "مدين (فواتير)", "دائن (سدادات)", "صافي الرصيد", "الموقف", "كشف الحساب"],
-                          (280, 90, 140, 140, 150, 110, 110), multi=True)
+        self.t = cw.table(["العميل", "الكود", "العملة", "مدين (فواتير)", "دائن (سدادات)", "صافي الرصيد", "الموقف", "كشف الحساب"],
+                          (280, 90, 70, 140, 140, 150, 110, 110), multi=True)
         v.addLayout(cw.view_tools(self, self.t, "أرصدة العملاء", export=False)); v.addWidget(self.t, 1); self.reload()
 
     def refresh(self): self.reload()
 
     def reload(self, *_):
         self.rows, tot = sv.all_customer_balances(self.q.text())
-        cw.fill(self.t, self.rows, [("name", "r"), ("code", ""), ("debit", "m"), ("credit", "m"), ("net", "m"), ("status", "s")])
+        cw.fill(self.t, self.rows, [("name", "r"), ("code", ""), ("cur", ""), ("debit", "m"), ("credit", "m"), ("net", "m"), ("status", "s")])
         cw.add_actions(self.t, self.rows, lambda r: [("view", lambda: CustomerStatementDialog(r["id"], r["name"], self).exec())])
-        self.k.set([("مدين السوق (فواتير)", f"{tot['debit']:,.2f}", "#1D4ED8"),
-                    ("دائن الفترة (تحصيلات)", f"{tot['credit']:,.2f}", GREEN),
-                    ("صافي رصيد السوق", f"{tot['net']:,.2f}", RED),
+        D = lambda k: f" + {tot['usd_' + k]:,.2f} $" if tot["usd_count"] else ""
+        self.k.set([("مدين السوق ج.م" + D("debit"), f"{tot['debit']:,.2f}", "#1D4ED8"),
+                    ("التحصيلات ج.م" + D("credit"), f"{tot['credit']:,.2f}", GREEN),
+                    ("صافي رصيد السوق ج.م" + D("net"), f"{tot['net']:,.2f}", RED),
                     ("العملاء النشطين", f"{tot['active']} من {tot['count']}", PURPLE)])
 
 
@@ -873,14 +826,15 @@ class ItemCostProfitPage(QWidget):
         data = [dict(code=r["code"], name=r["name"], size=r["size"], sorting=r["sorting"],
                      cost=r["cost"], price=r["price"], profit=r["profit"], margin=r["margin"], qty=r["qty"],
                      sc=r["stock_cost"], ss=r["stock_sale"], sp=r["stock_profit"], _i=i) for i, r in enumerate(rows)]
-        cw.fill(self.t, data, [("code", ""), ("name", "r"), ("size", ""), ("sorting", ""), ("cost", "m"),
-                               ("price", "m"), ("profit", "m"), ("margin", "m"), ("qty", "m"), ("sc", "m"),
-                               ("ss", "m"), ("sp", "m")], id_key="_i")
-        tot_cost = sum(r["stock_cost"] for r in rows); tot_sale = sum(r["stock_sale"] for r in rows)
-        tot_profit = sum(r["stock_profit"] for r in rows)
-        avg_margin = (tot_profit / tot_sale * 100) if tot_sale else 0
-        self.k.set([("عدد الأصناف", f"{len(rows):,}", PURPLE), ("قيمة المخزون بالتكلفة", f"{tot_cost:,.0f}", RED),
-                    ("قيمته بالبيع", f"{tot_sale:,.0f}", GREEN), ("الربح المتوقع / الهامش", f"{tot_profit:,.0f} ({avg_margin:.0f}%)", "#2563EB")])
+        cw.fill(self.t, data, [("code", ""), ("name", "r"), ("size", ""), ("sorting", ""), ("cost", "m?"),
+                               ("price", "m"), ("profit", "m?"), ("margin", "m?"), ("qty", "n"), ("sc", "m?"),
+                               ("ss", "m"), ("sp", "m?")], id_key="_i")
+        kn = [r for r in rows if r["cost"] is not None]; no = len(rows) - len(kn); known_sale = sum(r["stock_sale"] for r in kn)
+        tot_cost = sum(r["stock_cost"] for r in kn); tot_sale = sum(r["stock_sale"] for r in rows)
+        tot_profit = sum(r["stock_profit"] for r in kn)
+        avg_margin = (tot_profit / known_sale * 100) if known_sale else 0
+        self.k.set([("عدد الأصناف", f"{len(rows):,}", PURPLE), ("قيمة المخزون بالتكلفة" + (f" ({no:,} صنف من غير تكلفة)" if no else ""), f"{tot_cost:,.0f}", RED),
+                    ("قيمته بالبيع", f"{tot_sale:,.0f}", GREEN), ("الربح المتوقع / الهامش", f"{tot_profit:,.0f} ({avg_margin:.0f}%)" if kn else "—", "#2563EB")])
 
 
 # ===================================================================== الإيداعات البنكية (خزنة ← بنك)
@@ -947,7 +901,7 @@ class BankDepositsPage(QWidget):
         rows = fin.bank_moves_list(q=self.q.text() if hasattr(self, "q") else "")
         data = [dict(num=r["number"], date=r["date"], bank=r["bank"], dirn=r["direction"], amount=r["amount"],
                      acc=r["account_no"], ref=r["ref"], cash=r["cash"], by=r["by"], _i=i) for i, r in enumerate(rows)]
-        cw.fill(self.t, data, [("num", ""), ("date", ""), ("bank", "r"), ("dirn", ""), ("amount", "m"),
+        cw.fill(self.t, data, [("num", "b"), ("date", "d"), ("bank", "r"), ("dirn", ""), ("amount", "m"),
                                ("acc", ""), ("ref", ""), ("cash", ""), ("by", "")], id_key="_i")
         for _row in range(self.t.rowCount()):             # بادج محايد جنب اسم كل بنك
             _it = self.t.item(_row, 2)
@@ -956,5 +910,5 @@ class BankDepositsPage(QWidget):
         kpis = [("إجمالي رصيد البنوك", f"{total:,.0f}", "#1D4ED8")]
         for bb in bals[:3]:
             kpis.append((bb["bank"], f"{bb['balance']:,.0f}", GREEN if bb["balance"] >= 0 else RED))
-        while len(kpis) < 4: kpis.append(("—", "0", "#94A3B8"))
         self.k.set(kpis[:4])
+        for i, (c, _v, _l) in enumerate(self.k.cards): c.setVisible(i < len(kpis))

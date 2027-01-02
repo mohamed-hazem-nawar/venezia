@@ -1031,10 +1031,11 @@ def item_cost_profit(q="") -> list[dict]:
     out = []
     for code, name, size, sorting, cost, price, qty in rows:
         cost = r2(cost); price = r2(price); qty = r2(qty)
-        profit = r2(price - cost); margin = r2(profit / price * 100) if price else 0
+        known = cost > 0                                     # من غير تكلفة مفيش ربح يتحسب — كانت بتطلع 100%
+        profit = r2(price - cost) if known else None; margin = (r2(profit / price * 100) if price else 0) if known else None
         out.append(dict(code=code, name=name, size=size or "", sorting=sorting or "",
-                        cost=cost, price=price, profit=profit, margin=margin, qty=qty,
-                        stock_cost=r2(qty * cost), stock_sale=r2(qty * price), stock_profit=r2(qty * profit)))
+                        cost=cost if known else None, price=price, profit=profit, margin=margin, qty=qty,
+                        stock_cost=r2(qty * cost) if known else None, stock_sale=r2(qty * price), stock_profit=r2(qty * profit) if known else None))
     return out
 
 
@@ -1371,11 +1372,12 @@ def all_customer_balances(q="", active_only=True):
             continue
         if ql and ql not in (c.name or "").lower() and ql not in str(c.old_code or "").lower() and ql not in str(c.tax_id or "").lower():
             continue
-        rows.append(dict(id=c.id, name=c.name + ("" if c.active else " (موقوف)"), code=c.old_code or "", debit=debit, credit=credit, net=net,
+        rows.append(dict(id=c.id, name=c.name + ("" if c.active else " (موقوف)"), code=c.old_code or "", debit=debit, credit=credit, net=net, usd=c.kind == "export", cur="$" if c.kind == "export" else "ج.م",
                          status=("مدين عليه" if net > 0 else ("دائن له" if net < 0 else "مسدّد"))))
-    rows.sort(key=lambda r: -r["net"])
-    tot_debit = r2(sum(r["debit"] for r in rows)); tot_credit = r2(sum(r["credit"] for r in rows))
-    return rows, dict(debit=tot_debit, credit=tot_credit, net=r2(tot_debit - tot_credit),
+    rows.sort(key=lambda r: (r["usd"], -r["net"]))
+    egp = [r for r in rows if not r["usd"]]; usd = [r for r in rows if r["usd"]]          # الدولار مابيتجمعش على الجنيه
+    tot_debit = r2(sum(r["debit"] for r in egp)); tot_credit = r2(sum(r["credit"] for r in egp))
+    return rows, dict(debit=tot_debit, credit=tot_credit, net=r2(tot_debit - tot_credit), usd_debit=r2(sum(r["debit"] for r in usd)), usd_credit=r2(sum(r["credit"] for r in usd)), usd_net=r2(sum(r["net"] for r in usd)), usd_count=len(usd),
                       count=len(rows), active=sum(1 for r in rows if r["net"] != 0))
 
 

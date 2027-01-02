@@ -26,7 +26,9 @@ def add_payment(customer_id, amount, user_name="", date=None, method="نقدي",
                     currency="USD" if c.kind == "export" else "EGP", method=method, ref=(ref or "").strip(), bank=(bank or "").strip(),
                     due_date=due_date, notes=(notes or "").strip(), created_by=user_name,
                     check_state="تحت التحصيل" if method == "شيك" else "")
-        s.add(p); s.commit(); return p.number
+        s.add(p); s.commit(); no = p.number; nm = c.name; cur = "$" if p.currency == "USD" else "ج.م"
+    from .finance import _audit
+    _audit("تحصيل من عميل", no, f"{nm} — {amount:,.2f} {cur} — {method}", user_name); return no
 
 
 def cancel_payment(payment_id, reason, user_name=""):
@@ -34,8 +36,9 @@ def cancel_payment(payment_id, reason, user_name=""):
     with db.session() as s:
         p = s.get(Payment, payment_id)
         if not p or p.status == "ملغي": raise ValueError("الإيصال ملغي بالفعل")
-        p.status = "ملغي"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:200]; s.commit()
-        return p.number
+        p.status = "ملغي"; p.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%d/%m/%Y %H:%M}"[:200]; s.commit(); no = p.number
+    from .finance import _audit
+    _audit("إلغاء إيصال", no, reason.strip(), user_name); return no
 
 
 def paid_total(customer_id, until=None) -> float:

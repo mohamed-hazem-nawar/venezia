@@ -95,7 +95,8 @@ def add_purchase(supplier_id, lines, user_name="", date=None, warehouse_id=None,
     with db.session() as s:
         sup = s.get(Supplier, supplier_id)
         if not sup: raise ValueError("اختار المورد")
-        wh = warehouse_id or s.scalar(select(Warehouse.id).order_by(Warehouse.id))
+        wk = {"خام": "raw", "قطع غيار": "spare", "زيوت": "oils", "تعبئة": "packaging"}.get(kind)            # كان أي شراء بيتكتب عليه «مخزن الإنتاج التام»
+        wh = warehouse_id or (wk and s.scalar(select(Warehouse.id).where(Warehouse.kind == wk).order_by(Warehouse.id))) or s.scalar(select(Warehouse.id).order_by(Warehouse.id))
         p = Purchase(number=number or _next(s, Purchase, "PU", "pu_next"), date=date or dt.date.today(), supplier_id=supplier_id,
                      warehouse_id=wh, ref=(ref or "").strip(), notes=(notes or "").strip(), created_by=user_name,
                      kind=kind, deal_type=deal_type, supplier_tax=sup.tax_id or "", vat_rate=r2(vat_rate), wht_rate=r2(wht_rate))
@@ -189,7 +190,9 @@ def pay_supplier(supplier_id, amount, user_name="", date=None, method="نقدي"
         if not s.get(Supplier, supplier_id): raise ValueError("اختار المورد")
         y = SupplierPayment(number=number or _next(s, SupplierPayment, "SP", "sp_next"), date=date or dt.date.today(),
                             supplier_id=supplier_id, amount=amount, method=method, ref=(ref or "").strip(), notes=(notes or "").strip(), created_by=user_name)
-        s.add(y); s.commit(); return y.number
+        s.add(y); s.commit(); no = y.number; nm = s.get(Supplier, supplier_id).name
+    from .finance import _audit
+    _audit("دفعة لمورد", no, f"{nm} — {amount:,.2f} — {method}", user_name); return no
 
 
 def cancel_supplier_payment(payment_id, reason, user_name=""):

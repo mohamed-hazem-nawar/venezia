@@ -52,7 +52,9 @@ def banner(title, subtitle="", buttons=(), color=None):
         s = QLabel(subtitle); s.setStyleSheet("color:#CBD5E1;background:transparent"); s.setWordWrap(True); s.setMinimumWidth(180); v.addWidget(s)
     h.addLayout(v, 1)
     for b in buttons:
-        if b is not None: b.setMinimumHeight(36); h.addWidget(b)
+        if b is None: continue
+        if b.objectName() == "green" and QColor(color or theme.NAVY).green() > 1.25 * max(QColor(color or theme.NAVY).red(), 1) and QColor(color or theme.NAVY).green() >= QColor(color or theme.NAVY).blue(): b.setObjectName(""); theme.style_button(b)      # أخضر على أخضر مابيبانش
+        b.setMinimumHeight(36); h.addWidget(b)
     f._box = (h, v); return f
 
 
@@ -584,6 +586,7 @@ def fill(t, rows, cols, id_key="id"):
         for c, (key, kind) in enumerate(cols):
             v = key(row) if callable(key) else row.get(key)
             if kind == "s": it = status_cell(v or "")
+            elif kind == "m?": it = cell("—" if v is None else f"{v:,.2f}")          # مش معروف ≠ صفر
             elif kind == "m": it = cell(f"{v or 0:,.2f}")
             elif kind == "n": it = cell(f"{v or 0:,.3f}".rstrip("0").rstrip(".") if v else "0")      # 1.625 كانت بتبان 1.62
             elif kind == "d": it = cell(f"{v:%d/%m/%Y}" if v else "")

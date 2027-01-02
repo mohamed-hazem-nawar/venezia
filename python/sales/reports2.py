@@ -88,7 +88,7 @@ def run(name, d1, d2, warehouse_id=None, code=""):
         if name == NAMES[4]:
             q = (code or "").strip()
             if not q: raise ValueError("اكتب كود العميل أو اسمه أو رقمه الضريبي في الخانة اللي جنب «عرض التقرير»")
-            c = s.scalar(select(Customer).where(or_(Customer.old_code == q, Customer.tax_id == q, Customer.name == q)))
+            c = s.get(Customer, int(q[1:])) if q[:1] == "#" and q[1:].isdigit() else s.scalar(select(Customer).where(or_(Customer.old_code == q, Customer.tax_id == q, Customer.name == q)))
             if not c:
                 cs = list(s.scalars(select(Customer).where(db.hit(q, Customer.name)).limit(5)))
                 if len(cs) != 1: raise ValueError("مالقيتش العميل" if not cs else "فيه أكتر من عميل بالاسم ده: " + "، ".join(x.name for x in cs))

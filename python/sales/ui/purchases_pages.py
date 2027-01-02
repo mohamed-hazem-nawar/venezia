@@ -52,6 +52,8 @@ class SupplierDialog(QDialog):
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("💾 حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
 
     def save(self):
+        t = "".join(c for c in self.tax.text() if c.isdigit())
+        if self.tax.text().strip() and len(t) != 9: self.err.setText("الرقم الضريبي لازم يبقى 9 أرقام (أو سيبه فاضي)"); return
         try:
             sup.save_supplier(dict(name=self.name.text(), tax_id=self.tax.text(), reg_no=self.reg.text(), category=self.cat.currentText(),
                                    activity=self.act.text(), contact=self.contact.text(), phone=self.phone.text(),
@@ -80,7 +82,7 @@ class SuppliersRegisterPage(QWidget):
         self.cat = cw.combo(["الكل"] + sup.CATEGORIES, first=None); self.cat.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1); b.addWidget(QLabel("التصنيف")); b.addWidget(self.cat)
         b.addWidget(theme.btn("🔎 تصفية", "primary", self.reload))
-        b.addWidget(theme.btn("✏️ تعديل", "", self.edit))
+        b.addWidget(theme.btn("💵 دفعة لمورد", "green", self.pay))
         b.addWidget(theme.btn("📋 نموذج", "", self.template))
         b.addWidget(theme.btn("استيراد Excel", "excel", self.imp))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل_الموردين")))
@@ -139,7 +141,41 @@ class SuppliersRegisterPage(QWidget):
         if not r: theme.info(self, "اختار مورد الأول."); return
         if SupplierDialog(self, r).exec(): self.reload()
 
+    def rec_edit(self, rid):
+        r = next((x for x in self.rows if x["id"] == rid), None)
+        if r and SupplierDialog(self, r).exec(): self.reload()
+
+    def pay(self):
+        r = self._sel()
+        if not r: theme.info(self, "اختار مورد الأول."); return
+        d = SupplierPayDialog(self.user, r, self)
+        if d.exec(): self.reload(); theme.info(self, f"اتسجّلت الدفعة {d.number} ✓", "تم")
+
     def refresh(self): self.reload()
+
+
+class SupplierPayDialog(QDialog):
+    """دفعة لمورد: بتقلّل اللي علينا ليه، والنقدي بينزل من الخزنة."""
+    def __init__(self, user, row, parent=None):
+        super().__init__(parent); self.user, self.row = user, row; self.number = ""; self.setWindowTitle("دفعة لمورد"); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(520)
+        v = QVBoxLayout(self); v.addWidget(theme.h2(f"دفعة لمورد: {row['name']}")); f = QFormLayout(); b = QLabel(f"{row['balance']:,.2f} ج.م"); b.setStyleSheet("font-weight:bold;color:#B45309"); f.addRow("الرصيد علينا", b)
+        self.amount = QDoubleSpinBox(); self.amount.setRange(0, 1e12); self.amount.setDecimals(2); self.amount.setGroupSeparatorShown(True); f.addRow("المبلغ *", self.amount)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy"); f.addRow("التاريخ", self.date)
+        self.method = QComboBox(); self.method.addItems(["نقدي", "بنك", "شيك"]); f.addRow("طريقة الدفع", self.method); self.ref = QLineEdit(); self.ref.setPlaceholderText("رقم الشيك / التحويل"); f.addRow("مرجع", self.ref); self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes); v.addLayout(f)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:bold"); v.addWidget(self.err)
+        h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("إلغاء", "", self.reject)); h.addWidget(theme.btn("💾 حفظ الدفعة", "primary", self.save)); v.addLayout(h)
+
+    def save(self):
+        from .. import finance as fin
+        a = self.amount.value(); m = self.method.currentText(); w = []
+        if a <= 0: self.err.setText("اكتب المبلغ"); return
+        if m == "شيك" and not self.ref.text().strip(): self.err.setText("اكتب رقم الشيك"); return
+        if a > (self.row["balance"] or 0) + .005: w.append(f"⚠ المبلغ أكبر من الرصيد اللي علينا ({self.row['balance']:,.2f}) — الزيادة هتبقى مقدّم عند المورد.")
+        if m == "نقدي": w += [x for x in [fin.cash_short(a)] if x]
+        if w and not theme.ask(self, "\n\n".join(w) + "\n\nتكمّل؟"): return
+        try: self.number = sup.pay_supplier(self.row["id"], a, self.user.username, self.date.date().toPython(), m, self.ref.text(), self.notes.text())
+        except ValueError as e: self.err.setText(str(e)); return
+        self.accept()
 
 
 class SuppliersAccountsPage(SuppliersRegisterPage):
@@ -266,7 +302,7 @@ class PurchaseInvoiceDialog(QDialog):
     def recalc(self, *_):
         if not hasattr(self, "wht"): return                 # لسه بيتبني
         before = sum((ln["qty"] or (1 if (not ln["code"] or ln["code"] == "0") else 0)) * ln["unit_cost"] for ln in self._lines())
-        vat = round(before * self.vat.value() / 100, 2); wht = round(before * self.wht.value() / 100, 2); net = round(before + vat - wht, 2)
+        before = sv.r2(before); vat = sv.r2(before * self.vat.value() / 100); wht = sv.r2(before * self.wht.value() / 100); net = sv.r2(before + vat - wht)          # نفس تقريب الحفظ
         self.sum.setText(f"قبل الضريبة {before:,.2f}  +  ض.ق.م {vat:,.2f}  −  خصم {wht:,.2f}  =  صافي {net:,.2f} ج.م")
         self.tf.setText("التفقيط: " + tafqeet(net, "EGP"))
 
@@ -351,19 +387,9 @@ class PurchaseJournalPage(QWidget):
         if not (0 <= r < len(self.rows)): theme.info(self, "اختار فاتورة الأول."); return
         p = self.rows[r]
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel
-        d = QDialog(self); d.setWindowTitle(f"معاينة إذن الإضافة {p['number']}"); d.setLayoutDirection(Qt.RightToLeft)
-        d.setMinimumWidth(560); lay = QVBoxLayout(d)
-        rows = [("رقم الإذن", p["number"]), ("رقم فاتورة المورد", p["ref"] or "—"), ("التاريخ", cw.dmy(p["date"])),
-                ("المورد", p["supplier"]), ("الرقم الضريبي", p["supplier_tax"] or "—"), ("طبيعة التعامل", p["deal_type"] or "—"),
-                ("المبلغ قبل الضريبة", f"{p['before_tax']:,.2f}"), (f"ض.ق.م {p['vat_rate']:,.0f}%", f"{p['vat']:,.2f}"),
-                (f"الخصم أ.ت.ص {p['wht_rate']:,.0f}% (نموذج 41)", f"{p['wht']:,.2f}"), ("صافي المستحق", f"{p['total']:,.2f}"),
-                ("عدد الأصناف", str(p["items"])), ("الحالة", p["status"]), ("ملاحظات", p["notes"] or "—"), ("سجّلها", p["by"] or "—")]
-        if p["status"] == "ملغاة" and p.get("cancel"):
-            rows.append(("سبب الإلغاء", p["cancel"]))
-        tt_ = cw.table(["البيان", "القيمة"], (240, 280))
-        cw.fill(tt_, [dict(k=k, v=v) for k, v in rows], [("k", "b"), ("v", "")])
-        lay.addWidget(QLabel(f"<b>إذن إضافة {p['number']} — {p['supplier']}</b>")); lay.addWidget(tt_)
-        d.resize(600, 520); d.exec()
+        from .record_ui import RecordView
+        from .. import records
+        RecordView(records.info("purchases", p["id"]), self).exec()          # بالأصناف والطباعة — المعاينة القديمة كانت من غير أصناف
 
     def cancel(self):
         r = self.t.currentRow()
@@ -482,7 +508,7 @@ class Form41Page(QWidget):
         body = "".join(
             f"<tr><td style='{C};text-align:center'>{r['n']}</td><td style='{C};text-align:center'>{r['tax_no']}</td>"
             f"<td style='{C}'>{r['supplier']}</td><td style='{C};text-align:center'>{r['invoice']}</td>"
-            f"<td style='{C};text-align:center'>{r['date']}</td><td style='{C}'>{r['deal_type']}</td>"
+            f"<td style='{C};text-align:center'>{cw.dmy(r['date'])}</td><td style='{C}'>{r['deal_type']}</td>"
             f"<td style='{C};text-align:left'>{r['base']:,.2f}</td><td style='{C};text-align:center'>{r['rate']:g}%</td>"
             f"<td style='{C};text-align:left'>{r['tax']:,.2f}</td></tr>" for r in self.rep["rows"])
         html = f"""<html dir="rtl"><body style="font-family:Tahoma;font-size:10.5pt;color:#111">

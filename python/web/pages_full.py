@@ -378,11 +378,12 @@ def cost_profit(a):
     rows_src = sv.item_cost_profit(q)
     headers = ["الكود", "الاسم", "المقاس", "الفرز", "التكلفة/م", "السعر/م", "ربح/م", "الهامش %",
                "الرصيد (م²)", "قيمة بالتكلفة", "قيمة بالبيع", "الربح المتوقع"]
-    rows = [_tbl([r["code"], r["name"], r["size"], r["sorting"], f"{r['cost']:,.2f}", f"{r['price']:,.2f}",
-                  f"{r['profit']:,.2f}", f"{r['margin']:,.1f}", f"{r['qty']:,.2f}", f"{r['stock_cost']:,.2f}",
-                  f"{r['stock_sale']:,.2f}", f"{r['stock_profit']:,.2f}"]) for r in rows_src]
-    tc = sum(r["stock_cost"] for r in rows_src); ts = sum(r["stock_sale"] for r in rows_src)
-    tp = sum(r["stock_profit"] for r in rows_src); mg = (tp / ts * 100) if ts else 0
+    F = lambda v, d=2: "—" if v is None else f"{v:,.{d}f}"                  # من غير تكلفة مفيش ربح يتحسب
+    rows = [_tbl([r["code"], r["name"], r["size"], r["sorting"], F(r["cost"]), F(r["price"]), F(r["profit"]), F(r["margin"], 1), F(r["qty"]), F(r["stock_cost"]),
+                  F(r["stock_sale"]), F(r["stock_profit"])]) for r in rows_src]
+    kn = [r for r in rows_src if r["cost"] is not None]; ks = sum(r["stock_sale"] for r in kn)
+    tc = sum(r["stock_cost"] for r in kn); ts = sum(r["stock_sale"] for r in rows_src)
+    tp = sum(r["stock_profit"] for r in kn); mg = (tp / ks * 100) if ks else 0
     return dict(heading="تكلفة وربحية الأصناف", hdr_class="#D97706",
                 subtitle="لكل صنف: التكلفة والسعر وهامش الربح، والرصيد الحالي وقيمته بالتكلفة والبيع.",
                 kpis=[(f"{len(rows_src):,}", "عدد الأصناف", "#7C3AED"), (f"{tc:,.0f}", "قيمة المخزون بالتكلفة", "#DC2626"),

@@ -2,6 +2,7 @@
 Master (رقم السند + تاريخ + اسم المستفيد) + Details (بنود: البيان | المبلغ | بيان الاستقطاعات |
 قيمة الاستقطاع | التوجيه المحاسبي رئيسي/فرعي | الصافي) + إجماليات + تفقيط + طباعة مطابقة + قائمة أذون."""
 import datetime as dt
+from html import escape as _h
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QComboBox, QDoubleSpinBox,
                                QLineEdit, QDateEdit, QLabel, QTableWidget, QTableWidgetItem, QHeaderView,
@@ -31,9 +32,10 @@ class VoucherGrid(QTableWidget):
             for m in fin.account_tree(): self._map[m["name"]] = [x["name"] for x in m.get("subs", [])]
         except Exception: self._map = {}
         hh = self.horizontalHeader()
-        for i, mode in enumerate([QHeaderView.Stretch, QHeaderView.ResizeToContents, QHeaderView.Stretch,
-                                  QHeaderView.ResizeToContents, QHeaderView.ResizeToContents, QHeaderView.ResizeToContents, QHeaderView.ResizeToContents]):
-            hh.setSectionResizeMode(i, mode)
+        for i, w in enumerate((0, 125, 0, 115, 175, 145, 100)):      # البيان كان بيتزنق والأرقام واخدة المكان كله
+            hh.setSectionResizeMode(i, QHeaderView.Interactive if w else QHeaderView.Stretch)
+            if w: self.setColumnWidth(i, w)
+        self.verticalHeader().setDefaultSectionSize(42); self._user_sized = True        # الأعمدة مقاسها ثابت هنا
 
     def _combo(self, items, cur=""):
         c = QComboBox(); c.setEditable(True); c.setInsertPolicy(QComboBox.NoInsert); c.addItem("")
@@ -53,14 +55,15 @@ class VoucherGrid(QTableWidget):
         self.setCellWidget(r, 3, self._spin(est))
         cm = self._combo(list(self._map.keys()), main); self.setCellWidget(r, 4, cm)
         cs = self._combo(self._map.get(main, []), sub); self.setCellWidget(r, 5, cs)
-        cm.currentTextChanged.connect(lambda t, row=r: self._refill_sub(row, t))
+        cm.currentTextChanged.connect(lambda t, w=cm: self._refill_sub(next((i for i in range(self.rowCount()) if self.cellWidget(i, 4) is w), -1), t))      # بعد حذف بند أرقام الصفوف بتتغيّر
         net = QTableWidgetItem(f"{amount - est:,.2f}"); net.setFlags(Qt.ItemIsEnabled); self.setItem(r, 6, net)
         self._recalc()
 
     def _refill_sub(self, row, main):
         cs = self.cellWidget(row, 5)
         if not cs: return
-        cur = cs.currentText(); cs.blockSignals(True); cs.clear(); cs.addItem("")
+        cur = cs.currentText(); cs.blockSignals(True)
+        if main.strip() in self._map and cur.strip() not in self._map[main.strip()]: cur = ""; cs.clear(); cs.addItem("")
         for s in self._map.get(main.strip(), []): cs.addItem(s)
         cs.setCurrentText(cur); cs.blockSignals(False)
 
@@ -99,7 +102,7 @@ def print_voucher(parent, number):
         if not getattr(e, "approved", False):
             if parent is not None: theme.warn(parent, "السند لسه مش معتمد — لازم يتعمد الأول قبل الطباعة والصرف من الخزنة.")
             return
-        eid, edate, by = e.id, e.date, e.created_by
+        eid, edate, by, appr = e.id, e.date, e.created_by, getattr(e, "approved_by", "") or e.created_by
         payee = e.notes or e.category
     lines = fin.routing_for("expense", eid)
     company = sv.get_setting("company_name_ar") or "شركة سيراميكا فينيسيا (ش.م.م)"
@@ -109,11 +112,11 @@ def print_voucher(parent, number):
     body = ""
     for l in lines:
         toj = (l["main"] + (f" ← {l['sub']}" if l["sub"] else "")) if l["main"] else ""
-        body += (f"<tr><td style='padding:5px;border:1px solid #333'>{l['notes']}</td>"
-                 f"<td style='padding:5px;border:1px solid #333;text-align:center'>{l['amount']:,.0f}</td>"
-                 f"<td style='padding:5px;border:1px solid #333'>{l.get('est_bayan','')}</td>"
-                 f"<td style='padding:5px;border:1px solid #333;text-align:center'>{l['discount']:,.0f}</td>"
-                 f"<td style='padding:5px;border:1px solid #333'>{toj}</td>"
+        body += (f"<tr><td style='padding:5px;border:1px solid #333'>{_h(l['notes'])}</td>"
+                 f"<td style='padding:5px;border:1px solid #333;text-align:center'>{l['amount']:,.2f}</td>"
+                 f"<td style='padding:5px;border:1px solid #333'>{_h(l.get('est_bayan',''))}</td>"
+                 f"<td style='padding:5px;border:1px solid #333;text-align:center'>{l['discount']:,.2f}</td>"
+                 f"<td style='padding:5px;border:1px solid #333'>{_h(toj)}</td>"
                  f"<td style='padding:5px;border:1px solid #333;width:90px'>............</td></tr>")
     html = f"""<html dir="rtl"><body style="font-family:Tahoma;font-size:11pt;color:#111">
 <table width="100%" style="border:2px solid #111;border-collapse:collapse"><tr>
@@ -123,7 +126,7 @@ def print_voucher(parent, number):
   <td style="padding:10px;text-align:center"><h2 style="margin:0">إذن صرف نقدية</h2>
     <div style="font-size:15pt;letter-spacing:2px">{number}</div></td>
   <td style="padding:10px;width:30%;border-right:1px solid #111">
-    بتاريخ: {edate:%d/%m/%Y}<br><br><b>اسم المستفيد:</b> {payee}</td>
+    بتاريخ: {edate:%d/%m/%Y}<br><br><b>اسم المستفيد:</b> {_h(payee)}</td>
 </tr></table>
 <table dir="rtl" width="100%" style="border-collapse:collapse;margin-top:10px">
 <tr style="background:#EEE">
@@ -132,16 +135,16 @@ def print_voucher(parent, number):
   <th style="padding:6px;border:1px solid #333">التوجيه المحاسبي</th><th style="padding:6px;border:1px solid #333">التوقيع</th></tr>
 {body}</table>
 <table width="100%" style="margin-top:10px"><tr><td style="width:55%"></td><td>
-  <table width="100%"><tr><td><b>اجمالي المبلغ المستحق</b></td><td style="text-align:left">{total:,.0f}</td></tr>
-  <tr><td><b>اجمالي الاستقطاعات</b></td><td style="text-align:left">{est:,.0f}</td></tr>
-  <tr><td><b>صافي المبلغ المستحق</b></td><td style="text-align:left;font-weight:bold">{net:,.0f}</td></tr></table>
+  <table width="100%"><tr><td><b>اجمالي المبلغ المستحق</b></td><td style="text-align:left">{total:,.2f}</td></tr>
+  <tr><td><b>اجمالي الاستقطاعات</b></td><td style="text-align:left">{est:,.2f}</td></tr>
+  <tr><td><b>صافي المبلغ المستحق</b></td><td style="text-align:left;font-weight:bold">{net:,.2f}</td></tr></table>
 </td></tr></table>
 <p style="text-align:center;border-top:1px dashed #333;border-bottom:1px dashed #333;padding:6px;margin-top:10px">
   # {tafqeet(net, 'EGP')} #</p>
 <table width="100%" style="margin-top:22px;text-align:center"><tr>
-  <td>الإدارة<br><br>{by or '............'}</td>
+  <td>اعتمده<br><br>{appr or '............'}</td>
   <td>توقيع المستلم<br><br>............</td>
-  <td>طباعة الاذن بواسطة<br><br>{by or '............'}<br>{edate:%d/%m/%Y}</td></tr></table>
+  <td>حرّره<br><br>{by or '............'}<br>{edate:%d/%m/%Y}</td></tr></table>
 </body></html>"""
     tt.print_html(parent, f"إذن صرف {number}", html, landscape=False)
 
@@ -160,7 +163,7 @@ class DeletedVouchersDialog(QDialog):
     def reload(self):
         self.rows = [r for r in fin.expenses_list(include_deleted=True) if r.get("deleted")]
         cw.fill(self.t, self.rows, [("number", "b"), ("date", "d"), (lambda r: r.get("notes") or r["category"], "r"),
-                                    ("amount", "m"), ("by", ""), (lambda r: "", "")], id_key="id")
+                                    ("amount", "m"), ("deleted_by", ""), ("delete_reason", "r")], id_key="id")
 
     def _restore(self):
         rid = cw.current_id(self.t); r = next((x for x in self.rows if x["id"] == rid), None)
@@ -239,7 +242,9 @@ class CashOutPage(QWidget):
         if not lines: theme.warn(self, "أضف بند واحد على الأقل بمبلغ"); return
         net = round(sum(l["net"] for l in lines), 2)
         if net <= 0: theme.warn(self, "صافي السند لازم يكون أكبر من صفر"); return
-        if not theme.ask(self, f"حفظ سند صرف لـ «{payee}» بصافي {net:,.2f}؟"): return
+        if any(l["net"] < 0 for l in lines): theme.warn(self, "فيه بند الاستقطاع بتاعه أكبر من مبلغه"); return
+        bare = sum(1 for l in lines if not l["main"])
+        if not theme.ask(self, f"حفظ سند صرف لـ «{payee}» بصافي {net:,.2f}؟" + (f"\n\n⚠ {bare} بند من غير حساب — هيستنى في «توجيهات صادر الصندوق»." if bare else "")): return
         main0 = next((l["main"] for l in lines if l["main"]), "")
         try:
             num = fin.add_expense(category=payee, amount=net, user_name=self.user.username, date=self.date.date().toPython(),
@@ -277,6 +282,7 @@ class CashOutPage(QWidget):
 
     def _print_and_count(self, r):
         print_voucher(self, r["number"])
+        if not r.get("approved"): return
         try: fin.expense_mark_printed(r["id"])
         except Exception: pass
         self.reload()
