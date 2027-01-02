@@ -1013,6 +1013,14 @@ def save_shipping(did, data: dict, user=""):
         d = s.get(Delivery, did)
         if not d: raise ValueError("الإذن مش موجود")
         if d.status in (D_INVOICED, D_CANCEL): raise ValueError("الشحنة خلصت (تم التصريح) — مينفعش تتعدل بياناتها")
+        wt = {}
+        for k, n in (("gross_weight", "الوزن القائم"), ("net_weight", "الوزن الصافي")):           # بيطلع في ورق الجمارك
+            v = str(data.get(k, getattr(d, k)) or "").strip().replace(",", "")
+            if not v: continue
+            try: wt[k] = float(v)
+            except ValueError: raise ValueError(f"{n} «{v}» مش رقم — اكتبه بالطن (مثلاً 74.000)")
+            if wt[k] <= 0: raise ValueError(f"{n} لازم يكون أكبر من صفر")
+        if len(wt) == 2 and wt["net_weight"] > wt["gross_weight"]: raise ValueError("الوزن الصافي أكبر من الوزن القائم")
         for k, _ in SHIP_FIELDS:
             if k in data: setattr(d, k, str(data[k] or "").strip())
         s.commit()

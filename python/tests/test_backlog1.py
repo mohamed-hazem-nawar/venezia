@@ -781,3 +781,28 @@ def test_exported_invoices_come_back_identical(tmp_path):
     wb = openpyxl.Workbook(); a = wb.active; a.append(sv.INVOICE_HEAD); a.append(h[0]); b = wb.create_sheet("البنود"); b.append(sv.LINE_HEAD); [b.append(x) for x in l]
     p = str(tmp_path / "x.xlsx"); wb.save(p); r = II.import_invoices(p, False, "local")
     assert r["new"] == 1 and not r["errors"] and f"{h[0][10]:,.2f}" in r["preview"][0][4], r
+
+
+def test_return_over_limit_is_shown_not_swallowed():
+    from sales import db, services as sv
+    from sales.models import Customer, Item
+    from sales.ui.returns_page import ReturnDialog
+    from types import SimpleNamespace as N
+    with db.session() as s: c = Customer(name="عميل المرتجع الكبير", kind=""); i = Item(code="RL1", name="صنف", sorting="أول", meters_per_box=1.44, price=100, active=True); s.add_all([c, i]); s.commit(); cid, iid, wid = c.id, i.id, sv.default_warehouse_id(s)
+    sv.add_stock_move(iid, wid, 288, 200, kind="وارد")
+    n = sv.save_invoice(dict(customer_id=cid, date=None, payment="آجل"), [dict(item_id=iid, code="RL1", boxes=100, qty=144, unit_price=100)], "x"); nid = n if isinstance(n, int) else n[0]; sv.set_status(nid, "نهائية", "x")
+    with db.session() as s: from sales.models import Invoice; num = s.get(Invoice, nid).number
+    d = ReturnDialog(N(username="x", is_admin=True, perms="", id=1), None, num); d.spins[0].setValue(200); assert d.spins[0].value() == 200 and "المتاح 144" in d.err.text()
+    d.notes.setText("كسر"); d.save("مسودة"); assert not hasattr(d, "ret_id")
+    d.spins[0].setValue(14.4); assert d.err.text() == "" and d.t.item(0, 8).text() == "10"; d.save("مسودة"); assert d.ret_id
+
+
+def test_shipping_weight_must_be_a_number(monkeypatch):
+    import pytest
+    from sales import cycle as cy, db
+    from sales.models import Delivery
+    from sqlalchemy import select
+    with db.session() as s: did = s.scalar(select(Delivery.id).where(Delivery.status.notin_([cy.D_INVOICED, cy.D_CANCEL])))
+    if not did: pytest.skip("مفيش إذن")
+    with pytest.raises(ValueError, match="مش رقم"): cy.save_shipping(did, {"gross_weight": "abc"})
+    with pytest.raises(ValueError, match="أكبر من الوزن"): cy.save_shipping(did, {"gross_weight": "10", "net_weight": "12"})

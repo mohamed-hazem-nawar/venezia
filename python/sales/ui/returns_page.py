@@ -21,8 +21,8 @@ class ReturnDialog(QDialog):
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         top.addWidget(QLabel("تاريخ المرتجع")); top.addWidget(self.date); v.addLayout(top)
         self.head = theme.hint("اكتب رقم الفاتورة ودوس «تحميل الفاتورة». المرتجع بياخد نفس أسعار وخصم الفاتورة الأصلية."); v.addWidget(self.head)
-        self.t = QTableWidget(0, 8)
-        self.t.setHorizontalHeaderLabels(["الكود", "الصنف", "المقاس", "الفرز", "المباع م2", "المتاح للمرتجع", "سعر المتر", "الكمية المرتجعة م2"])
+        self.t = QTableWidget(0, 9)
+        self.t.setHorizontalHeaderLabels(["الكود", "الصنف", "المقاس", "الفرز", "المباع م2", "المتاح للمرتجع", "سعر المتر", "الكمية المرتجعة م2", "كام كرتونة"])
         self.t.verticalHeader().setVisible(False); self.t.setSelectionMode(QAbstractItemView.NoSelection)
         self.t.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch); v.addWidget(self.t, 1)
         f = QFormLayout(); self.notes = QLineEdit(); self.notes.setPlaceholderText("سبب المرتجع (كسر، تغيير لون، ...)"); f.addRow("سبب المرتجع *", self.notes); v.addLayout(f)
@@ -51,7 +51,8 @@ class ReturnDialog(QDialog):
         for r, l in enumerate(ls):
             for c, val in enumerate((l["code"], l["description"], l["size"], l["sorting"], f"{l['sold']:g}", f"{l['left']:g}", f"{l['unit_price']:,.2f}")):
                 it = QTableWidgetItem(val); it.setFlags(Qt.ItemIsEnabled); self.t.setItem(r, c, it)
-            sp = QDoubleSpinBox(); sp.setRange(0, l["left"]); sp.setDecimals(3); sp.setKeyboardTracking(False); sp.setEnabled(l["left"] > 0)
+            sp = QDoubleSpinBox(); sp.setRange(0, 1e7); sp.setButtonSymbols(QDoubleSpinBox.NoButtons);          # الحد بيتراجع برسالة — الخانة كانت بتبلع الرقم (200 تبقى 20)
+            self.t.setItem(r, 8, QTableWidgetItem("")); sp.setDecimals(3); sp.setKeyboardTracking(False); sp.setEnabled(l["left"] > 0)
             sp.valueChanged.connect(self.recalc); self.t.setCellWidget(r, 7, sp); self.spins.append(sp)
         self.recalc()
 
@@ -64,12 +65,19 @@ class ReturnDialog(QDialog):
 
     def recalc(self, *_):
         if not self.info: return
+        over = [f"{l['code']}: كتبت {sp.value():g} والمتاح {l['left']:g}" for sp, l in zip(self.spins, self.info["lines"]) if sp.value() > l["left"] + 1e-6]
+        for sp, l in zip(self.spins, self.info["lines"]): sp.setStyleSheet("background:#FEE2E2" if sp.value() > l["left"] + 1e-6 else "")
+        for r, (sp, l) in enumerate(zip(self.spins, self.info["lines"])): self.t.item(r, 8).setText(f"{sv.r2(sp.value() * l['boxes_per_m']):g}" if sp.value() else ""); self.t.item(r, 8).setFlags(Qt.ItemIsEnabled)
+        self.err.setText("الكمية أكبر من المتاح للمرتجع — " + "، ".join(over) if over else ""); self.over = bool(over)
         calc = [sv.calc_line(sp.value(), l["unit_price"], l["discount_pct"], l["vat_rate"]) for sp, l in zip(self.spins, self.info["lines"])]
         t = sv.calc_totals(calc)
         self.total.setText(f"الصافي: {t['net']:,.2f}   الضريبة: {t['vat']:,.2f}   إجمالي المرتجع: {t['total']:,.2f} {self.cur}")
 
     def save(self, status):
         if not self.inv_id: self.err.setText("حمّل الفاتورة الأصلية الأول"); return
+        self.recalc()
+        if self.over: return
+        if not self.qtys(): self.err.setText("اكتب الكمية المرتجعة"); return
         if not self.notes.text().strip(): self.err.setText("اكتب سبب المرتجع"); self.notes.setFocus(); return
         if status == "نهائية" and not theme.ask(self, "تعتمد المرتجع؟ الكمية هترجع للمخزن ومش هتقدر تعدّله."): return
         try:

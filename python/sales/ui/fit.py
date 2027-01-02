@@ -206,6 +206,18 @@ def _in_table(w):
     return False
 
 
+_AR = {"ok": "تمام", "cancel": "إلغاء", "yes": "نعم", "no": "لا", "close": "إغلاق", "save": "حفظ", "apply": "تطبيق", "open": "فتح"}
+
+
+def _arabic(d):
+    """أزرار النوافذ الجاهزة (رسالة / سؤال / خانة واحدة) بالعربي ومن اليمين."""
+    if not isinstance(d, (QMessageBox, QInputDialog)): return
+    d.setLayoutDirection(Qt.RightToLeft)
+    for b in d.findChildren(QPushButton):
+        t = _AR.get(b.text().replace("&", "").strip().lower())
+        if t: b.setText(t)
+
+
 def enter(o):
     """Enter في أي نافذة (طلب المستخدم 1-1-2027): بينقل للخانة اللي بعدها، وفي آخر خانة بيحفظ.
     المستندات اللي فيها جدول أصناف: بينقل بس ومابيحفظش. خانات البحث والباركود ليها شغلها فبتتساب. True = اتعامل معاه."""
@@ -241,6 +253,7 @@ class _Watcher(QObject):
                 if not getattr(o, "_fit_on", False): _watch(o)
                 _later(o)
             elif isinstance(o, QDialog):
+                _arabic(o)
                 try: fit_dialog(o)
                 except Exception: pass
         elif k == QEvent.Type.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(o, (QLineEdit, QAbstractSpinBox, QComboBox)):
