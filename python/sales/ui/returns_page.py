@@ -2,7 +2,7 @@
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QTableWidget, QTableWidgetItem,
                                QAbstractItemView, QLabel, QDateEdit, QDoubleSpinBox, QHeaderView)
-from sqlalchemy import select
+from sqlalchemy import select, func
 from .. import db, services as sv
 from ..models import Invoice
 from . import theme
@@ -17,7 +17,7 @@ class ReturnDialog(QDialog):
         v = QVBoxLayout(self); v.addWidget(theme.title("مرتجع مبيعات جديد"))
         top = QHBoxLayout()
         self.num = QLineEdit(invoice_number); self.num.setPlaceholderText("رقم فاتورة المبيعات (مثلاً A-125)")
-        top.addWidget(QLabel("الفاتورة الأصلية")); top.addWidget(self.num, 1); top.addWidget(theme.btn("تحميل الفاتورة", "primary", self.load))
+        self.num.returnPressed.connect(self.load); top.addWidget(QLabel("الفاتورة الأصلية")); top.addWidget(self.num, 1); top.addWidget(theme.btn("تحميل الفاتورة", "primary", self.load))
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("dd/MM/yyyy")
         top.addWidget(QLabel("تاريخ المرتجع")); top.addWidget(self.date); v.addLayout(top)
         self.head = theme.hint("اكتب رقم الفاتورة ودوس «تحميل الفاتورة». المرتجع بياخد نفس أسعار وخصم الفاتورة الأصلية."); v.addWidget(self.head)
@@ -39,7 +39,7 @@ class ReturnDialog(QDialog):
     def load(self):
         num = self.num.text().strip()
         with db.session() as s:
-            v = s.scalar(select(Invoice).where(Invoice.number == num, Invoice.kind == "sale")); iid = v and v.id; self.cur = "$" if v and v.currency == "USD" else "ج.م"; my = sv.my_channels(self.user)
+            v = s.scalar(select(Invoice).where(func.upper(Invoice.number) == num.upper(), Invoice.kind == "sale")); iid = v and v.id; self.cur = "$" if v and v.currency == "USD" else "ج.م"; my = sv.my_channels(self.user)
             if v and my is not None and v.channel not in my: self.err.setText("الفاتورة دي مش تبع قسمك."); return
         if not iid: self.err.setText(f"مفيش فاتورة مبيعات رقم «{num}»"); return
         try: self.info = sv.returnable_lines(iid)
@@ -92,7 +92,7 @@ class ReturnsPage(InvoicesPage):
     def __init__(self, user):
         super().__init__(user)
         self.q.setPlaceholderText("بحث: رقم المرتجع / اسم العميل")
-        self.t.setHorizontalHeaderItem(0, QTableWidgetItem("رقم المرتجع"))
+        self.t._orig_headers[0] = "رقم المرتجع"; self.t.setHorizontalHeaderItem(0, QTableWidgetItem("رقم المرتجع"))
         for b in self.findChildren(type(theme.btn(""))):
             t = b.text()
             if t in ("استيراد فواتير Excel", "نموذج ملف الاستيراد"): b.hide()

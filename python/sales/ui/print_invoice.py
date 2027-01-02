@@ -56,7 +56,22 @@ def _mirror_rows(html: str) -> str:
             r.append(h[pos:m.end()]); r.append("".join(walk(c) for c in reversed(cs)) if cs else inner)
             pos = end
         r.append(h[pos:]); return "".join(r)
-    return html if html.startswith(_DONE) else _DONE + walk(html)          # مرة واحدة بس
+    return html if html.startswith(_DONE) else _DONE + bidi(walk(html))          # مرة واحدة بس
+
+
+def bidi(html: str) -> str:
+    """علامات اتجاه مخفية: المعاينة على ويندوز كانت بتلزق الرقم في الكلمة وبتنقل «:» للناحية التانية، والمقاس كان بيتقري بالعكس."""
+    import re
+    from .fit import ltr_sizes
+    A, L, G = "\u0600-\u06ff", "0-9A-Za-z", r"[\s:،.\-–—/()·%+]*"
+    def one(t):
+        t = re.sub(f"(?<=[{A}])({G})(?=[{L}])", "\\1\u200f", t); t = re.sub(f"(?<=[{L}%)])(\\s{G})(?=[{A}])", "\u200f\\1", t)
+        return ltr_sizes(re.sub(f"([{A}][\\s:]+)$", "\\1\u200f", t))
+    out, skip = [], False
+    for p in re.split(r"(<[^>]*>)", html):
+        if p.startswith("<"): skip = p[:6].lower() == "<style" or skip and p[:7].lower() != "</style"; out.append(p)
+        else: out.append(p if skip or not p.strip() else re.sub(r"&[a-zA-Z#0-9]+;|[^&]+|&", lambda m: m[0] if m[0].startswith("&") else one(m[0]), p))
+    return "".join(out)
 
 
 def _kind(kind, size=""):

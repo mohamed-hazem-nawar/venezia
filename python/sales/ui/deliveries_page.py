@@ -111,7 +111,9 @@ class DeliveryDialog(QDialog):
                 self.t.setItem(r, c, it)
         self._busy = False; self.t.itemChanged.connect(self.changed); v.addWidget(self.t, 1)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:600"); v.addWidget(self.err)
-        b = QHBoxLayout(); self.tot = theme.hint(""); b.addWidget(self.tot); b.addStretch()
+        b = QHBoxLayout(); self.tot = theme.hint(""); self.tot.setMinimumWidth(270); b.addWidget(self.tot); b.addStretch()
+        from PySide6.QtCore import QTimer
+        if self.lines: QTimer.singleShot(250, self, lambda: self.t.scrollToItem(self.t.item(0, 13)))      # خانة «صرف دلوقتي» تبان على الشاشة الصغيرة
         b.addWidget(theme.btn("إلغاء", "", self.reject))
         ok = theme.btn("عمل إذن المخزن وإذن التسليم", "primary", self.save); ok.setMinimumHeight(44); b.addWidget(ok); v.addLayout(b)
         self.update_tot()
@@ -295,8 +297,10 @@ class SecurityPage(QWidget):
         if not ids: theme.info(self, "اختار إذن التسليم الأول"); return
         names = [self.t.item(r, 0).text() + "  (" + self.t.item(r, 4).text() + ")" for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids]
         from .. import qtyreq as qr
+        cc = next((c for c in range(self.t.columnCount()) if "العربية" in self.t.horizontalHeaderItem(c).text()), None)
+        nocar = [self.t.item(r, 0).text() for r in range(self.t.rowCount()) if cc is not None and self.t.item(r, 0).data(Qt.UserRole) in ids and not self.t.item(r, cc).text().strip(" —-")]
         ch = [f"{r['delivery']}: {r['code']} كانت {r['old']:g} وبقت {r['new']:g} كرتونة" for r in qr.of(ids)]          # الورقة القديمة مع السواق ممكن تبقى غلط
-        if not theme.ask(self, "تأكيد إن العربية مطابقة للورق وتخرج:\n\n" + "\n".join(names) + ("\n\n⚠ الكمية اتعدّلت بعد الصرف — عدّ الحمولة:\n" + "\n".join(ch) if ch else "")): return
+        if not theme.ask(self, "تأكيد إن العربية مطابقة للورق وتخرج:\n\n" + "\n".join(names) + ("\n\n⚠ من غير رقم عربية: " + "، ".join(nocar) if nocar else "") + ("\n\n⚠ الكمية اتعدّلت بعد الصرف — عدّ الحمولة:\n" + "\n".join(ch) if ch else "")): return
         exp = sum(1 for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids and self.t.item(r, 1).text() == "تصدير")
         n = cy.gate_exit(ids, self.user.username); self.q.clear(); self.reload()
         if len(ids) == 1 and cy.whatsapp_link(ids[0])[0]:

@@ -4,12 +4,76 @@
 - `install(app)` بيراقب البرنامج كله: أي جدول أعمدته تتظبط على قد كلامها وتتوزع بالتساوي على العرض،
   وأي نافذة أكبر من الشاشة بيطلع لها سكرول وأزرار الحفظ تفضل ظاهرة تحت.
 """
-from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, SIGNAL, SLOT
+import re
+from PySide6.QtCore import QObject, QEvent, QTimer, Qt, QSize, QLocale, QIdentityProxyModel, SIGNAL, SLOT
 from PySide6.QtWidgets import (QApplication, QScrollArea, QFrame, QWidget, QTableView, QHeaderView, QDialog, QVBoxLayout,
                                QHBoxLayout, QComboBox, QAbstractSpinBox, QDialogButtonBox, QPushButton, QMessageBox, QFileDialog,
-                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QAbstractItemView, QTableWidget)
+                               QInputDialog, QProgressDialog, QSlider, QLineEdit, QLabel, QAbstractItemView, QTableWidget,
+                               QStyledItemDelegate, QCompleter, QGridLayout, QCalendarWidget, QDateTimeEdit)
 
 MIN_COL, MAX_COL, SAMPLE = 64, 340, 60
+
+
+# ------------------------------------------------------------------ شكل الخانة في كل الجداول
+_SIZE = re.compile(r"(?<![\d.\u200e])(\d+(?:\.\d+)?\s?[×xX*]\s?\d+(?:\.\d+)?(?:\s?[×xX*]\s?\d+(?:\.\d+)?)?)")
+
+
+def ltr_sizes(s):
+    """«50×25» جوه جدول عربي كانت بتتقري «25×50» — بنثبّت اتجاه المقاس للعرض بس (البيانات زي ما هي)."""
+    return _SIZE.sub("\u200e\\1\u200e", s) if s and any(c in s for c in "×xX*") else s
+
+
+class CellDelegate(QStyledItemDelegate):
+    """كل الكلام في نص الخانة بالظبط، والمقاس بيتقري زي ما اتكتب."""
+    def initStyleOption(self, o, i):
+        super().initStyleOption(o, i); o.displayAlignment = Qt.AlignCenter; o.text = ltr_sizes(o.text)
+
+
+# ------------------------------------------------------------------ القوايم اللي بيتكتب فيها (عميل، مورد، حساب…)
+class _Fold(QIdentityProxyModel):
+    ROLE = Qt.UserRole + 77
+    def data(self, i, role=Qt.DisplayRole):
+        if role == self.ROLE:
+            from ..services import fold
+            return fold(super().data(i, Qt.DisplayRole))
+        return super().data(i, role)
+
+
+class _Completer(QCompleter):
+    """بيدوّر في أي حتة في الاسم ومن غير ما يفرّق بين ه/ة وي/ى والهمزات."""
+    def splitPath(self, p):
+        from ..services import fold
+        return [fold(p)]
+    def pathFromIndex(self, i): return str(i.data(Qt.DisplayRole) or "")
+
+
+def tame_combos(w):
+    """أطول اسم عميل كان بيفرض عرض النافذة كلها فتطلع برّه الشاشة — القايمة تتمدد مع المكان بس."""
+    for c in w.findChildren(QComboBox):
+        if c.minimumSizeHint().width() > 300: c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); c.setMinimumContentsLength(22)
+
+
+def side_width(n):
+    s = QApplication.primaryScreen(); return 250 if s is not None and s.availableGeometry().width() < 1200 else n
+
+
+def smart_combo(c):
+    """القايمة كانت بتكمّل الاسم غلط جوه الخانة، والسهم + Enter كان بيختار أول عميل في القايمة مش اللي مكتوب."""
+    if c.property("smart") or not c.isEditable() or c.lineEdit() is None: return
+    c.setProperty("smart", True)
+    m = _Fold(c); m.setSourceModel(c.model()); k = _Completer(c); k.setModel(m)
+    k.setCompletionRole(_Fold.ROLE); k.setFilterMode(Qt.MatchContains); k.setCaseSensitivity(Qt.CaseInsensitive)
+    k.setCompletionMode(QCompleter.PopupCompletion); k.setMaxVisibleItems(14); c.setCompleter(k)
+    def settle():
+        """المكتوب لازم يبقى هو المختار: نتيجة واحدة = بتتختار، غير كده مفيش اختيار (بدل ما يفضل العميل القديم)."""
+        if c.insertPolicy() != QComboBox.NoInsert: return
+        from ..services import fold
+        t = c.currentText(); i = c.currentIndex()
+        if i >= 0 and c.itemText(i) == t or k.popup().isVisible() or not any(c.itemData(x) is not None for x in range(min(c.count(), 3))): return
+        q = fold(t); hit = [x for x in range(c.count()) if q and fold(c.itemText(x)) == q] or [x for x in range(c.count()) if q and q in fold(c.itemText(x))]
+        if len(hit) == 1: c.setCurrentIndex(hit[0]); c.setEditText(c.itemText(hit[0]))
+        else: c.setCurrentIndex(-1); c.setEditText(t)
+    c.lineEdit().editingFinished.connect(settle); c._settle = settle
 
 
 # ------------------------------------------------------------------ الأعمدة
@@ -73,6 +137,7 @@ def _later(t):
 def _watch(t):
     """أول ما الجدول يظهر: نتابع بياناته وحجمه."""
     t._fit_on = True
+    if type(t.itemDelegate()) is QStyledItemDelegate: t.setItemDelegate(CellDelegate(t))
     t.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel); t.setWordWrap(False)
     def dragged(*_):
         if not getattr(t, "_fitting", False) and QApplication.mouseButtons() & Qt.LeftButton: t._user_sized = True
@@ -100,7 +165,7 @@ class PageScroll(QScrollArea):
 
     def grow(self):
         try:
-            wrap_rows(self.page, self.viewport().width()); grow_tables(self.page, self.viewport().height())
+            tame_combos(self.page); w = self.viewport().width(); wrap_rows(self.page, w); wrap_grids(self.page, w); grow_tables(self.page, self.viewport().height())
         except RuntimeError: pass
 
 
@@ -123,7 +188,7 @@ def wrap_rows(page, width):
         i = 0
         while i < v.count():
             h = v.itemAt(i).layout(); i += 1
-            if not isinstance(h, QHBoxLayout) or h.count() < 3: continue
+            if not isinstance(h, QHBoxLayout) or h.count() < 2: continue
             own = v.parentWidget(); lost = 0                    # الهوامش اللي بين الصفحة والصف ده
             while own is not None:
                 l = own.layout(); m = l.contentsMargins() if l else None
@@ -145,7 +210,37 @@ def wrap_rows(page, width):
                 if it.widget() is not None: nh.addWidget(it.widget(), st)
                 elif it.layout() is not None: nh.addLayout(it.layout(), st)
                 else: nh.addStretch(max(st, 1)) if it.expandingDirections() & Qt.Horizontal else nh.addSpacing(it.sizeHint().width())
-            nh.addStretch(1); v.insertLayout(i, nh)             # والصف الجديد نفسه بيتراجع في اللفة الجاية
+            if nh.count() > 1 or isinstance(nh.itemAt(0).widget(), QPushButton): nh.addStretch(1)
+            v.insertLayout(i, nh)             # والصف الجديد نفسه بيتراجع في اللفة الجاية
+
+
+def _room(own, page, width):
+    lost = 0
+    while own is not None:
+        l = own.layout(); m = l.contentsMargins() if l else None; lost += (m.left() + m.right()) if m else 0
+        if own is page: break
+        own = own.parentWidget()
+    return width - lost - 8
+
+
+def wrap_grids(page, width):
+    """صف فلاتر (العنوان فوق والخانة تحته) أعرض من الشاشة: بيتقسم على صفين — والكلام الطويل بينزل سطر."""
+    for g in page.findChildren(QGridLayout):
+        if g.rowCount() != 2 or g.columnCount() < 5 or getattr(g, "_cut", False): continue
+        n = g.columnCount(); cell = [(g.itemAtPosition(0, c), g.itemAtPosition(1, c)) for c in range(n)]
+        if any(a is None or b is None or not isinstance(a.widget(), QLabel) or b.widget() is None for a, b in cell): continue
+        room = _room(g.parentWidget(), page, width)
+        if g.minimumSize().width() <= room: continue
+        ws = [(a.widget(), b.widget()) for a, b in cell]; sp = max(g.horizontalSpacing(), 6); need = [max(x.minimumSizeHint().width(), x.minimumWidth(), y.minimumSizeHint().width(), y.minimumWidth()) + sp for x, y in ws]
+        per = n
+        while per > 2 and sum(max(need[c::per]) for c in range(per)) > room: per -= 1
+        per = max(per, 2)
+        for x, y in ws: g.removeWidget(x); g.removeWidget(y)
+        for c in range(n): g.setColumnStretch(c, 1 if c < per else 0)
+        for k, (x, y) in enumerate(ws): g.addWidget(x, k // per * 2, k % per); g.addWidget(y, k // per * 2 + 1, k % per)
+        g._cut = True; page._grids = getattr(page, "_grids", []) + [g]
+    for x in page.findChildren(QLabel):
+        if not x.wordWrap() and len(x.text()) > 40 and x.minimumSizeHint().width() > _room(x.parentWidget(), page, width): x.setWordWrap(True)
 
 
 def page(w): return PageScroll(w)
@@ -167,7 +262,7 @@ def fit_dialog(d):
     if getattr(d, "_fit_done", False) or isinstance(d, (QMessageBox, QFileDialog, QInputDialog, QProgressDialog)): return
     d._fit_done = True; lay = d.layout(); scr = d.screen() or QApplication.primaryScreen()
     if lay is None or scr is None or d.windowState() & Qt.WindowFullScreen: return
-    av = scr.availableGeometry(); mh, mw = av.height() - 44, av.width() - 16
+    av = scr.availableGeometry(); mh, mw = av.height() - 44, av.width() - 16; tame_combos(d)
     hint, mn = lay.sizeHint(), lay.totalMinimumSize()
     want = QSize(max(d.width(), min(hint.width(), mw)), max(d.height(), min(hint.height(), mh)))
     small = [t for t in d.findChildren(QTableView) if t.minimumHeight() < 220 and t.maximumHeight() == 16777215]
@@ -256,6 +351,13 @@ class _Watcher(QObject):
                 _arabic(o)
                 try: fit_dialog(o)
                 except Exception: pass
+            elif isinstance(o, QComboBox): smart_combo(o)
+            elif isinstance(o, QCalendarWidget): o.setLocale(QLocale("ar_AE"))       # شهور وأيام بالعربي بأرقام 1 2 3
+        elif k in (QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease) and isinstance(o, QLineEdit) and isinstance(o.parentWidget(), QAbstractSpinBox) \
+                and not isinstance(o.parentWidget(), QDateTimeEdit) and not o.isReadOnly():
+            if k == QEvent.Type.MouseButtonDblClick or getattr(o, "_fresh", False): o._fresh = False; QTimer.singleShot(0, o, o.selectAll)     # أول ضغطة = الرقم كله متعلّم، فالكتابة تستبدله
+        elif k == QEvent.Type.FocusIn and isinstance(o, QAbstractSpinBox) and not isinstance(o, QDateTimeEdit) and o.lineEdit() is not None:
+            o.lineEdit()._fresh = ev.reason() == Qt.MouseFocusReason
         elif k == QEvent.Type.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(o, (QLineEdit, QAbstractSpinBox, QComboBox)):
             return enter(o)
         elif k == QEvent.Type.Resize:
@@ -266,4 +368,5 @@ class _Watcher(QObject):
 
 
 def install(app):
+    QLocale.setDefault(QLocale("en_US"))                         # ويندوز العربي كان بيقلب الأرقام ٣٫٢٥ ويبلع العلامة العشرية وقت الكتابة
     app._fit = _Watcher(app); app.installEventFilter(app._fit)

@@ -80,10 +80,10 @@ class CustomersPage(QWidget):
         super().__init__(); self.user = user; v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
         from . import cycle_widgets as cw
         v.addWidget(cw.banner("الوكلاء محلي (العملاء)", "دليل الوكلاء والعملاء المحليين بالرقم الضريبي والمحافظة والتليفون (للواتساب)"))
-        bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / الكود القديم ..."); bar.addWidget(self.q, 1)
+        bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / التليفون / العنوان / الكود القديم ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:
-            bar.addWidget(theme.btn("＋ إضافة عميل / وكيل", "", self.new)); bar.addWidget(theme.btn("✎ تعديل", "", self.edit))
+            bar.addWidget(theme.btn("＋ إضافة عميل / وكيل", "", self.new))      # «تعديل» موجود في صف معاينة/تعديل/مسح
             if sv.can_credit(user): bar.addWidget(theme.btn("⚡ حد ائتمان جماعي", "", self.bulk_credit))
         v.addLayout(bar)
         self.k = cw.Kpis(4); v.addWidget(self.k)                 # عدّاد: إجمالي/نشطين/موقوفين/المعروض
@@ -105,7 +105,7 @@ class CustomersPage(QWidget):
             base = select(Customer).where(Customer.kind != "export")
             sel = base.order_by(Customer.name)
             if self.only.isChecked(): sel = sel.where(Customer.active == True)  # noqa
-            if q: sel = sel.where((db.hit(q, Customer.name)) | (db.hit(q, Customer.tax_id)) | (db.hit(q, Customer.governorate)) | (db.hit(q, Customer.nickname)) | (Customer.old_code == q))
+            if q: sel = sel.where((db.hit(q, Customer.name)) | (db.hit(q, Customer.tax_id)) | (db.hit(q, Customer.governorate)) | (db.hit(q, Customer.nickname)) | (db.hit(q, Customer.phone, Customer.address)) | (Customer.old_code == q))
             objs = list(s.scalars(sel.limit(2000)))
             total = s.query(Customer).filter(Customer.kind != "export").count()
             active = s.query(Customer).filter(Customer.kind != "export", Customer.active == True).count()  # noqa
@@ -163,6 +163,11 @@ class CustomersPage(QWidget):
                      "بيحط نفس حد الائتمان لكل العملاء، أو لمحافظة معيّنة.")
         if not r:
             return
+        gov = (r["governorate"] or "").strip()
+        if not str(r["limit"] or "").strip(): theme.warn(self, "اكتب حد الائتمان الجديد الأول (0 = مفيش حد)."); return
+        k = sv.bulk_customer_credit(gov, r["limit"], count_only=True)
+        if not k: theme.warn(self, f"مفيش عملاء في محافظة «{gov}»."); return
+        if not theme.ask(self, f"هيتغيّر حد الائتمان لـ {k:,} عميل " + (f"في «{gov}»" if gov else "(كل العملاء)") + f" ويبقى {float(r['limit']):,.2f} ج.م.\nمتأكد؟"): return
         try:
             n = sv.bulk_customer_credit(r["governorate"], float(r["limit"] or 0))
         except Exception as e:

@@ -668,7 +668,7 @@ def pricing_rows(kind="", size="", sorting="", q="", color="", spec="", limit=No
                      pricing_spec=i.pricing_spec, old=r2(i.price), new=r2(i.price), diff=0.0) for i in items]
 
 
-def set_item_price(item_id, new_price, user_name=""):
+def set_item_price(item_id, new_price, user_name="", method="تعديل مباشر"):
     """تعديل سعر صنف واحد مباشرة من شاشة العرض (بيتسجل في سجل الأسعار)."""
     batch = dt.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:4]
     np = r2(new_price)
@@ -678,7 +678,7 @@ def set_item_price(item_id, new_price, user_name=""):
         old = r2(it.price or 0)
         if abs(old - np) < 0.005: return False
         s.add(PriceLog(batch=batch, item_id=it.id, code=it.code, name=it.name, old_price=old,
-                       new_price=np, method="تعديل مباشر", user=user_name))
+                       new_price=np, method=method[:60], user=user_name))
         it.price = np; s.commit(); return True
 
 

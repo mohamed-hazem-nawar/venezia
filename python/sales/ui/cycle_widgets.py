@@ -230,7 +230,7 @@ def _decorate_headers(t):
         if col == act or base == "":
             hi.setText(base)                       # عمود الإجراءات: من غير علامة
         elif col == 0:
-            hi.setText("   " + (("🔽 " + base) if col in f else (base + " ▾")))   # مسافة لمربع التحديد + فلتر
+            hi.setText("\u00a0" * 7 + (("🔽 " + base) if col in f else (base + " ▾")))   # مسافة لمربع التحديد + فلتر
         elif col in f:
             hi.setText("🔽 " + base)               # مفلتر
         else:
@@ -261,8 +261,8 @@ class TablePicker(QDialog):
         self.q.returnPressed.connect(self.accept); self._rebuild(); self.q.setFocus()
 
     def _visible(self):
-        txt = self.q.text().strip()
-        return [(i, d) for i, d in self._rows if not txt or txt in d]
+        txt = sv.fold(self.q.text())
+        return [(i, d) for i, d in self._rows if not txt or txt in sv.fold(d)]
 
     def _rebuild(self, *_):
         vis = self._visible(); shown = vis[:self.CAP]
@@ -326,9 +326,9 @@ class PickFromList(QDialog):
         self._rebuild(); self.q.setFocus()
 
     def _rebuild(self, *_):
-        txt = self.q.text().strip(); self.lst.clear()
+        txt = sv.fold(self.q.text()); self.lst.clear()
         for t, d in self._items:
-            if not txt or txt in t:
+            if not txt or txt in sv.fold(t):
                 it = QListWidgetItem(t); it.setData(Qt.UserRole, d); self.lst.addItem(it)
             if self.lst.count() >= 1500: break
 
@@ -487,10 +487,14 @@ def view_tools(page, table, title, *extra_reset, export=True):
         check_all(table, table._all_checked); _decorate_headers(table)
     bar.addWidget(theme.btn("🔍 بحث (F2)", "blue", pick))
     bar.addWidget(theme.btn("☑ تحديد الكل", "", toggle_all))
-    bar.addWidget(clear_filters_btn(table, *extra_reset))
+    def search():                                               # خانة البحث بتتمسح مع الفلاتر في كل الشاشات
+        for n in ("q", "search"):
+            w = getattr(page, n, None)
+            if isinstance(w, QLineEdit) and w.text(): w.clear()
+    bar.addWidget(clear_filters_btn(table, search, *extra_reset))
     bar.addStretch()
     if export:
-        bar.addWidget(theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(page, table, title)))
+        page._vt_export = theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(page, table, title)); bar.addWidget(page._vt_export)
     try:
         _f2 = QShortcut(QKeySequence("F2"), page, activated=pick)
         _f2.setContext(Qt.WidgetWithChildrenShortcut)   # أولوية على بحث النافذة العام لما الفوكس جوه الصفحة — يمنع تعارض F2
@@ -700,12 +704,12 @@ class DateRange(QWidget):
     """من / إلى + «كل التواريخ»"""
     def __init__(self, days_back=0, all_dates=False, on_change=None):
         super().__init__(); self.setStyleSheet("background:transparent")
-        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
+        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(4)
         today = QDate.currentDate()
         self.d1 = QDateEdit(today.addDays(-days_back)); self.d2 = QDateEdit(today)
-        date_qss = ("QDateEdit{background:white;border:1px solid #CBD5E1;border-radius:8px;padding:5px 8px;color:#0F172A;min-width:122px;}"
+        date_qss = ("QDateEdit{background:white;border:1px solid #CBD5E1;border-radius:8px;padding:5px 6px;color:#0F172A;min-width:98px;}"
                     "QDateEdit:focus{border:1px solid #0D9488;}"
-                    "QDateEdit::drop-down{subcontrol-position:left center;width:22px;}"   # السهم الأصلي يفضل ظاهر عشان يفتح التقويم
+                    "QDateEdit::drop-down{subcontrol-position:left center;border:none;width:20px;}QDateEdit::down-arrow{image:url(" + theme.ARROW_SVG + ");width:13px;height:13px;}"
                     "QDateEdit:disabled{background:#F1F5F9;color:#94A3B8;}")
         cal_qss = ("QCalendarWidget QWidget{background:white;color:#0F172A;}"
                    "QCalendarWidget QAbstractItemView{background:white;color:#0F172A;selection-background-color:#0D9488;selection-color:white;}"

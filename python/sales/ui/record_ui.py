@@ -171,7 +171,7 @@ class Actions:
             return True
         if table == "items":
             from .items_page import ask_password
-            return not ask_password(p, self.user, f"{act} صنف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash")
+            return not ask_password(p, self.user, f"{act} صنف", pw_key="item_edit_pw_hash")
         if table == "customers" and callable(getattr(p, "_check_pw", None)): return not p._check_pw()
         return False
 
@@ -292,6 +292,8 @@ def _skip(t, page):
 
 def attach(page, screen, user):
     """بيتنادى أول ما الشاشة تتبني، وبعدها كل ما تتفتح (للتابات اللي بتتبني متأخر)."""
+    x = getattr(page, "_vt_export", None)                       # زرار التصدير كان متكرر مرتين في نفس الشاشة
+    if x is not None and any(b is not x and b.text().strip("⬇ ") == "تصدير Excel" for b in page.findChildren(type(x))): x.hide(); page._vt_export = None
     for t in page.findChildren(QTableView):
         if getattr(t, "_rec", None) is not None or _skip(t, page): continue
         cls, attr, own = _owner(t, page)

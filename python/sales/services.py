@@ -483,7 +483,7 @@ def customer_warn(cid, name, tax):
     return "\n".join(w[:5])
 
 
-def bulk_customer_credit(governorate, limit, user=""):
+def bulk_customer_credit(governorate, limit, user="", count_only=False):
     """تحديد حد ائتمان جماعي للعملاء المحليين. governorate فاضي = الكل. بيرجّع العدد."""
     from .models import Customer
     lim = _f(limit)
@@ -492,10 +492,9 @@ def bulk_customer_credit(governorate, limit, user=""):
     n = 0
     with db.session() as s:
         q = s.query(Customer).filter(Customer.kind != "export")
-        gov = (governorate or "").strip()
-        if gov:
-            q = q.filter(Customer.governorate == gov)
-        for c in q.all():
+        gov = fold(governorate); cs = [c for c in q.all() if not gov or fold(c.governorate) == gov]     # «اسيوط» = «أسيوط»
+        if count_only: return len(cs)
+        for c in cs:
             c.credit_limit = lim; n += 1
         s.commit()
     return n

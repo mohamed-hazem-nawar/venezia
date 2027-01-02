@@ -186,7 +186,7 @@ def _show(s, k, v):
     if k in _REF and v: return str(_REF[k](s, v) or v)
     if v is None: return ""
     if isinstance(v, bool): return "نعم" if v else "لا"
-    if isinstance(v, float): return f"{v:,.2f}"
+    if isinstance(v, float): return f"{v:,.3f}" if k in ("meters_per_box", "qty", "meters") and abs(v * 100 - round(v * 100)) > 1e-6 else f"{v:,.2f}"
     if isinstance(v, dt.datetime): return f"{v:%d/%m/%Y %H:%M}"
     if isinstance(v, dt.date): return f"{v:%d/%m/%Y}"
     return _CHANNEL.get(v, str(v)) if k in ("channel", "kind") else str(v)

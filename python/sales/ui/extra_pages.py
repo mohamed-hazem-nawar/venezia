@@ -170,12 +170,16 @@ class SmartPriceDialog(QDialog):
         self._refresh_sum()
 
     def _apply_uniform(self):
-        v = round(self.uni.value(), 2); self._set_all(lambda old: v)
+        v = round(self.uni.value(), 2)
+        if v <= 0: theme.warn(self, "اكتب السعر الموحّد الأول."); return
+        self._set_all(lambda old: v); self._how = (f"سعر موحّد {v:,.2f}", self._news())
 
     def _apply_method(self):
         m = self.method.currentData(); val = self.val.value()
         if val <= 0: theme.warn(self, "اكتب قيمة التعديل الأول."); return
-        self._set_all(lambda old: cy.new_price(old or 0, m, val))
+        self._set_all(lambda old: cy.new_price(old or 0, m, val)); self._how = (f"{cy.METHODS[m]} {val:g}", self._news())
+
+    def _news(self): return {row["id"]: self._parse(self.t.item(r, 3).text()) for r, row in enumerate(self._rows)}
 
     def _refresh_sum(self):
         changed = tot = 0
@@ -193,13 +197,16 @@ class SmartPriceDialog(QDialog):
                 self.changes[row["id"]] = np
         if not self.changes:
             theme.warn(self, "مفيش أي سعر اتغيّر."); return
+        bad = [row["code"] for row in self._rows if self.changes.get(row["id"], 1) <= 0]
+        if bad: theme.warn(self, "السعر ماينفعش يبقى صفر أو بالسالب: " + "، ".join(bad[:8])); return
         self.accept()
 
     def apply(self, user_name=""):
         """بيكتب التغييرات في قاعدة البيانات، كل صنف بيتسجّل في سجل الأسعار. بيرجّع عدد اللي اتغيّر."""
         n = 0
         for iid, np in self.changes.items():
-            if cy.set_item_price(iid, np, user_name): n += 1
+            how, news = getattr(self, "_how", ("", {}))
+            if cy.set_item_price(iid, np, user_name, how if how and news.get(iid) == np else "تعديل مباشر"): n += 1
         return n
 
 
@@ -501,7 +508,7 @@ class SalesStatementPage(QWidget):
         tt_ = r["totals"]
         self.k.set([(f"إجمالي اليوم (م²)", float(tt_["today_total"]), "#0D9488"),
                     ("مبيع أول اليوم (م²)", float(tt_["today"]["أول"]), "#1D4ED8"),
-                    ("ثان+تجاري+رابع اليوم (م²)", float(tt_["today_total"] - tt_["today"]["أول"]), "#7C3AED"),
+                    ("باقي الفروز اليوم (م²)", float(tt_["today_total"] - tt_["today"]["أول"]), "#7C3AED"),
                     (f"الإجمالي التراكمي (م²)", float(tt_["cum_total"]), theme.GREEN)])
 
 

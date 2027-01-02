@@ -489,11 +489,11 @@ class ItemsPage(QWidget):
         self.can_edit = sv.can(user, "items")
         if self.can_edit:
             bar.addWidget(theme.btn("＋ إضافة صنف جديد", "", self.new))
-            bar.addWidget(theme.btn("✎ تعديل الصنف", "", self.edit))
             bar.addWidget(theme.btn("🗑 حذف أصناف", "danger", self.delete_items))
         v.addLayout(bar)
         self.model = ItemsModel([], self.COLS, self.CF_ENTITY); self.model.show_ops = self.SHOW_OPS
         self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        for _s in (self.proxy.rowsInserted, self.proxy.rowsRemoved, self.proxy.modelReset, self.proxy.layoutChanged): _s.connect(self._count)
         if self.EDIT_PRICE_COL is not None:       # تعديل السعر (الدولار) مباشرة في دليل التصدير
             self.model.editable_cols = {self.EDIT_PRICE_COL}; self.model.can_edit = self.can_edit
             self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.SelectedClicked | QAbstractItemView.EditKeyPressed)
@@ -537,6 +537,9 @@ class ItemsPage(QWidget):
         """بينده من التنقّل — بيحمّل مرة واحدة بس (عشان مايعيدش تحميل آلاف الأصناف كل مرة = هنج)."""
         if not self._loaded: self.reload()
 
+    def _count(self, *_):
+        n, v = len(self.model.rows), self.proxy.rowCount(); self.count.setText(f"{n:,} صنف" if v == n else f"{v:,} من {n:,} صنف")
+
     def _clear_item_filters(self):
         """يمسح فلاتر أعمدة دليل الأصناف + البحث النصي ويرجّع كل الأصناف."""
         self.proxy.clear_cols(); self.q.clear(); self.proxy.setFilterFixedString("")
@@ -571,7 +574,7 @@ class ItemsPage(QWidget):
                     sc = self.model._stock_col()
                     if sc >= 0: self.table.setColumnWidth(sc, 120)
                     self._ops_installed = True
-            self.count.setText(f"{len(self.model.rows):,} صنف")
+            self._count()
             from .. import cycle as cy
             st = cy.item_stats()
             self.kpis.set([("إجمالي الأصناف", st["total"], "#0F172A"), ("أصناف نشطة", st["active"], theme.GREEN), ("أصناف موقوفة", st["disabled"], theme.RED),
@@ -682,7 +685,7 @@ class ItemsPage(QWidget):
         """تعديل صنف واحد (زرار ✎) — بنفس باسورد التعديل."""
         if not self.can_edit: theme.info(self, "مش مسموح لك بتعديل الأصناف"); return
         if not getattr(self, "_edit_pw_ok", False):
-            if not ask_password(self, self.user, "تعديل صنف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash"): return
+            if not ask_password(self, self.user, "تعديل صنف", pw_key="item_edit_pw_hash"): return
             self._edit_pw_ok = True
         if ItemDialog(self, rid, gs1_only=self.GS1_MODE).exec(): self.reload()
 
@@ -690,7 +693,7 @@ class ItemsPage(QWidget):
         """حذف صنف واحد (زرار 🗑) — بنفس التأكيد والباسورد."""
         if not self.can_edit: theme.info(self, "مش مسموح لك بحذف الأصناف"); return
         if not theme.ask(self, "متأكد تحذف الصنف ده؟\nلو عليه فواتير أو حركات هيتعمل «معطل» بدل الحذف."): return
-        if not ask_password(self, self.user, "حذف صنف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash"): return
+        if not ask_password(self, self.user, "حذف صنف", pw_key="item_edit_pw_hash"): return
         deleted, skipped = sv.delete_items([rid])
         self.reload()
         theme.info(self, "اتحذف الصنف." if deleted else "الصنف عليه حركات — اتعمل «معطل» بدل الحذف.", "تم")
@@ -702,7 +705,7 @@ class ItemsPage(QWidget):
         if iid is None: theme.info(self, "علّم الصنف بالمربع جنب الكود (أو اختر سطر) وبعدين «تعديل»"); return
         if len(ids) > 1: theme.info(self, "التعديل لصنف واحد — هيتفتح أول صنف معلّم.")
         if not getattr(self, "_edit_pw_ok", False):
-            if not ask_password(self, self.user, "تعديل صنف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash"): return
+            if not ask_password(self, self.user, "تعديل صنف", pw_key="item_edit_pw_hash"): return
             self._edit_pw_ok = True                         # نسأل مرة واحدة في الجلسة
         if ItemDialog(self, iid, gs1_only=self.GS1_MODE).exec(): self.reload()
 
@@ -713,7 +716,7 @@ class ItemsPage(QWidget):
             theme.info(self, "علّم الأصناف اللي عايز تحذفها بالمربع جنب الكود الأول."); return
         if not theme.ask(self, f"متأكد تحذف {len(ids)} صنف؟\nالأصناف اللي عليها فواتير أو حركات مش هتتحذف — هتتعمل «معطل» بدل الحذف."):
             return
-        if not ask_password(self, self.user, "حذف أصناف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash"):
+        if not ask_password(self, self.user, "حذف أصناف", pw_key="item_edit_pw_hash"):
             return
         deleted, skipped = sv.delete_items(ids)
         self.reload()
@@ -737,7 +740,7 @@ class ItemsPage(QWidget):
         head = ["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "مواصفات التسعير", "GS1", "الحالة"]
         out = [[r[1], r[2], r[3] or "", r[4] or "", r[5] or "", r[6] or "", f"{(r[7] or 0):g}",
                 f"{(r[8] or 0):,.2f}", r[9] or "", r[10] or "", "نشط" if r[11] else "معطل"] for r in rows]
-        tt.print_html(self, "دليل أصناف المبيعات", tt.table_html("دليل أصناف المبيعات", head, out, f"{len(out)} صنف"), landscape=False)
+        tt.print_html(self, "دليل أصناف المبيعات", tt.table_html("دليل أصناف المبيعات", head, out, f"{len(out)} صنف"), landscape=True)
 
     def imp(self):
         from . import import_dialog as imp

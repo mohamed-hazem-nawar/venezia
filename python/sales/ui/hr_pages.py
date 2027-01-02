@@ -72,7 +72,9 @@ def _paint_effect(cell, effect):
 
 from ..hr_docs import BANK_LETTER, GOV_CERT_CO, _bank_letter_html, _cashbox_receipt_html, _gov_salary_cert_html, _income_payslip_html, _parse_egy_nid
 
-class BgCellDelegate(QStyledItemDelegate):
+from .fit import CellDelegate, ltr_sizes
+
+class BgCellDelegate(CellDelegate):
     """يرسم خلفية الخلية الملوّنة — لازم لأن QSS بيتخطّى setBackground العادي."""
     @staticmethod
     def _col(v, default):
@@ -92,8 +94,7 @@ class BgCellDelegate(QStyledItemDelegate):
             f = index.data(Qt.FontRole)
             if f is not None:
                 painter.setFont(f)
-            align = index.data(Qt.TextAlignmentRole) or int(Qt.AlignCenter)
-            painter.drawText(option.rect.adjusted(6, 0, -6, 0), int(align), str(index.data() or ""))
+            painter.drawText(option.rect.adjusted(6, 0, -6, 0), int(Qt.AlignCenter), ltr_sizes(str(index.data() or "")))
             painter.restore()
         else:
             super().paint(painter, option, index)

@@ -8,6 +8,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import joinedload
 from .. import db, services as sv
 from ..models import Invoice, Customer, Item, Warehouse
+from .fit import side_width
 from . import theme, table_tools as tt
 from .icons import icon
 from .items_page import ItemPicker
@@ -75,7 +76,7 @@ class InvoiceEditor(Unsaved, QDialog):
 
         body = QHBoxLayout(); body.setSpacing(18); root.addLayout(body, 1)
         main = QVBoxLayout(); main.setSpacing(16); body.addLayout(main, 3)
-        sidew = QWidget(); sidew.setFixedWidth(340); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(16); body.addWidget(sidew)
+        sidew = QWidget(); sidew.setFixedWidth(side_width(340)); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(16); body.addWidget(sidew)
 
         # ---------- بيانات الفاتورة
         df, dl = theme.card(); dh = QHBoxLayout(); dh.addWidget(theme.h2("بيانات الفاتورة")); dh.addStretch(); dl.addLayout(dh)

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
 from sqlalchemy import select, func
 from .. import db, services as sv, cycle as cy
 from ..models import Customer, Item, Permit
+from .fit import side_width
 from . import theme, table_tools as tt
 from . import cycle_widgets as cw
 from .icons import icon
@@ -53,7 +54,7 @@ class PermitEditor(Unsaved, QDialog):
 
         body = QHBoxLayout(); body.setSpacing(16); root.addLayout(body, 1)
         main = QVBoxLayout(); main.setSpacing(14); body.addLayout(main, 3)
-        sidew = QWidget(); sidew.setFixedWidth(330); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(14); body.addWidget(sidew)
+        sidew = QWidget(); sidew.setFixedWidth(side_width(330)); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(14); body.addWidget(sidew)
 
         df, dl = theme.card(); dl.addWidget(theme.h2("بيانات التصريح"))
         g = QGridLayout(); g.setHorizontalSpacing(14); g.setVerticalSpacing(6)
@@ -101,7 +102,7 @@ class PermitEditor(Unsaved, QDialog):
         for b in (self.b_add, self.b_find, self.b_edit, self.b_del): bar.addWidget(b)
         if self.export:        # زرار مخصّص لأصناف التصدير (أول وتاني بالدولار) في تصريح التصدير
             self.b_export_items = theme.btn("📦 أصناف التصدير (F2)", "blue", self.find_item); bar.addWidget(self.b_export_items); self.b_low = theme.btn("🔍 فرز تالت ورابع وخامس", "", self.find_low); bar.addWidget(self.b_low)
-        bar.addStretch(); bar.addWidget(theme.hint("اكتب عدد الكراتين والأمتار بتتحسب لوحدها (الكراتين × متر الكرتونة).")); il.addLayout(bar)
+        bar.addStretch(); il.addLayout(bar); il.addWidget(theme.hint("اكتب عدد الكراتين والأمتار بتتحسب لوحدها (الكراتين × متر الكرتونة)."))
         self.t = QTableWidget(0, len(H)); self.t.setHorizontalHeaderLabels(H); self.t.setAlternatingRowColors(True)
         self.t.verticalHeader().setVisible(False); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.verticalHeader().setDefaultSectionSize(38)
         for i, w in enumerate((30, 128, 200, 66, 52, 62, 60, 62, 68, 80, 76, 50, 92)): self.t.setColumnWidth(i, w)

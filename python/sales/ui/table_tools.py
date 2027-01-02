@@ -76,7 +76,8 @@ def _print_doc_wm(printer, body_html, watermark=True, stamp=True, margin=18, fon
             from PySide6.QtGui import QFont, QColor
             stamp = f"طُبع بواسطة {_PRINT_USER or '—'}  ·  {dt.datetime.now():%d/%m/%Y %H:%M}  ·  صفحة {i + 1} من {pages}"
             painter.setOpacity(1.0); fnt = QFont('Tahoma'); fnt.setPixelSize(9); painter.setFont(fnt); painter.setPen(QColor('#AAAAAA'))
-            painter.drawText(QRectF(6, ph - 13, pw - 12, 12), int(Qt.AlignHCenter | Qt.AlignVCenter), stamp)
+            from .print_invoice import bidi
+            painter.drawText(QRectF(6, ph - 13, pw - 12, 12), int(Qt.AlignHCenter | Qt.AlignVCenter), bidi(stamp))
         except Exception:
             pass
     painter.end()

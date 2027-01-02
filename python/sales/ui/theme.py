@@ -71,6 +71,10 @@ QLineEdit, QComboBox, QDateEdit, QDoubleSpinBox, QSpinBox, QTextEdit, QPlainText
     background: white; border: 1px solid #CBD5E1; border-radius: 8px; padding: 4px 8px; min-height: 23px; }}
 QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QTextEdit:focus, QDoubleSpinBox:focus {{ border: 1px solid {PRIMARY}; }}
 QComboBox::drop-down {{ border: none; width: 26px; }}
+QDateEdit::drop-down {{ border: none; width: 24px; }}
+QDateEdit::down-arrow {{ image: url({ARROW_SVG}); width: 15px; height: 15px; }}
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 9px; border: none; background: transparent; }}
+QDoubleSpinBox::up-arrow, QDoubleSpinBox::down-arrow {{ image: none; width: 0; height: 0; }}
 QComboBox::down-arrow {{ image: url({ARROW_SVG}); width: 15px; height: 15px; }}
 QPushButton {{ background: white; border: 1px solid {BORDER}; border-radius: 9px; padding: 5px 11px; color: #334155; font-weight: 600; }}
 QPushButton:hover {{ background: #F1F5F9; }}
