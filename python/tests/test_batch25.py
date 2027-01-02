@@ -87,3 +87,13 @@ def test_checkout_saves_only_changes(tmp_path, monkeypatch):
     assert p.rows[0]["out_time"] == "15:30" and not p.rows[1]["out_time"]
     p.ed[1].setText("99:00"); p.save_all(); assert "مش مظبوط" in L["warn"][-1] and not hr.attendance_today(T)[1]["out_time"]
     e = ExitReturnPage(u); e.emp_id = ids[2]; e.out.setText("xx"); e.add(); assert "مش مظبوط" in L["warn"][-1]; e.out.setText("10:00"); e.add(); assert len(e.rows) == 1; e.add(); assert "لسه مرجعش" in L["warn"][-1]
+
+
+def test_exit_back_before_out(tmp_path, monkeypatch):
+    import pytest
+    from sales import hr
+    ids, u, L, T = _hr(tmp_path, monkeypatch)
+    with pytest.raises(ValueError): hr.save_exit(ids[0], "", "14:00", "09:00")
+    x = hr.save_exit(ids[0], "", "23:30")
+    with pytest.raises(ValueError): hr.mark_return(x, "15:00")
+    hr.mark_return(x, "00:30")                                    # عدّى نص الليل

@@ -340,6 +340,14 @@ def hhmm(t, what="الوقت", need=False):
     return f"{h:02d}:{int(m[2]):02d}"
 
 
+def back_ok(out, back):
+    """العودة قبل الخروج بالساعة مقبولة بس لو عدّت نص الليل (لحد 12 ساعة)."""
+    m = lambda x: int(x[:2]) * 60 + int(x[3:5])
+    try: bad = bool(out and back) and (m(back) - m(out)) % 1440 > 720
+    except ValueError: return                                  # وقت قديم متسجّل بشكل غلط
+    if bad: raise ValueError(f"وقت العودة {back} قبل وقت الخروج {out} — راجع الوقت")
+
+
 def effects_between(emp_id, d1, d2) -> list[tuple]:
     """المؤثرات المتسجّلة للموظف في الفترة: [(اليوم، المؤثر)]."""
     with db.session() as s: return [tuple(r) for r in s.execute(select(EmployeeEffect.date, EmployeeEffect.effect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date >= d1, EmployeeEffect.date <= d2).order_by(EmployeeEffect.date))]
@@ -1410,7 +1418,7 @@ def leave_balances(search=None, limit=20000, year=0):
 # ====== إذن خروج وعودة ======
 def save_exit(emp_id, reason, out_time="", back_time="", kind="مهمة عمل", date=None, user="", xid=None):
     from .models import EmployeeExit
-    out_time = hhmm(out_time, "وقت الخروج", need=True); back_time = hhmm(back_time, "وقت العودة")
+    out_time = hhmm(out_time, "وقت الخروج", need=True); back_time = hhmm(back_time, "وقت العودة"); back_ok(out_time, back_time)
     with db.session() as s:
         x = s.get(EmployeeExit, xid) if xid else None
         if not x and s.scalar(select(EmployeeExit.id).where(EmployeeExit.employee_id == emp_id, EmployeeExit.date == (date or dt.date.today()), func.coalesce(EmployeeExit.back_time, "") == "")): raise ValueError("الموظف ده متسجّل له خروج النهارده ولسه مرجعش — سجّل العودة الأول")
@@ -1439,7 +1447,7 @@ def mark_return(exit_id, back_time):
     from .models import EmployeeExit
     with db.session() as s:
         x = s.get(EmployeeExit, exit_id)
-        if x: x.back_time = hhmm(back_time, "وقت العودة", need=True); s.commit()
+        if x: t = hhmm(back_time, "وقت العودة", need=True); back_ok(x.out_time, t); x.back_time = t; s.commit()
 
 
 # ====== التقرير الشامل ======
