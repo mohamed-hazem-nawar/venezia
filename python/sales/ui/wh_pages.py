@@ -445,7 +445,7 @@ class _DashboardTab(QWidget):
         if wspec["kind"] in ("finished", "export"):
             lab = QLabel("إجمالي مبيعات اليوم المنصرفة من المخزن (محلي / تصدير / دعاية):")
             lab.setStyleSheet("font-weight:bold;color:#0F172A;background:transparent;margin-top:6px"); v.addWidget(lab)
-            self.k3 = cw.Kpis(4); v.addWidget(self.k3)
+            self.k3 = cw.Kpis(5); v.addWidget(self.k3)
         v.addStretch()
         self.reload()
 
@@ -459,7 +459,7 @@ class _DashboardTab(QWidget):
         if self.w["kind"] in ("finished", "export"):
             d = wh.finished_today_sales(self.w["kind"])
             self.k3.set([("محلي (كرتونة)", float(d["local"][0]), GREEN), ("تصدير (كرتونة)", float(d["export"][0]), BLUE),
-                         ("دعاية (كرتونة)", float(d["promo"][0]), AMBER), ("إجمالي المنصرف (كرتونة)", float(d["total"][0]), theme.PRIMARY)])
+                         ("دعاية (كرتونة)", float(d["promo"][0]), AMBER), ("غير البيع: داخلي وتحويل وجرد", float(d["total"][0]) - sum(float(d[x][0]) for x in ("local", "export", "promo")), "#475569"), ("إجمالي المنصرف (كرتونة)", float(d["total"][0]), theme.PRIMARY)])
 
 
 # ───────────────────────────────── تبويب تقرير الأقسام (الكميات والقيمة)

@@ -170,7 +170,7 @@ def a_item(f, u): cst.update_item(F._rid(f), f.get("code"), f.get("name"), f.get
 def a_price(f, u): cst.price_receipt(F._rid(f), num(f.get("price")), u.username); return "اتسعّر الإذن — المتوسط المرجح اتحدّث ✓"
 def a_bom(f, u): cst.set_bom(f.get("size"), f.get("citem"), *[_x(f, k) for k in ("cp", "cm", "cpp", "pp", "wp")]); return f"اتحفظ معيار المقاس {f.get('size')} ✓"
 def a_census(f, u): cst.add_production(pdate(f.get("date"), dt.date.today()), f.get("line"), f.get("design"), f.get("size"), *[_x(f, f"s{i}") for i in range(4)], user_name=u.username); return "اتسجّل الحصر ✓"
-def a_design(f, u): cst.save_design(f.get("code"), f.get("name"), f.get("size"), f.get("machine") or "V3", {c: _x(f, f"k{i}") for i, c in enumerate(INK) if _x(f, f"k{i}") > 0}, _x(f, "ink")); return "اتحفظت بطاقة التصميم ✓"
+def a_design(f, u): cst.save_design(f.get("code"), f.get("name"), f.get("size"), f.get("machine") or "V3", {c: _x(f, f"k{i}") for i, c in enumerate(INK) if _x(f, f"k{i}") > 0}, _x(f, "ink"), rid=next((d["id"] for d in cst.design_cards() if d["code"] == (f.get("code") or "").strip()), None), user_name=u.username); return "اتحفظت بطاقة التصميم ✓"
 
 
 def a_recipe(f, u, edit=False):
@@ -185,7 +185,7 @@ def _sheet(path):
 
 def _imp_prices(sec):
     def f(path, apply):
-        if apply: _i, mv = cst.import_prices(path, sec); return dict(new=0, updated=mv, errors=[], preview=[])
+        if apply: bad = []; _i, mv = cst.import_prices(path, sec, errors=bad); return dict(new=0, updated=mv, errors=bad, preview=[])
         rows = _sheet(path)[1:]; return dict(new=0, updated=len(rows), errors=[], preview=[r[:3] for r in rows])
     return f
 

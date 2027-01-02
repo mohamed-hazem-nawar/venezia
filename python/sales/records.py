@@ -429,6 +429,8 @@ def _same_row(s, o, cells):
     if isinstance(o, (M.Customer, M.Supplier, M.AccountNode, M.Contractor, M.Equipment, M.SpareSupplier)): ids.append(o.name)
     if isinstance(o, M.StockMove): ids += [str(o.id), f"IN-{o.id}", f"OUT-{o.id}"] + ([o.ref_no] if o.ref_no else [])
     if isinstance(o, M.EmployeeEffect): ids += [f"{o.date:%d/%m/%Y}", f"{o.date:%Y-%m-%d}"]
+    if isinstance(o, M.CostBom): ids.append(o.size)                                                    # مالهمش رقم ظاهر: لازم المقاس أو اليوم يبقوا هما هما
+    if isinstance(o, (M.ProductionRun, M.ExchangeRate)) and o.date: ids += [f"{o.date:%d/%m/%Y}", f"{o.date:%Y-%m-%d}", f"{o.date:%m/%Y}", f"{o.date:%Y-%m}"]
     return not ids or any(i.strip() in seen for i in ids)
 
 
