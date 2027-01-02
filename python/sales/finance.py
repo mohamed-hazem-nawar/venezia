@@ -168,6 +168,16 @@ def routing_for(doc_type, doc_id) -> list[dict]:
                      discount=r.discount, net=r.net, notes=r.notes, est_bayan=r.est_notes or "") for r in rows]
 
 
+def routing_map(doc_type, ids) -> dict:
+    """التوجيه لكذا مستند مرة واحدة: {id: [سطور]} — استعلام لكل إيصال كان بيبطّأ الشاشة."""
+    out, ids = {}, list(ids)
+    with db.session() as s:
+        for k in range(0, len(ids), 500):
+            for r in s.scalars(select(RoutingLine).where(RoutingLine.doc_type == doc_type, RoutingLine.doc_id.in_(ids[k:k + 500])).order_by(RoutingLine.sort, RoutingLine.id)):
+                out.setdefault(r.doc_id, []).append(dict(main=r.main_account or "", sub=r.sub_account or "", amount=r.amount or 0, discount=r.discount or 0, net=r.net or 0, notes=r.notes or ""))
+    return out
+
+
 AC_PENDING = "مصروفات بانتظار التوجيه"
 
 

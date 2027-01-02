@@ -160,6 +160,7 @@ class EmployeePicker(QWidget):
 
 
 class EmployeeDirectoryPage(QWidget):
+    LOADED = True                                              # البيانات بتتحمّل مع بناء الشاشة
     TITLE = "دليل شؤون الموظفين"
     SUB = "الدليل المركزي الشامل لجميع العاملين بالشركة (التسكين) — بيانات، تصنيف بالحالة، بحث واستيراد"
 
@@ -212,7 +213,7 @@ class EmployeeDirectoryPage(QWidget):
         self.t.doubleClicked.connect(lambda *_: self.edit())
         v.addLayout(cw.view_tools(self, self.t, "الموارد البشرية", export=False))
         v.addWidget(self.t, 1)
-        self._load_factories(); self.reload(); self._new = True
+        self._load_factories(); self.reload()
         for r in self.radios.values():
             r.toggled.connect(lambda on: on and self.reload())
 
@@ -391,9 +392,7 @@ class EmployeeDirectoryPage(QWidget):
         except Exception as ex:
             theme.info(self, f"تعذّر الاستيراد:\n{ex}", "خطأ")
 
-    def refresh(self):
-        if self._new: self._new = False; return                                    # لسه متحمّلة حالاً — كانت بتتحمّل مرتين
-        self.reload()
+    def refresh(self): self.reload()
 
 
 # ====================================================================== تسجيل / تعديل موظف
@@ -3148,6 +3147,7 @@ class TamayozPage(QWidget):
 
 
 class EntitlementsPage(QWidget):
+    LOADED = True                                              # البيانات بتتحمّل مع بناء الشاشة
     TITLE = "الاستحقاقات"
 
     def __init__(self, user):
@@ -3193,15 +3193,16 @@ class EntitlementsPage(QWidget):
         pb = QHBoxLayout(); pb.addWidget(theme.btn("✔ اعتماد التصريح المحدد", "green", self.approve)); pb.addStretch(); v2.addLayout(pb)
         tabs.addTab(w2, "تصاريح تعديل المرتب")
         if self.is_admin:
-            tabs.addTab(IncomeDetailWidget(self.user), "إجمالي الدخل")
-            tabs.addTab(TaxComputeWidget(self.user), "حساب الضرائب")
-            tabs.addTab(CashboxReceiptWidget(self.user), "إيصالات الخزنة")
-            tabs.addTab(GovSalaryCertWidget(self.user), "شهادة مرتب حكومية")
-            tabs.addTab(BankLetterWidget(self.user), "جواب البنك")
-            tabs.addTab(WorkHoursWidget(self.user), "حساب ساعات العمل")
             from . import payrun_ui as _pr
-            for _n, _k in (("الإضافي الشهري", "ot"), ("التكليف", "duty"), ("الحافز الشهري", "bonus"), ("صرف التميز", "tz")): tabs.addTab(_pr.RunPage(self.user, _k), _n)
-            tabs.addTab(_pr.CalcPage(self.user), "حساب حافز الإنتاج")
+            from .fit import add_lazy
+            add_lazy(tabs, lambda: IncomeDetailWidget(self.user), "إجمالي الدخل")
+            add_lazy(tabs, lambda: TaxComputeWidget(self.user), "حساب الضرائب")
+            add_lazy(tabs, lambda: CashboxReceiptWidget(self.user), "إيصالات الخزنة")
+            add_lazy(tabs, lambda: GovSalaryCertWidget(self.user), "شهادة مرتب حكومية")
+            add_lazy(tabs, lambda: BankLetterWidget(self.user), "جواب البنك")
+            add_lazy(tabs, lambda: WorkHoursWidget(self.user), "حساب ساعات العمل")
+            for _n, _k in (("الإضافي الشهري", "ot"), ("التكليف", "duty"), ("الحافز الشهري", "bonus"), ("صرف التميز", "tz")): add_lazy(tabs, lambda k=_k: _pr.RunPage(self.user, k), _n)
+            add_lazy(tabs, lambda: _pr.CalcPage(self.user), "حساب حافز الإنتاج")
             from .fit import tab_rows
             v.insertWidget(v.indexOf(tabs), tab_rows(tabs))
 
@@ -3362,11 +3363,16 @@ class EffectsRegisterPage(QWidget):
         d1 = self.d1.date().toPython(); d2 = self.d2.date().toPython()
         if d2 < d1:
             d1, d2 = d2, d1
+        days = (d2 - d1).days + 1; eff = self.eff.currentText()
+        if days > 92: theme.warn(self, f"الفترة {days} يوم — أقصى حاجة 92 يوم في المرة الواحدة. راجع التاريخ."); return
+        had = [(d, e) for d, e in hr.effects_between(self.emp_id, d1, d2) if e != eff]
+        if had and not theme.ask(self, f"فيه {len(had)} يوم متسجّل عليهم مؤثر تاني:\n" + "\n".join(f"• {d:%d/%m/%Y}: {e}" for d, e in had[:8]) + (f"\n… و{len(had) - 8} كمان" if len(had) > 8 else "") + f"\n\nيتغيّروا لـ«{eff}»؟"): return
         from .. import custom_fields as _cf
         _extra = _cf.dump({_lbl: _w.text().strip() for _lbl, _w in self._cf.items()}) if self._cf else ""
         n = 0; d = d1
         while d <= d2:
-            hr.set_effect(self.emp_id, d, self.eff.currentText(), shift=self.shift.currentText(), user=getattr(self.user, "username", ""), extra=_extra)
+            try: hr.set_effect(self.emp_id, d, eff, shift=self.shift.currentText(), user=getattr(self.user, "username", ""), extra=_extra)
+            except ValueError as e: theme.warn(self, str(e) + (f"\n\nاتسجّل {n} يوم قبل كده." if n else "")); return
             n += 1; d += dt.timedelta(days=1)
         theme.info(self, f"اتسجّل المؤثر «{self.eff.currentText()}» لـ {n} يوم.", "تم")
 
@@ -3672,7 +3678,7 @@ class ExitReturnPage(QWidget):
         f = QHBoxLayout()
         self.kind = cw.combo(["مهمة عمل", "إذن شخصي", "مرضي"], first=None)
         self.reason = QLineEdit(); self.reason.setPlaceholderText("سبب الخروج")
-        self.out = QLineEdit(); self.out.setPlaceholderText("وقت الخروج (HH:MM)"); self.out.setMaximumWidth(140)
+        self.out = QLineEdit(dt.datetime.now().strftime("%H:%M")); self.out.setPlaceholderText("وقت الخروج (HH:MM)"); self.out.setMaximumWidth(140)
         f.addWidget(QLabel("النوع:")); f.addWidget(self.kind); f.addWidget(self.reason, 1)
         f.addWidget(self.out)
         from . import cf_widgets as _cfw
@@ -3688,22 +3694,25 @@ class ExitReturnPage(QWidget):
     def add(self):
         if not self.emp_id:
             theme.info(self, "اختار موظف الأول."); return
-        hr.save_exit(self.emp_id, self.reason.text().strip(), self.out.text().strip(),
-                     kind=self.kind.currentText(), user=getattr(self.user, "username", ""))
+        try: hr.save_exit(self.emp_id, self.reason.text().strip(), self.out.text().strip(),
+                          kind=self.kind.currentText(), user=getattr(self.user, "username", ""))
+        except ValueError as e: theme.warn(self, str(e)); return
         from . import cf_widgets as _cfw
         from ..models import EmployeeExit as _EEx
         with db.session() as _s:
             _o = _s.query(_EEx).filter_by(employee_id=self.emp_id).order_by(_EEx.id.desc()).first()
             if _o: _cfw.save(_o, self._cf); _s.commit()
         for _w in self._cf.values(): _w.clear()
-        self.reason.clear(); self.out.clear(); self.reload()
+        self.reason.clear(); self.out.setText(dt.datetime.now().strftime("%H:%M")); self.reload()
 
     def ret(self):
         r = self.t.currentRow()
         if 0 <= r < len(self.rows):
             t, ok = _input_time(self)
             if ok:
-                hr.mark_return(self.rows[r]["id"], t); self.reload()
+                try: hr.mark_return(self.rows[r]["id"], t)
+                except ValueError as e: theme.warn(self, str(e)); return
+                self.reload()
 
     def reload(self):
         self.rows = hr.exits_list()
@@ -3748,7 +3757,9 @@ class GateReturnPage(QWidget):
         if 0 <= r < len(self.rows):
             t, ok = _input_time(self)
             if ok:
-                hr.mark_return(self.rows[r]["id"], t); self.reload()
+                try: hr.mark_return(self.rows[r]["id"], t)
+                except ValueError as e: theme.warn(self, str(e)); return
+                self.reload()
 
     def reload(self):
         self.rows = [r for r in hr.exits_list() if self.allret.isChecked() or not r["back"]]
@@ -3775,10 +3786,9 @@ class CheckoutPage(QWidget):
         b = QHBoxLayout()
         self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("dd/MM/yyyy")
         self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); cw.live(self.q, self.reload)
-        b.addWidget(QLabel("التاريخ:")); b.addWidget(self.day); b.addWidget(self.q, 1)
+        b.addWidget(QLabel("التاريخ:")); b.addWidget(self.day); b.addWidget(self.q, 1); self.day.dateChanged.connect(lambda *_: self.reload())
         b.addWidget(theme.btn("🔄 تحديث", "primary", self.reload)); v.addLayout(b)
         b2 = QHBoxLayout()
-        b2.addWidget(theme.btn("☑ تحديد الكل", "", self.select_all))
         self.out_time = QLineEdit(dt.datetime.now().strftime("%H:%M")); self.out_time.setMaximumWidth(90)
         b2.addWidget(QLabel("وقت الانصراف:")); b2.addWidget(self.out_time)
         b2.addWidget(theme.btn("⏱ تطبيق الوقت على المحدد", "primary", self.apply_time))
@@ -3800,44 +3810,49 @@ class CheckoutPage(QWidget):
         att = len(rows); out = sum(1 for r in rows if r["out_time"])
         self.k.set([("إجمالي الحضور", att, COLOR), ("تم تسجيل انصرافهم", out, theme.GREEN),
                     ("بانتظار الانصراف", att - out, "#D97706")])
-        self.rows = rows; self.t.setRowCount(0); self.out_editors = {}
-        for n, r in enumerate(rows, 1):
-            i = self.t.rowCount(); self.t.insertRow(i)
-            c1 = _cell(n); c1.setData(Qt.UserRole, r["id"]); self.t.setItem(i, 0, c1)
-            self.t.setItem(i, 1, _cell(r["code"])); self.t.setItem(i, 2, _cell(r["name"]))
-            self.t.setItem(i, 3, _cell(r["dept"])); self.t.setItem(i, 4, _cell(r["shift"]))
-            self.t.setItem(i, 5, _cell(r["log_in"]))
-            status = "✓ خرج" if r["out_time"] else "— لم يسجّل"
-            self.t.setItem(i, 6, _cell(status))
-            te = QLineEdit(r["out_time"] or ""); te.setAlignment(Qt.AlignCenter)
-            self.t.setCellWidget(i, 7, te); self.out_editors[i] = (r["id"], te)
+        self.rows = rows; self.t._lazy = None; self.t.setRowCount(0); self.t.setRowCount(len(rows)); self.val = {i: r["out_time"] or "" for i, r in enumerate(rows)}; self.ed = {}
+        for i, r in enumerate(rows):
+            c1 = _cell(i + 1); c1.setData(Qt.UserRole, r["id"]); self.t.setItem(i, 0, c1)
+            for c, x in enumerate((r["code"], r["name"], r["dept"], r["shift"], r["log_in"], "✓ خرج" if r["out_time"] else "— لم يسجّل"), 1): self.t.setItem(i, c, _cell(x))
+        def box(i):
+            te = QLineEdit(self.val[i]); te.setAlignment(Qt.AlignCenter); te.textChanged.connect(lambda x, i=i: self._typed(i, x)); self.ed[i] = te; return te
+        cw.lazy_cells(self.t, 7, box)
 
-    def select_all(self):
-        self.t.selectAll()
+    def _typed(self, i, x):
+        self.val[i] = x; old = self.rows[i]["out_time"] or ""
+        self.t.item(i, 6).setText(("✓ خرج" if old else "— لم يسجّل") if x.strip() == old else "● لسه ماتحفظش")
+
+    def _put(self, i, x):
+        if i in self.ed: self.ed[i].setText(x)
+        else: self._typed(i, x)
 
     def _sel_rows(self):
-        return sorted({it.row() for it in self.t.selectedItems()})
+        r = sorted(set(cw.checked_rows(self.t)) | {it.row() for it in self.t.selectedItems()}); r = [i for i in r if not self.t.isRowHidden(i)]
+        if not r: theme.info(self, "علّم على الموظفين الأول.")
+        return r
+
+    def _now(self):
+        try: return hr.hhmm(self.out_time.text(), "وقت الانصراف", need=True)
+        except ValueError as e: theme.warn(self, str(e)); return None
 
     def apply_time(self):
-        for i in self._sel_rows():
-            if i in self.out_editors:
-                self.out_editors[i][1].setText(self.out_time.text().strip())
+        t = self._now()
+        if t: [self._put(i, t) for i in self._sel_rows()]
 
     def set_out(self):
-        for i in self._sel_rows():
-            if i in self.out_editors and not self.out_editors[i][1].text().strip():
-                self.out_editors[i][1].setText(self.out_time.text().strip())
+        t = self._now()
+        if t: [self._put(i, t) for i in self._sel_rows() if not self.val[i].strip()]
 
     def cancel_out(self):
-        for i in self._sel_rows():
-            if i in self.out_editors:
-                self.out_editors[i][1].setText("")
+        for i in self._sel_rows(): self._put(i, "")
 
     def save_all(self):
-        n = 0
-        for i, (eff_id, te) in self.out_editors.items():
-            hr.set_checkout(eff_id, te.text().strip()); n += 1
-        theme.info(self, f"اتحفظ {n} صف.", "تم"); self.reload()
+        ch = [(i, x.strip()) for i, x in self.val.items() if x.strip() != (self.rows[i]["out_time"] or "")]
+        if not ch: theme.info(self, "مفيش تعديلات تتحفظ."); return
+        try: ch = [(i, hr.hhmm(x, f"وقت خروج {self.rows[i]['name']}")) for i, x in ch]            # الكل بيتراجع قبل ما أي حاجة تتحفظ
+        except ValueError as e: theme.warn(self, str(e)); return
+        for i, x in ch: hr.set_checkout(self.rows[i]["id"], x)
+        theme.info(self, f"اتحفظ خروج {len(ch)} موظف ✓", "تم"); self.reload()
 
     def refresh(self): self.reload()
 
@@ -3879,7 +3894,7 @@ class ComprehensiveReportPage(QWidget):
         if mode == "تقرير مكتب الأمن (حضور فقط)":
             kind = "حضور"
         d = hr.comprehensive(day, fac, kind, dept)
-        self.k.set([("إجمالي القوة", d["total"], COLOR), ("حضور فعلي", d["present"], theme.GREEN),
+        self.k.set([("إجمالي القوة" + (f" — {d['none']:,} مالهمش حركة" if d.get("none") else ""), d["total"], COLOR), ("حضور فعلي", d["present"], theme.GREEN),
                     ("غياب", d["absent"], "#DC2626"), ("مأموريات/أذونات", d.get("missions", 0), "#2563EB"),
                     ("إجازات سنوي/مرضي", d.get("leaves", 0), "#D4A017"), ("راحات أسبوعية", d.get("rests", 0), "#64748B")])
         self.t.setRowCount(0)

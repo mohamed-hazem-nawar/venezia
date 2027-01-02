@@ -175,6 +175,24 @@ class PageScroll(QScrollArea):
         except RuntimeError: pass
 
 
+def add_lazy(tabs, make, title):
+    """تاب بيتبني أول ما يتفتح بس (الشاشة أم 11 تاب كانت بتبنيهم كلهم قبل ما تظهر)."""
+    w = QWidget(); w._make_tab = make; i = tabs.addTab(w, title)
+    if not getattr(tabs, "_lazy_on", False):
+        tabs._lazy_on = True; tabs.currentChanged.connect(lambda i: build_tab(tabs, i))
+    if i == tabs.currentIndex(): build_tab(tabs, i)
+
+
+def build_tab(tabs, i):
+    """بيبني التاب لو لسه ماتبناش، ويرجّع الودجت الحقيقي."""
+    w = tabs.widget(i); make = getattr(w, "_make_tab", None)
+    if make is None: return w
+    real = make(); cur = tabs.currentIndex(); title, tip = tabs.tabText(i), tabs.tabToolTip(i); was = tabs.blockSignals(True)
+    try: tabs.removeTab(i); tabs.insertTab(i, real, title); tabs.setTabToolTip(i, tip); tabs.setCurrentIndex(cur)
+    finally: tabs.blockSignals(was)
+    w.deleteLater(); regrow(real); return real
+
+
 def regrow(w):
     """الشاشة اللي حوالين العنصر ده تتظبط من جديد (تاب اتبنى أو اتفتح متأخر)."""
     p = w.parentWidget()

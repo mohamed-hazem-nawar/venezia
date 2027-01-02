@@ -92,6 +92,7 @@ KINDS = ["حساب العملاء (آجل)", "حساب العملاء نقدي",
 
 
 class CashInPage(QWidget):
+    LOADED = True                                              # البيانات بتتحمّل مع بناء الشاشة
     TITLE = "وارد الصندوق"
 
     def __init__(self, user):
@@ -221,8 +222,9 @@ class CashInPage(QWidget):
     # ---------- عرض ----------
     def reload(self, *_):
         d1, d2 = self.dr.range(); self.rows = fin.cash_receipts(d1, d2, self.q.text())
+        P, C = fin.routing_map("payment", [r["id"] for r in self.rows if isinstance(r["id"], int)]), fin.routing_map("cashin", [r["cid"] for r in self.rows if not isinstance(r["id"], int)])
         for r in self.rows:
-            rt = fin.routing_for("payment", r["id"]) if isinstance(r["id"], int) else fin.routing_for("cashin", r["cid"])
+            rt = P.get(r["id"]) if isinstance(r["id"], int) else C.get(r["cid"])
             r["main"] = rt[0]["main"] if rt else ("حساب العملاء" if r.get("source") == "تحصيل عميل" else r.get("account", ""))
             r["sub"] = rt[0]["sub"] if rt else ""
         cw.fill(self.t, self.rows, [("party", "r"), ("number", "b"), ("date", "d"), (lambda r: f"{r['amount']:,.2f}" + (" $" if r["currency"] == "USD" else ""), ""), ("method", ""),

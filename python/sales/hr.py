@@ -2,6 +2,7 @@
 """خدمات شؤون العاملين (HR): استيراد التسكين، دليل الموظفين، الإحصائيات."""
 from __future__ import annotations
 import datetime as dt
+import re
 from sqlalchemy import select, func, or_
 from . import db
 from .models import Employee
@@ -321,6 +322,27 @@ def cycle_counts(emp_id, year=None, month=None):
 
 
 LEAVE_BLOCK_TYPES = ("يوم سنوي", "نصف يوم سنوي", "عارضة")   # اللي بتتمنع لو الموظف موقوف صرف إجازات
+
+
+def hhmm(t, what="الوقت", need=False):
+    """وقت مكتوب بأي شكل (9:5 / 0930 / ٩:٣٠) → HH:MM. الغلط بيترفض بدل ما يتسجّل زي ما هو."""
+    x = str(t or "").strip().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")).replace(".", ":").replace("؛", ":")
+    if not x:
+        if need: raise ValueError(f"اكتب {what}")
+        return ""
+    ap = re.search(r"(am|pm|ص|م)\s*$", x, re.I); pm = ap and ap[1].lower() in ("pm", "م"); x = x[:ap.start()].strip() if ap else x
+    if x.isdigit() and len(x) in (3, 4): x = x[:-2] + ":" + x[-2:]
+    elif x.isdigit() and len(x) < 3: x += ":00"
+    m = re.fullmatch(r"(\d{1,2}):(\d{1,2})(?::\d{1,2})?", x)
+    if not m or int(m[1]) > 23 or int(m[2]) > 59: raise ValueError(f"{what} «{t}» مش مظبوط — اكتبه زي 14:30")
+    h = int(m[1])
+    if ap and h <= 12: h = h % 12 + (12 if pm else 0)
+    return f"{h:02d}:{int(m[2]):02d}"
+
+
+def effects_between(emp_id, d1, d2) -> list[tuple]:
+    """المؤثرات المتسجّلة للموظف في الفترة: [(اليوم، المؤثر)]."""
+    with db.session() as s: return [tuple(r) for r in s.execute(select(EmployeeEffect.date, EmployeeEffect.effect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date >= d1, EmployeeEffect.date <= d2).order_by(EmployeeEffect.date))]
 
 
 def set_effect(emp_id, date, effect, shift="", late=0, user="", force=False, extra=""):
@@ -1388,8 +1410,10 @@ def leave_balances(search=None, limit=20000, year=0):
 # ====== إذن خروج وعودة ======
 def save_exit(emp_id, reason, out_time="", back_time="", kind="مهمة عمل", date=None, user="", xid=None):
     from .models import EmployeeExit
+    out_time = hhmm(out_time, "وقت الخروج", need=True); back_time = hhmm(back_time, "وقت العودة")
     with db.session() as s:
         x = s.get(EmployeeExit, xid) if xid else None
+        if not x and s.scalar(select(EmployeeExit.id).where(EmployeeExit.employee_id == emp_id, EmployeeExit.date == (date or dt.date.today()), func.coalesce(EmployeeExit.back_time, "") == "")): raise ValueError("الموظف ده متسجّل له خروج النهارده ولسه مرجعش — سجّل العودة الأول")
         if not x:
             x = EmployeeExit(employee_id=emp_id, date=date or dt.date.today()); s.add(x)
         x.employee_id = emp_id; x.reason = reason; x.out_time = out_time
@@ -1415,16 +1439,17 @@ def mark_return(exit_id, back_time):
     from .models import EmployeeExit
     with db.session() as s:
         x = s.get(EmployeeExit, exit_id)
-        if x:
-            x.back_time = back_time; s.commit()
+        if x: x.back_time = hhmm(back_time, "وقت العودة", need=True); s.commit()
 
 
 # ====== التقرير الشامل ======
 def comprehensive(day, factory=None, kind=None, dept=None):
     from .models import EmployeeExit
     with db.session() as s:
-        exits = {x.employee_id: x.reason for x in s.scalars(
-            select(EmployeeExit).where(EmployeeExit.date == day)).all()}
+        scope = [Employee.status == "active"] + ([Employee.factory == factory] if factory and factory != "all" else []) + ([Employee.form_emp == dept] if dept and dept != "all" else [])
+        force = s.scalar(select(func.count(Employee.id)).where(*scope)) or 0                 # القوة = الموظفين على رأس العمل في النطاق، مش عدد الحركات
+        exits = {x.employee_id: x.reason or x.kind for x in s.scalars(
+            select(EmployeeExit).join(Employee, Employee.id == EmployeeExit.employee_id).where(EmployeeExit.date == day, *scope[1:])).all()}
         q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
             EmployeeEffect.date == day)
         if factory and factory != "all":
@@ -1437,7 +1462,7 @@ def comprehensive(day, factory=None, kind=None, dept=None):
         grouped = {}
         for l, e in s.execute(q.order_by(Employee.code)).all():
             mission = exits.get(e.id, "") or ("مأمورية" if l.effect == "مأمورية" else "")
-            rows.append({"code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
+            rows.append({"emp_id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
                          "factory": e.factory, "shift": l.shift, "effect": l.effect, "log_in": l.log_in,
                          "out_time": l.out_time, "mission": mission, "late": l.late_minutes})
             g = grouped.setdefault(e.form_emp or "—", {"c": {}, "late": 0, "total": 0})
@@ -1445,11 +1470,11 @@ def comprehensive(day, factory=None, kind=None, dept=None):
             g["late"] += l.late_minutes; g["total"] += 1
         pres = sum(1 for r in rows if r["effect"] == "حضور")
         absent = sum(1 for r in rows if r["effect"] == "غياب")
-        missions = sum(1 for r in rows if r["effect"] == "مأمورية") + len(exits)
+        missions = len({r["emp_id"] for r in rows if r["effect"] == "مأمورية"} | set(exits))            # الموظف مرة واحدة حتى لو مأمورية وإذن
         leaves = sum(1 for r in rows if r["effect"] in ("يوم سنوي", "نصف يوم سنوي", "عارضة", "مرضى"))
         rests = sum(1 for r in rows if r["effect"] in ("راحة", "بدل راحة"))
         glist = [{"dept": k, "c": v["c"], "late": v["late"], "total": v["total"]} for k, v in sorted(grouped.items())]
-        return {"rows": rows, "total": len(rows), "present": pres, "absent": absent,
+        return {"rows": rows, "total": force, "moves": len(rows), "none": max(force - len({r["emp_id"] for r in rows}), 0) if not (kind and kind != "all") else None, "present": pres, "absent": absent,
                 "missions": missions, "leaves": leaves, "rests": rests, "grouped": glist}
 
 
@@ -2207,6 +2232,8 @@ def set_checkout(effect_id, out_time):
         if l:
             emp = s.get(Employee, l.employee_id)
             tgt = f"{emp.code} — {emp.name}" if emp else ""
+            out_time = hhmm(out_time, "وقت الخروج")
+            if (l.out_time or "") == out_time: return
             l.out_time = out_time; s.commit()
     if tgt is not None:
         log_action("تسجيل خروج", tgt, out_time)

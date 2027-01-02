@@ -495,27 +495,29 @@ class WarehouseHub(QWidget):
         v = QVBoxLayout(self); v.setContentsMargins(6, 6, 6, 6)
         self.tabs = QTabWidget(); self.tabs.setLayoutDirection(Qt.RightToLeft); v.addWidget(self.tabs)
         add_lbl = "إذون الإضافة (وارد إنتاج)" if self.KIND == "finished" else "إذون الإضافة (وارد)"
-        self.tabs.addTab(_DashboardTab(user, self.w), "لوحة المخزن")
-        self.tabs.addTab(_MovesTab(user, self.w, "in", add_lbl, "إذون استلام ووارد المخزن", GREEN), "إذون الإضافة")
-        self.tabs.addTab(_MovesTab(user, self.w, "out", "إذون الصرف (منصرف)", "إذون صرف وخروج المخزن", RED), "إذون الصرف")
-        self.tabs.addTab(_ItemMovementTab(user, self.w), "حركة الصنف في يوم")
-        self.tabs.addTab(_BinCardTab(user, self.w), "كارتة الصنف")
-        self.tabs.addTab(_BalancesTab(user, self.w), "أرصدة وجرد المخزن")
-        self.tabs.addTab(_MovesTab(user, self.w, None, "سجل الرقابة والتدقيق", "كل حركات الوارد والمنصرف بالتفصيل", AMBER, can_add=False), "سجل الرقابة والتدقيق")
-        self.tabs.addTab(_GroupReportTab(user, self.w), "تقرير الأقسام")
+        from .fit import add_lazy
+        add_lazy(self.tabs, lambda: _DashboardTab(user, self.w), "لوحة المخزن")
+        add_lazy(self.tabs, lambda: _MovesTab(user, self.w, "in", add_lbl, "إذون استلام ووارد المخزن", GREEN), "إذون الإضافة")
+        add_lazy(self.tabs, lambda: _MovesTab(user, self.w, "out", "إذون الصرف (منصرف)", "إذون صرف وخروج المخزن", RED), "إذون الصرف")
+        add_lazy(self.tabs, lambda: _ItemMovementTab(user, self.w), "حركة الصنف في يوم")
+        add_lazy(self.tabs, lambda: _BinCardTab(user, self.w), "كارتة الصنف")
+        add_lazy(self.tabs, lambda: _BalancesTab(user, self.w), "أرصدة وجرد المخزن")
+        add_lazy(self.tabs, lambda: _MovesTab(user, self.w, None, "سجل الرقابة والتدقيق", "كل حركات الوارد والمنصرف بالتفصيل", AMBER, can_add=False), "سجل الرقابة والتدقيق")
+        add_lazy(self.tabs, lambda: _GroupReportTab(user, self.w), "تقرير الأقسام")
         from . import new41
-        if self.KIND in ("finished", "export"): self.tabs.addTab(new41.InternalTab(user, self.w), "صرف وإضافة داخلي")
-        self.tabs.addTab(new41.DailyTab(user, self.w), "الأرصدة اليومية")
-        if self.KIND in ("finished", "export"): self.tabs.addTab(new41.StatementTab(user, self.w), "بيان الإنتاج بالمتر")
+        if self.KIND in ("finished", "export"): add_lazy(self.tabs, lambda: new41.InternalTab(user, self.w), "صرف وإضافة داخلي")
+        add_lazy(self.tabs, lambda: new41.DailyTab(user, self.w), "الأرصدة اليومية")
+        if self.KIND in ("finished", "export"): add_lazy(self.tabs, lambda: new41.StatementTab(user, self.w), "بيان الإنتاج بالمتر")
         self.extra_tabs(); self._seen = {}
         from .fit import tab_rows
-        v.insertWidget(0, tab_rows(self.tabs, 6)); self.tabs.currentChanged.connect(self.fresh); self._seen = {i: wh.stamp(self.w["id"]) for i in range(self.tabs.count())}
+        v.insertWidget(0, tab_rows(self.tabs, 6)); self.tabs.currentChanged.connect(self.fresh); self._seen = {0: wh.stamp(self.w["id"])}
 
     def fresh(self, *_):
         """إذن اتسجّل في تاب: باقي التابات كانت بتفضل على الرصيد القديم لحد ما تقفل البرنامج."""
         i = self.tabs.currentIndex(); t = self.tabs.widget(i); n = wh.stamp(self.w["id"])
         if t is None or self._seen.get(i) == n: return
-        self._seen[i] = n
+        new = i not in self._seen; self._seen[i] = n
+        if new: return                                       # لسه متبني حالاً بأرقام دلوقتي
         if callable(getattr(t, "reload", None)): t.reload()
 
     def refresh(self): self.fresh()
@@ -664,10 +666,11 @@ class ExportStoreWarehousePage(WarehouseHub): KIND = "export"
 class SpareWarehousePage(WarehouseHub):
     KIND = "spare"
     def extra_tabs(self):
-        self.tabs.addTab(_CustodyTab(self.user), "العهد الشخصية")
-        self.tabs.addTab(_RegistryTab(self.user, "equip"), "المعدات والكبّات")
-        self.tabs.addTab(_RegistryTab(self.user, "spare_sup"), "موردي قطع الغيار")
-        self.tabs.addTab(_RegistryTab(self.user, "contractor"), "المقاولين وغير المعيّنين")
+        from .fit import add_lazy
+        add_lazy(self.tabs, lambda: _CustodyTab(self.user), "العهد الشخصية")
+        add_lazy(self.tabs, lambda: _RegistryTab(self.user, "equip"), "المعدات والكبّات")
+        add_lazy(self.tabs, lambda: _RegistryTab(self.user, "spare_sup"), "موردي قطع الغيار")
+        add_lazy(self.tabs, lambda: _RegistryTab(self.user, "contractor"), "المقاولين وغير المعيّنين")
 class CartonWarehousePage(WarehouseHub): KIND = "carton"
 class PackagingWarehousePage(WarehouseHub): KIND = "packaging"
 class RawWarehousePage(WarehouseHub): KIND = "raw"

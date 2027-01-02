@@ -70,6 +70,8 @@ class Kpis(QWidget):
             v.addWidget(val); v.addWidget(lbl); h.addWidget(f, 1); self.cards.append((f, val, lbl))
 
     def set(self, items):
+        items = list(items)
+        for i, c in enumerate(self.cards): c[0].setVisible(i < len(items)) if len(self.cards) > 1 and (i >= len(items)) != c[0].isHidden() else None      # كارت من غير رقم كان بيبان «0» رمادي
         for (f, val, lbl), (t, v, color) in zip(self.cards, items):
             val.setText(v if isinstance(v, str) else (f"{v:,.2f}" if isinstance(v, float) and v % 1 else f"{v:,.0f}"))
             val.setStyleSheet(f"font-size:14pt;font-weight:bold;background:transparent;color:{color}")

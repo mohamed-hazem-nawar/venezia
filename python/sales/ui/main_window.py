@@ -647,7 +647,7 @@ class MainWindow(QMainWindow):
         # ---- خروج أوتوماتيك لو الجهاز ساب من غير شغل (من الإعدادات — 0 = مقفول)
         import time as _time
         self._last_act = _time.monotonic(); self._time = _time
-        QApplication.instance().installEventFilter(self)
+        QApplication.instance().focusWindowChanged.connect(self._watch)
         self.idle_timer = QTimer(self); self.idle_timer.timeout.connect(self._check_idle); self.idle_timer.start(20_000)
 
     # ---------- التنبيهات
@@ -672,6 +672,10 @@ class MainWindow(QMainWindow):
             QApplication.instance().quit()
         super().closeEvent(e)
 
+    def _watch(self, win):
+        """حركة الماوس والكيبورد بتتراقب من النوافذ نفسها بس — على البرنامج كله كان كل حدث في كل زرار وخانة بيعدّي هنا."""
+        if win is not None: win.removeEventFilter(self); win.installEventFilter(self); self._last_act = self._time.monotonic()
+
     def eventFilter(self, obj, ev):
         from PySide6.QtCore import QEvent
         if ev.type() in (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel, QEvent.MouseMove):
@@ -693,7 +697,7 @@ class MainWindow(QMainWindow):
         audit.log(self.user.username, "تسجيل خروج", details=why)
         for t in ("alert_timer", "bk_timer", "idle_timer", "chat_timer"):
             if hasattr(self, t): getattr(self, t).stop()
-        QApplication.instance().removeEventFilter(self)
+        QApplication.instance().focusWindowChanged.disconnect(self._watch)
         for wdg in QApplication.topLevelWidgets():                 # اقفل أي شاشة مفتوحة
             if wdg is not self and wdg.isVisible() and hasattr(wdg, "reject"):
                 try: wdg.reject()
@@ -907,7 +911,7 @@ class MainWindow(QMainWindow):
             import traceback; traceback.print_exc()
 
     def _go(self, name, search=None, alias=None):
-        w = self.pages.get(name) or self._ensure_page(name)
+        new = name not in self.pages; w = self.pages.get(name) or self._ensure_page(name)
         if not w: return
         b = self.buttons.get(alias or name)
         if b: b.setChecked(True)
@@ -915,7 +919,8 @@ class MainWindow(QMainWindow):
         if g and not self.groups[g][1].isVisible(): self.open_group(g, True)
         self.stack.setCurrentWidget(self.scrolls[w])
         if search is not None and hasattr(w, "q"): w.q.setText(search)
-        if hasattr(w, "refresh"): w.refresh()
+        if new and getattr(w, "LOADED", False): pass             # الشاشة حمّلت بياناتها وهي بتتبني — كانت بتتحمّل مرتين
+        elif hasattr(w, "refresh"): w.refresh()
         elif hasattr(w, "reload"): w.reload()
         self._relayout(w)                                 # إجبار إعادة ترتيب الصفحة عشان الأزرار تبان من غير ما نكبّر/نصغّر
         self.update_eta()

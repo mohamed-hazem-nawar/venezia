@@ -545,6 +545,7 @@ class ExportInvoicesPage(QWidget):
 
 # ====================================================================== قائمة أسعار التصدير
 class ExportPriceListPage(QWidget):
+    LOADED = True                                              # البيانات بتتحمّل مع بناء الشاشة
     """أسعار التصدير بالدولار للمتر (حسب المقاس والمواصفات والفرز) + الزيادات — بتنزل لوحدها في تصريح التصدير"""
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)

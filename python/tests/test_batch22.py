@@ -47,7 +47,8 @@ def test_stocktake_leaves_untouched_and_counts_cartons(W):
 def test_tabs_refresh_after_move(W):
     from sales.ui.wh_pages import FinishedWarehousePage, _BalancesTab, _GroupReportTab
     sv.add_stock_move(W["I"]["F1"], W["fin"]["id"], 0, 10, kind="وارد إنتاج تام"); p = FinishedWarehousePage(W["u"])
-    t = next(p.tabs.widget(i) for i in range(p.tabs.count()) if isinstance(p.tabs.widget(i), _BalancesTab)); assert t.t.item(0, 4).text() == "10"
+    from sales.ui.fit import build_tab
+    t = next(build_tab(p.tabs, i) for i in range(p.tabs.count()) if isinstance(build_tab(p.tabs, i), _BalancesTab)); p.tabs.setCurrentWidget(t); p.tabs.setCurrentIndex(0); assert t.t.item(0, 4).text() == "10"
     sv.add_stock_move(W["I"]["F1"], W["fin"]["id"], 0, 5, kind="وارد إنتاج تام"); p.tabs.setCurrentWidget(t); assert t.t.item(0, 4).text() == "15" and t.t.item(0, 5).text() == "24.375"
     t.st.setCurrentText("نافد"); assert t.t.rowCount() == 0
 
@@ -98,7 +99,7 @@ def test_report_tabs_have_no_edit(W):
     from sales.ui.wh_pages import AllWarehousesPage
     from sales.ui.record_ui import attach
     sv.add_stock_move(W["I"]["F1"], W["fin"]["id"], 0, 20, kind="وارد إنتاج تام"); wd.add_internal(W["u"], W["fin"]["id"], wd.OUT_CH, dt.date.today(), [dict(item_id=W["I"]["F1"], code="F1", boxes=5, qty=0)])
-    p = AllWarehousesPage(W["u"]); attach(p, "المخازن (كل المخازن)", W["u"]); h = p.tabs.currentWidget().layout().itemAt(0).widget(); T = {type(h.tabs.widget(i)).__name__: h.tabs.widget(i) for i in range(h.tabs.count())}
+    p = AllWarehousesPage(W["u"]); attach(p, "المخازن (كل المخازن)", W["u"]); h = p.tabs.currentWidget().layout().itemAt(0).widget(); from sales.ui.fit import build_tab; [(h.tabs.setCurrentIndex(i)) for i in range(h.tabs.count())]; attach(p, "المخازن (كل المخازن)", W["u"]); T = {type(h.tabs.widget(i)).__name__: h.tabs.widget(i) for i in range(h.tabs.count())}
     acts = lambda n: [b.text() for b in T[n].findChildren(__import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton) if b.property("rec_act")]
     assert not acts("_GroupReportTab") and not acts("StatementTab") and len(acts("InternalTab")) == 2
     t = T["InternalTab"]; t.reload(); t.t.setCurrentCell(0, 0); t.t._rec.view(); assert "IO-1" in W["prints"][-1][1]

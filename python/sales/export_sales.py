@@ -258,6 +258,10 @@ DARK = ("اسود", "أسود", "كحلي", "كحلى", "كحلي")
 RED = ("احمر", "أحمر", "موف")
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=4096)
 def _dims(size: str):
     """«60×30» / «30*60» / «60 x 30» → (30.0, 60.0) — الترتيب مش مهم"""
     import re

@@ -220,6 +220,7 @@ class BulkTab(_P):
 
 
 class LeaveBalancesPage(QWidget):
+    LOADED = True                                              # البيانات بتتحمّل مع بناء الشاشة
     TITLE = "أرصدة إجازات الموظفين"
 
     def __init__(self, user, start=0):
